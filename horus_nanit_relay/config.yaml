@@ -1,0 +1,22 @@
+name: HORUS Nanit Relay
+version: "0.1.0"
+slug: horus_nanit_relay
+description: Experimental isolated Nanit RTMP and FFmpeg relay
+arch: [aarch64]
+startup: application
+boot: manual
+init: true
+stage: experimental
+ports:
+  1935/tcp: null
+  8554/tcp: null
+options:
+  enabled: false
+  relay_ip: ""
+  baby_uid: ""
+  rtsp_password: ""
+schema:
+  enabled: bool
+  relay_ip: str
+  baby_uid: str
+  rtsp_password: password
