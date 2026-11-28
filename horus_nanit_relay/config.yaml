@@ -1,22 +1,29 @@
 name: HORUS Nanit Relay
-version: "0.1.0"
+version: "0.1.1"
 slug: horus_nanit_relay
-description: Experimental isolated Nanit RTMP and FFmpeg relay
+description: Isolated local Nanit RTMP and FFmpeg trial
 arch: [aarch64]
 startup: application
 boot: manual
 init: true
 stage: experimental
+ingress: true
+ingress_port: 8099
 ports:
   1935/tcp: null
-  8554/tcp: null
+ports_description:
+  1935/tcp: Camera publisher only; restrict to reserved camera IP
 options:
   enabled: false
   relay_ip: ""
+  camera_ip: ""
   baby_uid: ""
   rtsp_password: ""
+  previous_preload_disabled: false
 schema:
   enabled: bool
   relay_ip: str
+  camera_ip: str
   baby_uid: str
   rtsp_password: password
+  previous_preload_disabled: bool
