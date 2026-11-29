@@ -27,6 +27,7 @@ import asset_bridge
 import gallery_import
 import gallery_curator
 import nanit_install
+import nanit_latency_upgrade
 import blink_recovery_install
 import household_watchdogs_install
 import device_reporting
@@ -1266,7 +1267,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/reporting-enable", "/reporting-disable"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/reporting-enable", "/reporting-disable"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1365,6 +1366,7 @@ class Handler(BaseHTTPRequestHandler):
                 content += ('<div class="module"><h2>Native Blink Camera Recovery</h2><p>Monitor specific Blink stream errors, refresh the affected camera, then escalate only if repeat errors persist. Shared reload cooldown: five minutes. Staging does not restart Core. Rollback preserves unrelated configuration changes by refusing if the file has changed.</p><div class="actions">' + form_button("/blink-recovery-stage", "Approve & Stage native Blink recovery") + form_button("/blink-recovery-rollback", "Restore pre-watchdog configuration", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>Native Household Watchdogs</h2><p>Upgrade the pinned native Blink recovery 1.0.0 to 1.1.0 (battery-replacement recovery sharing one lock, cooldown and ledger with stream recovery) and add Family Device Freshness, the Newark pickup reminder and watchdog diagnostics. All new watchdogs start in shadow mode and send nothing until switched to active. Staging does not restart Core; rollback restores Blink recovery 1.0.0 and the exact pre-staging configuration, and refuses if the file has changed.</p><div class="actions">' + form_button("/household-watchdogs-stage", "Approve & Stage household watchdogs") + form_button("/household-watchdogs-rollback", "Restore pre-household-watchdog state", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>Nanit Insights candidate</h2><p>Stage the pinned read-only companion in Core configuration. This does not restart Core or change the dashboard. Configuration validation and a separately approved restart are required.</p><div class="actions">' + form_button("/nanit-stage", "Approve & Stage Nanit companion") + "</div></div>")
+                content += ('<div class="module"><h2>Nanit sleep latency trial</h2><p>Upgrade the exact pinned 0.2.0 companion to 0.2.1, faster cloud polling and diagnostic timestamps. No Core restart or dashboard write. Cloud reporting latency remains outside our control.</p><div class="actions">' + form_button("/nanit-latency-stage", "Approve & Stage Nanit latency trial") + form_button("/nanit-latency-rollback", "Restore Nanit 0.2.0", danger=True) + "</div></div>")
             content += "</details>"
             content += ('<p class="muted">Only Fuller Family can be changed. '
                         'A proposal requires your approval before saving.</p>')
@@ -1458,7 +1460,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/reporting-enable", "/reporting-disable") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/reporting-enable", "/reporting-disable") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -1491,6 +1493,14 @@ class Handler(BaseHTTPRequestHandler):
                         raise BridgeError(str(exc)) from exc
                     title = ("Household watchdogs staged" if route.path == "/household-watchdogs-stage"
                              else "Household watchdogs rolled back")
+                    message = "<p>" + html.escape(status) + "</p>"
+                elif route.path in ("/nanit-latency-stage", "/nanit-latency-rollback"):
+                    try:
+                        status = (nanit_latency_upgrade.stage(github_request)
+                                  if route.path == "/nanit-latency-stage" else nanit_latency_upgrade.unstage())
+                    except ValueError as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "Nanit latency candidate staged" if route.path == "/nanit-latency-stage" else "Nanit companion restored"
                     message = "<p>" + html.escape(status) + "</p>"
                 elif route.path == "/nanit-stage":
                     status = nanit_install.stage(github_request)
