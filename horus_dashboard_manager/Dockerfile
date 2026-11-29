@@ -7,6 +7,7 @@ COPY manager.py /manager.py
 COPY device_reporting.py /device_reporting.py
 COPY nanit_install.py /nanit_install.py
 COPY blink_recovery_install.py /blink_recovery_install.py
+COPY household_watchdogs_install.py /household_watchdogs_install.py
 COPY asset_manager.py /asset_manager.py
 COPY asset_bridge.py /asset_bridge.py
 COPY gallery_import.py /gallery_import.py

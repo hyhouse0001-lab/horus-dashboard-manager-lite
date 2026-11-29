@@ -19,3 +19,11 @@ For setup, see [INSTALLATION.md](../INSTALLATION.md). The public repository cont
 Although Lovelace synchronization remains restricted to `fuller-family-test`, clicking **Install Family Controls** explicitly opts in to create one named Home Assistant toggle helper and four pre-defined scripts. The operation accepts no arbitrary script bodies, entity IDs or external commands from the browser or GitHub. It is not performed automatically by applying a dashboard proposal. It requires a separate approval click.
 
 The 15-second updater is an independent add-on with its own Supervisor manager permissions, not included in the Dashboard Manager runtime.
+
+## 0.3.20 — Native household watchdogs (staging only)
+Advanced setup › **Native Household Watchdogs** › *Approve & Stage household watchdogs* (`household_watchdogs_install.py`):
+- Requires the exact pinned Blink recovery 1.0.0 already installed (blob-verified) and `horus_blink_recovery:` configured.
+- Fetches every file from immutable horus-home-os commit `f71c305253e9bcef2cfb4f0d1edc9afe0f748e31`, verifying git blob SHA-1 and size; compiles Python and checks manifests before any write.
+- Writes a rollback snapshot to `/data/household-watchdogs.before/` (Blink 1.0.0 files + configuration.yaml), swaps in Blink recovery 1.1.0, adds `custom_components/horus_watchdogs`, appends `horus_watchdogs:`. Any failure before the configuration commit point restores the previous state.
+- Never restarts Core, never edits dashboards, never enables automations. All new watchdogs start in shadow mode.
+- *Restore pre-household-watchdog state* restores Blink 1.0.0 and the exact original configuration.yaml; refuses if configuration.yaml or the staged files changed. horus_watchdogs files stay on disk, inactive.

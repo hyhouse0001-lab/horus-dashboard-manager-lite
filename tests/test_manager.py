@@ -175,7 +175,7 @@ class ScopeTests(unittest.TestCase):
 
 
     def test_form_actions_stay_inside_home_assistant_ingress(self):
-        for action in ("/sync", "/apply", "/rollback"):
+        for action in ("/sync", "/apply", "/rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback"):
             markup = manager.form_button(action, "Action")
             self.assertIn('action="' + action.lstrip("/") + '"', markup)
             self.assertNotIn('action="/', markup)
@@ -185,7 +185,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.19", manifest)
+        self.assertIn("version: 0.3.20", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
