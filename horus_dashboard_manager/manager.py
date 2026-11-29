@@ -719,6 +719,7 @@ def helper_command(command, **args):
             raise BridgeError("Invalid helper list")
     elif command == "input_boolean/create":
         if args not in ({"name": "HORUS Heru Sleeping", "icon": "mdi:sleep"},
+                        {"name": "HORUS Household Sleeping", "icon": "mdi:sleep"},
                         {"name": "HORUS Living Room Streaming", "icon": "mdi:television-play"},
                         {"name": "HORUS Bedroom Streaming", "icon": "mdi:television-play"}):
             raise BridgeError("Unapproved helper create")
@@ -824,7 +825,8 @@ def set_schlage_polling(enabled):
 
 WATCHDOG_PATH = "/data/horus_kiosk_watchdog.enabled"
 WATCHDOG_EVENT = "horus_kiosk_heartbeat"
-WATCHDOG_PHASES = frozenset(("healthy", "protected", "main_stale", "render_stale"))
+WATCHDOG_PHASES = frozenset(("healthy", "protected", "main_stale", "render_stale", "camera_stale"))
+WATCHDOG_LEDGER = "/data/horus_kiosk_watchdog_recovery.json"
 WATCHDOG_STATUS = {"connected": False, "phase": "waiting", "last_heartbeat": None,
                    "last_recovery": None, "recoveries": 0}
 WATCHDOG_STATE_LOCK = threading.Lock()
@@ -845,7 +847,7 @@ class KioskWatchdog:
             return False
         self.last = now
         self.phase = phase
-        self.bad = self.bad + 1 if phase in ("main_stale", "render_stale") else 0
+        self.bad = self.bad + 1 if phase in ("main_stale", "render_stale", "camera_stale") else 0
         return True
 
     def reason(self, now):
@@ -859,6 +861,9 @@ class KioskWatchdog:
             return None
         if now - self.last >= 15:
             return "missing heartbeat"
+        # The frontend already requires ten continuous seconds of measured failure.
+        if self.phase == "camera_stale" and now - self.last <= 5:
+            return self.phase
         if self.bad >= 2:
             return self.phase
         return None
@@ -884,6 +889,28 @@ def set_watchdog(enabled):
         os.unlink(WATCHDOG_PATH)
 
 
+def watchdog_reserve_recovery():
+    """Persist the shared cooldown before issuing any refresh, including across reconnects."""
+    now = time.time()
+    try:
+        with open(WATCHDOG_LEDGER, encoding="utf-8") as handle:
+            data = json.load(handle)
+        if not isinstance(data, list) or any(type(t) not in (int, float) or not 0 <= t <= now for t in data):
+            return False
+    except FileNotFoundError:
+        data = []
+    except (OSError, ValueError):
+        return False
+    data = [t for t in data if now - t < 3600]
+    if len(data) >= 3 or (data and now - max(data) < 300):
+        return False
+    try:
+        assets.atomic(__import__("pathlib").Path(WATCHDOG_LEDGER), json.dumps(data + [now]).encode("utf-8"), mode=0o600)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def watchdog_guard():
     # Never interrupt the alarm, doorbell, sleep, maintenance, or a different page.
     def state(entity):
@@ -896,7 +923,9 @@ def watchdog_guard():
     if state("switch."+prefix+"maintenance_mode").get("state") != "off":
         return False
     url = state("sensor."+prefix+"current_page").get("state")
-    if url != KIOSK_URL:
+    actual = urlsplit(url or "")
+    expected = urlsplit(KIOSK_URL)
+    if (actual.scheme, actual.netloc, actual.path) != (expected.scheme, expected.netloc, expected.path) or parse_qs(actual.query).get("horus_kiosk") != ["1"]:
         return False
     if state("alarm_control_panel.home_alarm").get("state") not in ("disarmed","armed_home","armed_away","armed_night","armed_vacation","armed_custom_bypass"):
         return False
@@ -946,11 +975,11 @@ def watchdog_worker():
                     now = time.monotonic()
                     if now < next_check:
                         continue
-                    next_check = now + 5
+                    next_check = now + 2
                     reason = monitor.reason(now)
                     if reason and watchdog_enabled() and LOCK.acquire(blocking=False):
                         try:
-                            if watchdog_enabled() and watchdog_guard():
+                            if watchdog_enabled() and watchdog_guard() and watchdog_reserve_recovery():
                                 monitor.recovered(now)
                                 ok = refresh_kiosk_after_apply()
                                 with WATCHDOG_STATE_LOCK:
@@ -1092,6 +1121,22 @@ def script_request(script_id, method="GET", document=None):
         raise BridgeError("Home Assistant script API unreachable") from None
 
 
+def install_household_sleep_helper():
+    result = helper_command("input_boolean/list")
+    rows = result if isinstance(result, list) else result.get("items", []) if isinstance(result, dict) else None
+    if not isinstance(rows, list):
+        raise BridgeError("Unexpected helper list")
+    existing = next((row for row in rows if isinstance(row, dict) and row.get("id") == "horus_household_sleeping"), None)
+    if existing is not None:
+        if existing.get("name") != "HORUS Household Sleeping":
+            raise BridgeError("Household sleep helper ID belongs to another control")
+        return False
+    added = helper_command("input_boolean/create", name="HORUS Household Sleeping", icon="mdi:sleep")
+    if not isinstance(added, dict) or added.get("id") != "horus_household_sleeping":
+        raise BridgeError("Household sleep helper ID did not match")
+    return True
+
+
 def install_family_controls():
     current = helper_command("input_boolean/list")
     entries = current if isinstance(current, list) else (
@@ -1168,7 +1213,7 @@ def validate_required_controls(config):
                    for row in items):
             raise MissingControls("Heru sleep helper is not installed")
     # Streaming menus are hidden unless their exact, separately owned helper exists.
-    helper_ids = {"horus_living_room_streaming", "horus_bedroom_streaming"}
+    helper_ids = {"horus_living_room_streaming", "horus_bedroom_streaming", "horus_household_sleeping"}
     serialized = canonical(config)
     needed = {ident for ident in helper_ids if "input_boolean." + ident in serialized}
     if needed:
@@ -1178,7 +1223,7 @@ def validate_required_controls(config):
         )
         present = {item.get("id") for item in entries if isinstance(item, dict)}
         if not needed.issubset(present):
-            raise MissingControls("Streaming library helpers need installation: " +
+            raise MissingControls("Required dashboard helpers need installation: " +
                                   ", ".join(sorted(needed - present)))
     presets = preset_scripts()
     missing = []
@@ -1337,7 +1382,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/reporting-enable", "/reporting-disable"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/reporting-enable", "/reporting-disable"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1430,10 +1475,11 @@ class Handler(BaseHTTPRequestHandler):
             content += ('<div class="module"><h2>Schlage fast reporting trial</h2><p>Request a shared account refresh every 10 seconds. Native polling stays enabled. No lock or unlock commands. If cloud reporting fails, disable this trial.</p><div class="actions">' + form_button("/schlage-enable", "Approve &amp; Enable 10-second polling".replace("&amp;", "&")) + form_button("/schlage-disable", "Disable fast polling", danger=True) + "</div></div>")
             with WATCHDOG_STATE_LOCK:
                 wd = dict(WATCHDOG_STATUS)
-            content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Five-second health checks. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
+            content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Two-second health checks; sustained camera failure escalates to the same kiosk refresh as Apply. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
             content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
             if enabled:
                 content += ('<div class="module"><h2>Native Blink Camera Recovery</h2><p>Monitor specific Blink stream errors, refresh the affected camera, then escalate only if repeat errors persist. Shared reload cooldown: five minutes. Staging does not restart Core. Rollback preserves unrelated configuration changes by refusing if the file has changed.</p><div class="actions">' + form_button("/blink-recovery-stage", "Approve & Stage native Blink recovery") + form_button("/blink-recovery-rollback", "Restore pre-watchdog configuration", danger=True) + "</div></div>")
+                content += ('<div class="module"><h2>Household Awake/Sleep</h2><p>Independent household helper for automatic nursery popup suppression. No change to Heru’s routine or Nanit monitoring.</p><div class="actions">' + form_button("/setup-household-sleep", "Approve & Create household mode") + "</div></div>")
                 content += ('<div class="module"><h2>ILLUMINATED — Renderer Lock</h2><p>Physically omit winged title artwork from live clients and refuse arrival phase. Verify build 1.0.3 on kiosk. Approval validates and restarts Core.</p><div class="actions">' + form_button("/illuminated-guard-stage", "Approve, Stage & Restart renderer lock") + form_button("/illuminated-guard-rollback", "Restore continuous Eye overlay", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>ILLUMINATED — Continuous Eye</h2><p>One continuous readiness screen. No separate title or repeated startup sequence. Direct dashboard release after all systems are verified. Approval checks Core configuration and automatically restarts Core if valid.</p><div class="actions">' + form_button("/illuminated-eye-stage", "Approve, Stage & Restart continuous Eye") + form_button("/illuminated-eye-rollback", "Restore strict completion overlay", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>ILLUMINATED — Strict Completion</h2><p>Keep the Eye visible until all checks are healthy; display the final title only after the readiness hold. Versioned assets prevent stale kiosk scripts.</p><div class="actions">' + form_button("/illuminated-title-stage", "Approve & Stage strict completion") + form_button("/illuminated-title-rollback", "Restore dynamic readiness overlay", danger=True) + "</div></div>")
@@ -1535,7 +1581,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/reporting-enable", "/reporting-disable") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/reporting-enable", "/reporting-disable") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -1625,6 +1671,10 @@ class Handler(BaseHTTPRequestHandler):
                     status = nanit_install.stage(github_request)
                     title = "Nanit companion staged"
                     message = "<p>" + html.escape(status) + "</p>"
+                elif route.path == "/setup-household-sleep":
+                    created = install_household_sleep_helper()
+                    title = "Household Awake/Sleep control ready"
+                    message = "<p>Shared helper created (Awake by default).</p>" if created else "<p>Existing household mode preserved.</p>"
                 elif route.path == "/setup-household":
                     count = install_family_controls()
                     title = "Family Controls Ready"
