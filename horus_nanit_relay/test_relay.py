@@ -1,5 +1,5 @@
 import unittest
-from run import configuration
+from run import configuration, select_baby_uid
 from enroll import GATEWAY, login, EnrollmentError, Handler, CSRF, PENDING
 import re
 from unittest.mock import Mock
@@ -26,6 +26,11 @@ class RelayTests(unittest.TestCase):
                     ("rtsp_password","short"),("previous_preload_disabled",False)]:
             with self.subTest(k=k,v=v), self.assertRaises(ValueError):
                 configuration(dict(self.options,**{k:v}))
+    def test_select_baby_uid(self):
+        self.assertEqual(select_baby_uid([{"uid":"baby-one","camera_uid":"camera-one"}, {"uid":"speaker-only"}]), "baby-one")
+        for rows in ([], [{"uid":"a","camera_uid":"x"},{"uid":"b","camera_uid":"y"}]):
+            with self.assertRaises(RuntimeError):
+                select_baby_uid(rows)
     def test_gateway(self):
         self.assertEqual(GATEWAY,"172.30.32.2")
 
@@ -85,6 +90,10 @@ class EnrollmentPageTests(unittest.TestCase):
             csp = [c.args[1] for c in h.send_header.call_args_list if c.args[0] == "Content-Security-Policy"][0]
             self.assertIn("style-src 'nonce-" + nonce + "'", csp)
             self.assertNotIn("unsafe-inline", csp)
+            self.assertIn("script-src 'nonce-" + nonce + "'", csp)
+            self.assertIn("home-assistant/subscribe-properties", body)
+            self.assertIn("handleSafeArea: true", body)
+            self.assertIn('target="_top"', body)
             self.assertIn("color-scheme: light", body)
             self.assertIn("background: #fff; color: #000", body)
             self.assertIn("border: 2px solid #000", body)

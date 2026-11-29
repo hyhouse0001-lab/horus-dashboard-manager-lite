@@ -71,6 +71,34 @@ def save_session(mfa, refresh):
     finally:
         tmp.unlink(missing_ok=True)
 
+def discover_babies(session):
+    """Read account camera metadata locally; rotate tokens only if required."""
+    headers = {"nanit-api-version": "1",
+               "User-Agent": "Nanit/767 CFNetwork/1498.700.2 Darwin/23.6.0"}
+    def request(path, token, payload=None):
+        req = Request("https://api.nanit.com" + path,
+                      data=None if payload is None else json.dumps(payload).encode(),
+                      headers={**headers, "Authorization": token, "Content-Type": "application/json"})
+        with urlopen(req, timeout=15) as response:
+            return json.loads(response.read(262144))
+    try:
+        try:
+            result = request("/babies", session["authToken"])
+        except HTTPError as err:
+            if err.code != 401:
+                err.close()
+                raise
+            err.close()
+            pair = request("/tokens/refresh", session["authToken"], {"refresh_token": session["refreshToken"]})
+            save_session(pair["access_token"], pair["refresh_token"])
+            result = request("/babies", pair["access_token"])
+        rows = result.get("babies")
+        if not isinstance(rows, list):
+            raise ValueError()
+        return rows
+    except Exception:
+        raise RuntimeError("Nanit camera discovery failed; inspect account authorization and network") from None
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -92,7 +120,8 @@ class Handler(BaseHTTPRequestHandler):
         css = """
         :root { color-scheme: light; background: #fff; color: #000; font-family: system-ui, sans-serif; }
         * { box-sizing: border-box; }
-        body { background: #fff; color: #000; margin: 0; padding: 24px 16px; line-height: 1.5; }
+        html, body { min-height: 100%; background: #fff; color: #000; }
+        body { margin: 0; padding: 24px 16px; line-height: 1.5; }
         main { max-width: 440px; margin: 0 auto; }
         h1 { font-size: 24px; margin: 0 0 8px; }
         h2 { font-size: 20px; margin: 20px 0 8px; }
@@ -103,23 +132,38 @@ class Handler(BaseHTTPRequestHandler):
         input:not([type=hidden]) { background: #fff; color: #000; caret-color: #000; }
         button { background: #fff; color: #000; font-weight: 700; margin-top: 24px; cursor: pointer; }
         input:focus-visible, button:focus-visible { outline: 3px solid #145ad2; outline-offset: 3px; }
+        a { color: #0645ad; display: inline-block; margin-top: 24px; }
         input::placeholder { color: #444; opacity: 1; }
         input:-webkit-autofill { -webkit-text-fill-color: #000; box-shadow: 0 0 0 1000px #fff inset; }
+        """
+        # Same-origin message contains layout preference only, never credentials.
+        script = """
+        if (window.parent !== window) {
+          const requestLayout = () => window.parent.postMessage({
+            type: "home-assistant/subscribe-properties", handleSafeArea: true
+          }, window.location.origin);
+          requestLayout();
+          window.addEventListener("load", requestLayout, {once: true});
+        }
         """
         body = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width, initial-scale=1">'
                 '<meta name="color-scheme" content="light"><title>HORUS Nanit Relay</title>'
                 '<style nonce="' + nonce + '">' + css + '</style></head><body><main>'
                 '<h1>HORUS Nanit Relay</h1><h2>' + heading + '</h2><p role="status">' +
-                html.escape(message) + '</p>' + form + '</main></body></html>').encode()
+                html.escape(message) + '</p>' + form +
+                '<p><a href="./?standalone=1" target="_top">Open enrollment directly</a></p>'
+                '</main><script nonce="' + nonce + '">' + script + '</script></body></html>').encode()
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", f"default-src 'none'; style-src 'nonce-{nonce}'; form-action 'self'; frame-ancestors 'self'; base-uri 'none'")
+        self.send_header("Content-Security-Policy", f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; form-action 'self'; frame-ancestors 'self'; base-uri 'none'")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+        print(f"Nanit enrollment UI: rendered step={step} status={status}", flush=True)
 
     def allowed(self):
         if self.client_address[0] != GATEWAY:
@@ -133,7 +177,12 @@ class Handler(BaseHTTPRequestHandler):
         if SESSION.is_file():
             self.page("Enrollment present. Stop this app before changing session settings.", 0)
         else:
-            self.page("Sign in to Nanit. Credentials stay inside this Home Assistant app.")
+            with LOCK:
+                pending = bool(PENDING and time.monotonic() < PENDING.get("until", 0))
+            if pending:
+                self.page("Enter the verification code sent by Nanit.", 2)
+            else:
+                self.page("Sign in to Nanit. Credentials stay inside this Home Assistant app.")
 
     def do_POST(self):
         if not self.allowed():
