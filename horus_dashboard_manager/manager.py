@@ -1001,6 +1001,39 @@ def refresh_kiosk_after_apply():
     return cleared and blanked and returned
 
 
+def validate_and_restart_eye():
+    """Fixed, owner-approved restart only, after a successful Core config check."""
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        raise BridgeError("Staged but restart not requested: supervisor token unavailable")
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    def post(path):
+        req = Request("http://supervisor/core/api/" + path, method="POST",
+                      data=b"{}", headers=headers)
+        with urlopen(req, timeout=45) as response:
+            return json.loads(response.read(100000))
+    try:
+        result = post("config/core/check_config")
+    except Exception as exc:
+        raise BridgeError("Staged but restart not requested: Core validation unavailable") from exc
+    if not isinstance(result, dict) or result.get("result") != "valid":
+        raise BridgeError("Staged but restart blocked: Core configuration did not validate")
+    # Clear browser cache first; versioned assets protect against old JS.
+    try:
+        req = Request("http://supervisor/core/api/services/button/press", method="POST",
+                      data=json.dumps({"entity_id":"button.entryway_fuller_family_kiosk_clear_browser_cache"}).encode(),
+                      headers=headers)
+        with urlopen(req, timeout=15) as response:
+            response.read(100000)
+    except Exception:
+        LOG.warning("Pre-restart kiosk cache clear unavailable")
+    try:
+        post("services/homeassistant/restart")
+    except Exception as exc:
+        raise BridgeError("Core restart requested; acknowledgement unavailable. Check Core status before retrying.") from exc
+    return "Configuration valid; Core restart accepted."
+
+
 def script_request(script_id, method="GET", document=None):
     if script_id not in preset_scripts() or method not in ("GET", "POST"):
         raise BridgeError("Unapproved script operation")
@@ -1368,7 +1401,7 @@ class Handler(BaseHTTPRequestHandler):
             content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
             if enabled:
                 content += ('<div class="module"><h2>Native Blink Camera Recovery</h2><p>Monitor specific Blink stream errors, refresh the affected camera, then escalate only if repeat errors persist. Shared reload cooldown: five minutes. Staging does not restart Core. Rollback preserves unrelated configuration changes by refusing if the file has changed.</p><div class="actions">' + form_button("/blink-recovery-stage", "Approve & Stage native Blink recovery") + form_button("/blink-recovery-rollback", "Restore pre-watchdog configuration", danger=True) + "</div></div>")
-                content += ('<div class="module"><h2>ILLUMINATED — Continuous Eye</h2><p>One continuous readiness screen. No separate title or repeated startup sequence. Direct dashboard release after all systems are verified.</p><div class="actions">' + form_button("/illuminated-eye-stage", "Approve & Stage continuous Eye") + form_button("/illuminated-eye-rollback", "Restore strict completion overlay", danger=True) + "</div></div>")
+                content += ('<div class="module"><h2>ILLUMINATED — Continuous Eye</h2><p>One continuous readiness screen. No separate title or repeated startup sequence. Direct dashboard release after all systems are verified. Approval checks Core configuration and automatically restarts Core if valid.</p><div class="actions">' + form_button("/illuminated-eye-stage", "Approve, Stage & Restart continuous Eye") + form_button("/illuminated-eye-rollback", "Restore strict completion overlay", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>ILLUMINATED — Strict Completion</h2><p>Keep the Eye visible until all checks are healthy; display the final title only after the readiness hold. Versioned assets prevent stale kiosk scripts.</p><div class="actions">' + form_button("/illuminated-title-stage", "Approve & Stage strict completion") + form_button("/illuminated-title-rollback", "Restore dynamic readiness overlay", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>ILLUMINATED — Dynamic Readiness</h2><p>Upgrade the existing overlay to real readiness progress and a 1.5-second illuminated completion hold. No dashboard or configuration writes.</p><div class="actions">' + form_button("/illuminated-progress-stage", "Approve & Stage dynamic readiness") + form_button("/illuminated-progress-rollback", "Restore original ILLUMINATED overlay", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>Project ILLUMINATED</h2><p>Stage the pinned read-only branding overlay only. No dashboard writes, no kiosk changes, no manifest or static-route shadowing, no Core restart. Rollback refuses to overwrite subsequent configuration edits.</p><div class="actions">' + form_button("/illuminated-stage", "Approve & Stage ILLUMINATED") + form_button("/illuminated-rollback", "Restore pre-ILLUMINATED configuration", danger=True) + "</div></div>")
@@ -1500,6 +1533,8 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as exc:
                         raise BridgeError(str(exc)) from exc
                     title = "ILLUMINATED continuous Eye"
+                    if route.path == "/illuminated-eye-stage":
+                        status = status + " " + validate_and_restart_eye()
                     message = "<p>" + html.escape(status) + "</p>"
                 elif route.path in ("/illuminated-title-stage", "/illuminated-title-rollback"):
                     try:
