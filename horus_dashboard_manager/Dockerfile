@@ -6,6 +6,7 @@ RUN /opt/horus-venv/bin/pip install --no-cache-dir --only-binary=:all: --require
 COPY manager.py /manager.py
 COPY device_reporting.py /device_reporting.py
 COPY nanit_install.py /nanit_install.py
+COPY nanit_latency_upgrade.py /nanit_latency_upgrade.py
 COPY blink_recovery_install.py /blink_recovery_install.py
 COPY household_watchdogs_install.py /household_watchdogs_install.py
 COPY asset_manager.py /asset_manager.py
@@ -14,4 +15,5 @@ COPY gallery_import.py /gallery_import.py
 COPY gallery_curator.py /gallery_curator.py
 COPY run.sh /run.sh
 RUN chmod 0755 /run.sh
+RUN /opt/horus-venv/bin/python -c "import sys; sys.path.insert(0, '/'); import manager; assert callable(manager.nanit_latency_upgrade.stage)"
 CMD ["/run.sh"]
