@@ -1,5 +1,5 @@
 name: Horus DBM
-version: 0.3.18
+version: 0.3.19
 slug: horus_dashboard_manager
 description: Approval-gated GitHub sync and rollback for Fuller Family only
 url: https://github.com/hyhouse0001-lab/horus-dashboard-manager-lite
@@ -9,6 +9,8 @@ startup: application
 boot: manual
 init: false
 homeassistant_api: true
+hassio_api: true
+hassio_role: manager
 map:
   - homeassistant_config:rw
 ingress: true

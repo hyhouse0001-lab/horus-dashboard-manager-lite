@@ -5,6 +5,7 @@ COPY requirements-runtime.txt /requirements-runtime.txt
 RUN /opt/horus-venv/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes -r /requirements-runtime.txt
 COPY manager.py /manager.py
 COPY device_reporting.py /device_reporting.py
+COPY app_configuration.py /app_configuration.py
 COPY nanit_install.py /nanit_install.py
 COPY asset_manager.py /asset_manager.py
 COPY asset_bridge.py /asset_bridge.py
