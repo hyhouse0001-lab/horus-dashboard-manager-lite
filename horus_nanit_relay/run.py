@@ -15,7 +15,17 @@ def lan_address(value):
         raise ValueError("Private LAN address required")
     return str(ip)
 
+def publisher_port(opts):
+    port = opts.get("publisher_port", 1936)
+    if type(port) is not int or not 1024 <= port <= 65535:
+        raise ValueError("Invalid publisher port")
+    return port
+
+def publisher_address(opts):
+    return f'{lan_address(opts["relay_ip"])}:{publisher_port(opts)}'
+
 def configuration(opts):
+    publisher_port(opts)
     ip = lan_address(opts["relay_ip"])
     camera = lan_address(opts["camera_ip"])
     if ip == camera:
@@ -71,7 +81,7 @@ def main():
         ip, camera, uid, cfg = configuration(opts)
         path.write_text(json.dumps(cfg))
         env = dict(os.environ, HORUS_CAMERA_IP=camera, HORUS_BABY_UID=uid,
-                   NANIT_RTMP_ADDR=f"{ip}:1935", NANIT_SESSION_FILE=str(session),
+                   NANIT_RTMP_ADDR=publisher_address(opts), NANIT_SESSION_FILE=str(session),
                    NANIT_LOG_LEVEL="warn", NANIT_MQTT_ENABLED="false", NANIT_EVENTS_POLLING="false")
         jobs.append(subprocess.Popen(["nanit"], env=env))
         jobs.append(subprocess.Popen(["go2rtc", "-config", str(path)]))

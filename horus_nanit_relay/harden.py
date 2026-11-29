@@ -9,6 +9,8 @@ def replace_once(path, old, new):
     p.write_text(src.replace(old, new))
 
 def main():
+    # Docker host port can differ from the fixed container RTMP listener.
+    replace_once("cmd/nanit/main.go", 'ListenAddr: m[1],', 'ListenAddr: ":1935",')
     p = "pkg/rtmpserver/server.go"
     replace_once(p, '"net"', '"net"\n\t"os"')
     replace_once(p, 'go s.HandleNetConn(nc)', '''peer, ok := nc.RemoteAddr().(*net.TCPAddr)

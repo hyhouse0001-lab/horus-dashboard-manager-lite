@@ -1,5 +1,5 @@
 import unittest
-from run import configuration, select_baby_uid
+from run import configuration, select_baby_uid, publisher_address
 from enroll import GATEWAY, login, EnrollmentError, Handler, CSRF, PENDING
 import re
 from unittest.mock import Mock
@@ -20,6 +20,13 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(cfg["streams"]["nanit"],"ffmpeg:rtmp://127.0.0.1:1935/local/example")
         self.assertEqual(cfg["api"]["listen"],"127.0.0.1:1984")
         self.assertEqual(cfg["webrtc"]["listen"],"")
+    def test_alternate_host_port(self):
+        opts = dict(self.options, publisher_port=1936)
+        self.assertEqual(publisher_address(opts), "192.168.1.10:1936")
+        self.assertEqual(configuration(opts)[3]["streams"]["nanit"], "ffmpeg:rtmp://127.0.0.1:1935/local/example")
+        for port in (True, "1936", 0, 65536):
+            with self.assertRaises(ValueError):
+                configuration(dict(opts, publisher_port=port))
     def test_invalid(self):
         for k,v in [("relay_ip","8.8.8.8"),("camera_ip","127.0.0.1"),
                     ("camera_ip","192.168.1.10"),("baby_uid","../x"),
