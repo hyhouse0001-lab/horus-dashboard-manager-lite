@@ -32,7 +32,7 @@ class Tests(unittest.TestCase):
             self.assertIn("location_ts > notified and now_ts - location_ts > 3600",tpl)
             self.assertIn("battery.ts > notified and now_ts - battery.ts > 3600",tpl)
             self.assertIn(dev[2],tpl)
-        self.assertEqual(d.DEVICES[3][3],[])
+        self.assertEqual(d.DEVICES[3][3],["sensor.dads_ipad_battery_level"])
         self.assertEqual(len(d.DEVICES[4][3]),2)
     def test_install_idempotent_disable(self):
         a=FakeApi()
@@ -47,6 +47,31 @@ class Tests(unittest.TestCase):
         a.configs[d.identity(d.DEVICES[-1])[0]]={"alias":"other"}
         with self.assertRaises(ValueError):
             d.set_enabled(a,True,ValueError,lambda _:None)
+        self.assertEqual(a.writes,[])
+    def test_migrate_only_exact_enabled_dad_ipad(self):
+        a=FakeApi()
+        dev=d.DEVICES[3]
+        old=(*dev[:3],[],dev[4])
+        key,entity=d.identity(dev)
+        a("config/automation/config/"+key,"POST",d.config(old))
+        a.writes.clear()
+        a.states[entity]["state"]="off"
+        self.assertEqual(d.migrate_dad_ipad(a,ValueError,lambda _:None),"not enabled; preserved")
+        self.assertEqual(a.writes,[])
+        a.states[entity]["state"]="on"
+        self.assertEqual(d.migrate_dad_ipad(a,ValueError,lambda _:None),"updated and enabled")
+        self.assertEqual(len(a.writes),1)
+        self.assertEqual(a.configs[key]["conditions"],d.config(dev)["conditions"])
+        self.assertEqual(d.migrate_dad_ipad(a,ValueError,lambda _:None),"already current")
+        self.assertEqual(len(a.writes),1)
+    def test_migration_preserves_custom_and_missing(self):
+        a=FakeApi()
+        key,entity=d.identity(d.DEVICES[3])
+        self.assertEqual(d.migrate_dad_ipad(a,ValueError,lambda _:None),"not installed")
+        a("config/automation/config/"+key,"POST",{"alias":"custom"})
+        a.writes.clear()
+        with self.assertRaises(ValueError):
+            d.migrate_dad_ipad(a,ValueError,lambda _:None)
         self.assertEqual(a.writes,[])
 if __name__=="__main__":
     unittest.main()

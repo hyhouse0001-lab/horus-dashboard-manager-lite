@@ -1632,6 +1632,10 @@ def install_doorbell_once():
 
 if __name__ == "__main__":
     LOG.setLevel(logging.INFO)
+    try:
+        LOG.info("HORUS Dad iPad battery migration: %s", device_reporting.migrate_dad_ipad(schlage_api, BridgeError, time.sleep))
+    except Exception as exc:
+        LOG.warning("HORUS Dad iPad battery migration not verified: %s", type(exc).__name__)
     install_quiet_exit_once()
     install_doorbell_once()
     gallery_curator.start()
