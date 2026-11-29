@@ -1370,18 +1370,17 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/app-config":
             with LOCK:
                 try:
-                    raw, revision = github_get(app_configuration.PROPOSAL_PATH)
-                    desired, proof = app_configuration.preview(raw, revision, CSRF)
-                    content = ("<p>Target: HORUS Nanit Relay v0.1.3. Review these proposed options.</p><pre>" +
-                               html.escape(json.dumps(desired, indent=2)) +
-                               "</pre><p>RTSP password generated locally if empty. Enrollment is preserved. Receiver stays disabled; no port mapping, restart or dashboard change.</p>")
                     if app_configuration.BACKUP.exists():
                         record = app_configuration.read_backup()
                         rollback_proof = app_configuration.fingerprint(record, CSRF)
-                        content += form_button("/app-config-rollback", "Approve & Restore previous app options",
+                        content = "<p>A private rollback is available. Restore only if the live options still match the staged values.</p>" + form_button("/app-config-rollback", "Approve & Restore previous app options",
                                                '<input type="hidden" name="proof" value="' + rollback_proof + '">', danger=True)
                     else:
-                        content += form_button("/app-config-apply", "Approve & Apply app configuration",
+                        raw, revision = github_get(app_configuration.PROPOSAL_PATH)
+                        desired, proof = app_configuration.preview(raw, revision, CSRF)
+                        content = ("<p>Target: HORUS Nanit Relay v0.1.3. Review these proposed options.</p><pre>" +
+                                   html.escape(json.dumps(desired, indent=2)) +
+                                   "</pre><p>RTSP password generated locally if empty. Enrollment is preserved. Receiver stays disabled; no port mapping, restart or dashboard change.</p>") + form_button("/app-config-apply", "Approve & Apply app configuration",
                                                '<input type="hidden" name="proof" value="' + proof + '">')
                     self.show(200, "App Configuration", content + action_link("./", "Back", secondary=True))
                 except app_configuration.ConfigError as exc:
