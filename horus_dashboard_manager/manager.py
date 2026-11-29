@@ -719,6 +719,7 @@ def helper_command(command, **args):
             raise BridgeError("Invalid helper list")
     elif command == "input_boolean/create":
         if args not in ({"name": "HORUS Heru Sleeping", "icon": "mdi:sleep"},
+                        {"name": "HORUS Household Sleeping", "icon": "mdi:sleep"},
                         {"name": "HORUS Living Room Streaming", "icon": "mdi:television-play"},
                         {"name": "HORUS Bedroom Streaming", "icon": "mdi:television-play"}):
             raise BridgeError("Unapproved helper create")
@@ -1092,6 +1093,22 @@ def script_request(script_id, method="GET", document=None):
         raise BridgeError("Home Assistant script API unreachable") from None
 
 
+def install_household_sleep_helper():
+    result = helper_command("input_boolean/list")
+    rows = result if isinstance(result, list) else result.get("items", []) if isinstance(result, dict) else None
+    if not isinstance(rows, list):
+        raise BridgeError("Unexpected helper list")
+    existing = next((row for row in rows if isinstance(row, dict) and row.get("id") == "horus_household_sleeping"), None)
+    if existing is not None:
+        if existing.get("name") != "HORUS Household Sleeping":
+            raise BridgeError("Household sleep helper ID belongs to another control")
+        return False
+    added = helper_command("input_boolean/create", name="HORUS Household Sleeping", icon="mdi:sleep")
+    if not isinstance(added, dict) or added.get("id") != "horus_household_sleeping":
+        raise BridgeError("Household sleep helper ID did not match")
+    return True
+
+
 def install_family_controls():
     current = helper_command("input_boolean/list")
     entries = current if isinstance(current, list) else (
@@ -1168,7 +1185,7 @@ def validate_required_controls(config):
                    for row in items):
             raise MissingControls("Heru sleep helper is not installed")
     # Streaming menus are hidden unless their exact, separately owned helper exists.
-    helper_ids = {"horus_living_room_streaming", "horus_bedroom_streaming"}
+    helper_ids = {"horus_living_room_streaming", "horus_bedroom_streaming", "horus_household_sleeping"}
     serialized = canonical(config)
     needed = {ident for ident in helper_ids if "input_boolean." + ident in serialized}
     if needed:
@@ -1178,7 +1195,7 @@ def validate_required_controls(config):
         )
         present = {item.get("id") for item in entries if isinstance(item, dict)}
         if not needed.issubset(present):
-            raise MissingControls("Streaming library helpers need installation: " +
+            raise MissingControls("Required dashboard helpers need installation: " +
                                   ", ".join(sorted(needed - present)))
     presets = preset_scripts()
     missing = []
@@ -1337,7 +1354,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/reporting-enable", "/reporting-disable"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/reporting-enable", "/reporting-disable"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1434,6 +1451,7 @@ class Handler(BaseHTTPRequestHandler):
             content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
             if enabled:
                 content += ('<div class="module"><h2>Native Blink Camera Recovery</h2><p>Monitor specific Blink stream errors, refresh the affected camera, then escalate only if repeat errors persist. Shared reload cooldown: five minutes. Staging does not restart Core. Rollback preserves unrelated configuration changes by refusing if the file has changed.</p><div class="actions">' + form_button("/blink-recovery-stage", "Approve & Stage native Blink recovery") + form_button("/blink-recovery-rollback", "Restore pre-watchdog configuration", danger=True) + "</div></div>")
+                content += ('<div class="module"><h2>Household Awake/Sleep</h2><p>Independent household helper for automatic nursery popup suppression. No change to Heru’s routine or Nanit monitoring.</p><div class="actions">' + form_button("/setup-household-sleep", "Approve & Create household mode") + "</div></div>")
                 content += ('<div class="module"><h2>ILLUMINATED — Renderer Lock</h2><p>Physically omit winged title artwork from live clients and refuse arrival phase. Verify build 1.0.3 on kiosk. Approval validates and restarts Core.</p><div class="actions">' + form_button("/illuminated-guard-stage", "Approve, Stage & Restart renderer lock") + form_button("/illuminated-guard-rollback", "Restore continuous Eye overlay", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>ILLUMINATED — Continuous Eye</h2><p>One continuous readiness screen. No separate title or repeated startup sequence. Direct dashboard release after all systems are verified. Approval checks Core configuration and automatically restarts Core if valid.</p><div class="actions">' + form_button("/illuminated-eye-stage", "Approve, Stage & Restart continuous Eye") + form_button("/illuminated-eye-rollback", "Restore strict completion overlay", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>ILLUMINATED — Strict Completion</h2><p>Keep the Eye visible until all checks are healthy; display the final title only after the readiness hold. Versioned assets prevent stale kiosk scripts.</p><div class="actions">' + form_button("/illuminated-title-stage", "Approve & Stage strict completion") + form_button("/illuminated-title-rollback", "Restore dynamic readiness overlay", danger=True) + "</div></div>")
@@ -1535,7 +1553,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/reporting-enable", "/reporting-disable") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/reporting-enable", "/reporting-disable") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -1625,6 +1643,10 @@ class Handler(BaseHTTPRequestHandler):
                     status = nanit_install.stage(github_request)
                     title = "Nanit companion staged"
                     message = "<p>" + html.escape(status) + "</p>"
+                elif route.path == "/setup-household-sleep":
+                    created = install_household_sleep_helper()
+                    title = "Household Awake/Sleep control ready"
+                    message = "<p>Shared helper created (Awake by default).</p>" if created else "<p>Existing household mode preserved.</p>"
                 elif route.path == "/setup-household":
                     count = install_family_controls()
                     title = "Family Controls Ready"
