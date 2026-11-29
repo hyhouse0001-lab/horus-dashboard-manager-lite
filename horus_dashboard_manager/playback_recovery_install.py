@@ -5,10 +5,10 @@ import shutil
 from pathlib import Path
 import household_watchdogs_install as old
 
-REF = "d781a73a20e6f79d5489dcb5a59fd2a41d64deb2"
+REF = "00e038e924fb1aca1ac956c44fc661e92f265e52"
 BACKUP = Path("/data/blink-playback-121.before")
 CHANGED = {
-    "__init__.py": ("f7bbce94adc79c09df2ff8faf9000aff55cb5ff8", 54417),
+    "__init__.py": ("2423311e85ee941bbb9c2a0539b9fbcfcd8cbee3", 54430),
     "manifest.json": ("965ef1dba1d7740cdfbafb50b264f61356b2fb0d", 299),
 }
 PREVIOUS = {**old.BLINK_110,
