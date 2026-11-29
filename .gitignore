@@ -8,3 +8,6 @@
 *.db
 /config/
 /data/
+
+__pycache__/
+*.py[cod]
