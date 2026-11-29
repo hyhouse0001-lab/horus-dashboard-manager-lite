@@ -12,11 +12,12 @@ COPY household_watchdogs_install.py /household_watchdogs_install.py
 COPY illuminated_install.py /illuminated_install.py
 COPY illuminated_progress.py /illuminated_progress.py
 COPY illuminated_title_gate.py /illuminated_title_gate.py
+COPY illuminated_eye_only.py /illuminated_eye_only.py
 COPY asset_manager.py /asset_manager.py
 COPY asset_bridge.py /asset_bridge.py
 COPY gallery_import.py /gallery_import.py
 COPY gallery_curator.py /gallery_curator.py
 COPY run.sh /run.sh
 RUN chmod 0755 /run.sh
-RUN /opt/horus-venv/bin/python -c "import sys; sys.path.insert(0, '/'); import manager; assert callable(manager.nanit_latency_upgrade.stage); assert callable(manager.illuminated_install.stage); assert callable(manager.illuminated_progress.stage); assert callable(manager.illuminated_title_gate.stage)"
+RUN /opt/horus-venv/bin/python -c "import sys; sys.path.insert(0, '/'); import manager; assert callable(manager.nanit_latency_upgrade.stage); assert callable(manager.illuminated_install.stage); assert callable(manager.illuminated_progress.stage); assert callable(manager.illuminated_title_gate.stage); assert callable(manager.illuminated_eye_only.stage)"
 CMD ["/run.sh"]

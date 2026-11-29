@@ -185,7 +185,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.25", manifest)
+        self.assertIn("version: 0.3.26", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
@@ -623,7 +623,14 @@ class KioskWatchdogTests(unittest.TestCase):
 class MobileRestartTests(unittest.TestCase):
     def test_apply_never_requests_core_restart(self):
         source = (ROOT / "horus_dashboard_manager" / "manager.py").read_text(encoding="utf-8")
-        self.assertNotIn("homeassistant/" + "restart", source)
+        # Only the separately approved Eye installer may restart Core. Ordinary dashboard Apply must not.
+        import inspect
+        self.assertNotIn("homeassistant/" + "restart", inspect.getsource(manager.apply_proposal))
+        self.assertNotIn("homeassistant/" + "restart", inspect.getsource(manager.refresh_kiosk_after_apply))
+        apply_route = source.split('elif route.path == "/apply":', 1)[1].split("            LOG.info", 1)[0]
+        self.assertNotIn("validate_and_restart_eye", apply_route)
+        self.assertEqual(source.count('post("services/homeassistant/restart")'), 1)
+        self.assertEqual(source.count("status = status + \" \" + validate_and_restart_eye()"), 1)
         self.assertFalse(hasattr(manager, "request_mobile_core_" + "restart"))
         self.assertIn("Core stays running", source)
         self.assertIn("if refresh_kiosk_after_apply():", source)

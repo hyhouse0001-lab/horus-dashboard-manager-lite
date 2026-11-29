@@ -33,6 +33,7 @@ import household_watchdogs_install
 import illuminated_install
 import illuminated_progress
 import illuminated_title_gate
+import illuminated_eye_only
 import device_reporting
 from urllib.request import Request, urlopen
 
@@ -1000,6 +1001,71 @@ def refresh_kiosk_after_apply():
     return cleared and blanked and returned
 
 
+def validate_and_restart_eye():
+    """Fixed, owner-approved restart only, after a successful Core config check."""
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        raise BridgeError("Staged but restart not requested: supervisor token unavailable")
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    def post(path):
+        req = Request("http://supervisor/core/api/" + path, method="POST",
+                      data=b"{}", headers=headers)
+        with urlopen(req, timeout=45) as response:
+            return json.loads(response.read(100000))
+    try:
+        result = post("config/core/check_config")
+    except Exception as exc:
+        raise BridgeError("Staged but restart not requested: Core validation unavailable") from exc
+    if not isinstance(result, dict) or result.get("result") != "valid":
+        raise BridgeError("Staged but restart blocked: Core configuration did not validate")
+    # Clear browser cache first; versioned assets protect against old JS.
+    try:
+        req = Request("http://supervisor/core/api/services/button/press", method="POST",
+                      data=json.dumps({"entity_id":"button.entryway_fuller_family_kiosk_clear_browser_cache"}).encode(),
+                      headers=headers)
+        with urlopen(req, timeout=15) as response:
+            response.read(100000)
+    except Exception:
+        LOG.warning("Pre-restart kiosk cache clear unavailable")
+    # The old frontend stays loaded across a websocket reconnect. Explicitly
+    # reload once Core has actually gone away and returned, without blanking.
+    def reload_after_restart():
+        down = False
+        deadline = time.monotonic() + 240
+        while time.monotonic() < deadline:
+            try:
+                req = Request("http://supervisor/core/api/config", headers=headers)
+                with urlopen(req, timeout=5) as response:
+                    config = json.loads(response.read(100000))
+                running = config.get("state") == "RUNNING"
+                if not running:
+                    down = True
+                elif down:
+                    req = Request("http://supervisor/core/api/services/fully_kiosk/load_url",
+                                  method="POST",
+                                  data=json.dumps({"device_id":KIOSK_DEVICE,"url":KIOSK_URL}).encode(),
+                                  headers=headers)
+                    try:
+                        with urlopen(req, timeout=15) as response:
+                            response.read(100000)
+                        LOG.info("ILLUMINATED post-restart kiosk reload accepted")
+                        return
+                    except Exception:
+                        pass
+            except Exception:
+                down = True
+            time.sleep(2)
+        LOG.warning("ILLUMINATED post-restart kiosk reload not confirmed")
+    worker = threading.Thread(target=reload_after_restart, name="illuminated-eye-reload", daemon=True)
+    # Start observing before the request so a fast restart cannot be missed.
+    worker.start()
+    try:
+        post("services/homeassistant/restart")
+    except Exception:
+        return "Configuration valid; restart requested, acknowledgement unavailable. Kiosk reload will be attempted only after Core returns."
+    return "Configuration valid; Core restart accepted; kiosk reload armed."
+
+
 def script_request(script_id, method="GET", document=None):
     if script_id not in preset_scripts() or method not in ("GET", "POST"):
         raise BridgeError("Unapproved script operation")
@@ -1270,7 +1336,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/reporting-enable", "/reporting-disable"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/reporting-enable", "/reporting-disable"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1367,6 +1433,7 @@ class Handler(BaseHTTPRequestHandler):
             content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
             if enabled:
                 content += ('<div class="module"><h2>Native Blink Camera Recovery</h2><p>Monitor specific Blink stream errors, refresh the affected camera, then escalate only if repeat errors persist. Shared reload cooldown: five minutes. Staging does not restart Core. Rollback preserves unrelated configuration changes by refusing if the file has changed.</p><div class="actions">' + form_button("/blink-recovery-stage", "Approve & Stage native Blink recovery") + form_button("/blink-recovery-rollback", "Restore pre-watchdog configuration", danger=True) + "</div></div>")
+                content += ('<div class="module"><h2>ILLUMINATED — Continuous Eye</h2><p>One continuous readiness screen. No separate title or repeated startup sequence. Direct dashboard release after all systems are verified. Approval checks Core configuration and automatically restarts Core if valid.</p><div class="actions">' + form_button("/illuminated-eye-stage", "Approve, Stage & Restart continuous Eye") + form_button("/illuminated-eye-rollback", "Restore strict completion overlay", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>ILLUMINATED — Strict Completion</h2><p>Keep the Eye visible until all checks are healthy; display the final title only after the readiness hold. Versioned assets prevent stale kiosk scripts.</p><div class="actions">' + form_button("/illuminated-title-stage", "Approve & Stage strict completion") + form_button("/illuminated-title-rollback", "Restore dynamic readiness overlay", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>ILLUMINATED — Dynamic Readiness</h2><p>Upgrade the existing overlay to real readiness progress and a 1.5-second illuminated completion hold. No dashboard or configuration writes.</p><div class="actions">' + form_button("/illuminated-progress-stage", "Approve & Stage dynamic readiness") + form_button("/illuminated-progress-rollback", "Restore original ILLUMINATED overlay", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>Project ILLUMINATED</h2><p>Stage the pinned read-only branding overlay only. No dashboard writes, no kiosk changes, no manifest or static-route shadowing, no Core restart. Rollback refuses to overwrite subsequent configuration edits.</p><div class="actions">' + form_button("/illuminated-stage", "Approve & Stage ILLUMINATED") + form_button("/illuminated-rollback", "Restore pre-ILLUMINATED configuration", danger=True) + "</div></div>")
@@ -1466,7 +1533,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/reporting-enable", "/reporting-disable") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/reporting-enable", "/reporting-disable") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -1490,6 +1557,16 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as exc:
                         raise BridgeError(str(exc)) from exc
                     title = "Native Blink recovery configuration staged" if route.path == "/blink-recovery-stage" else "Native Blink configuration restored"
+                    message = "<p>" + html.escape(status) + "</p>"
+                elif route.path in ("/illuminated-eye-stage", "/illuminated-eye-rollback"):
+                    try:
+                        status = (illuminated_eye_only.stage(github_request)
+                                  if route.path == "/illuminated-eye-stage" else illuminated_eye_only.unstage())
+                    except ValueError as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "ILLUMINATED continuous Eye"
+                    if route.path == "/illuminated-eye-stage":
+                        status = status + " " + validate_and_restart_eye()
                     message = "<p>" + html.escape(status) + "</p>"
                 elif route.path in ("/illuminated-title-stage", "/illuminated-title-rollback"):
                     try:
