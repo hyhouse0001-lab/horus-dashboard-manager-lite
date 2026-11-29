@@ -85,6 +85,10 @@ class EnrollmentPageTests(unittest.TestCase):
             csp = [c.args[1] for c in h.send_header.call_args_list if c.args[0] == "Content-Security-Policy"][0]
             self.assertIn("style-src 'nonce-" + nonce + "'", csp)
             self.assertNotIn("unsafe-inline", csp)
+            self.assertIn("script-src 'nonce-" + nonce + "'", csp)
+            self.assertIn("home-assistant/subscribe-properties", body)
+            self.assertIn("handleSafeArea: true", body)
+            self.assertIn('target="_top"', body)
             self.assertIn("color-scheme: light", body)
             self.assertIn("background: #fff; color: #000", body)
             self.assertIn("border: 2px solid #000", body)
