@@ -31,6 +31,7 @@ import nanit_latency_upgrade
 import blink_recovery_install
 import household_watchdogs_install
 import illuminated_install
+import illuminated_progress
 import device_reporting
 from urllib.request import Request, urlopen
 
@@ -1268,7 +1269,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/reporting-enable", "/reporting-disable"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/reporting-enable", "/reporting-disable"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1365,6 +1366,7 @@ class Handler(BaseHTTPRequestHandler):
             content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
             if enabled:
                 content += ('<div class="module"><h2>Native Blink Camera Recovery</h2><p>Monitor specific Blink stream errors, refresh the affected camera, then escalate only if repeat errors persist. Shared reload cooldown: five minutes. Staging does not restart Core. Rollback preserves unrelated configuration changes by refusing if the file has changed.</p><div class="actions">' + form_button("/blink-recovery-stage", "Approve & Stage native Blink recovery") + form_button("/blink-recovery-rollback", "Restore pre-watchdog configuration", danger=True) + "</div></div>")
+                content += ('<div class="module"><h2>ILLUMINATED — Dynamic Readiness</h2><p>Upgrade the existing overlay to real readiness progress and a 1.5-second illuminated completion hold. No dashboard or configuration writes.</p><div class="actions">' + form_button("/illuminated-progress-stage", "Approve & Stage dynamic readiness") + form_button("/illuminated-progress-rollback", "Restore original ILLUMINATED overlay", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>Project ILLUMINATED</h2><p>Stage the pinned read-only branding overlay only. No dashboard writes, no kiosk changes, no manifest or static-route shadowing, no Core restart. Rollback refuses to overwrite subsequent configuration edits.</p><div class="actions">' + form_button("/illuminated-stage", "Approve & Stage ILLUMINATED") + form_button("/illuminated-rollback", "Restore pre-ILLUMINATED configuration", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>Native Household Watchdogs</h2><p>Upgrade the pinned native Blink recovery 1.0.0 to 1.1.0 (battery-replacement recovery sharing one lock, cooldown and ledger with stream recovery) and add Family Device Freshness, the Newark pickup reminder and watchdog diagnostics. All new watchdogs start in shadow mode and send nothing until switched to active. Staging does not restart Core; rollback restores Blink recovery 1.0.0 and the exact pre-staging configuration, and refuses if the file has changed.</p><div class="actions">' + form_button("/household-watchdogs-stage", "Approve & Stage household watchdogs") + form_button("/household-watchdogs-rollback", "Restore pre-household-watchdog state", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>Nanit Insights candidate</h2><p>Stage the pinned read-only companion in Core configuration. This does not restart Core or change the dashboard. Configuration validation and a separately approved restart are required.</p><div class="actions">' + form_button("/nanit-stage", "Approve & Stage Nanit companion") + "</div></div>")
@@ -1462,7 +1464,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/reporting-enable", "/reporting-disable") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/reporting-enable", "/reporting-disable") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -1486,6 +1488,14 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as exc:
                         raise BridgeError(str(exc)) from exc
                     title = "Native Blink recovery configuration staged" if route.path == "/blink-recovery-stage" else "Native Blink configuration restored"
+                    message = "<p>" + html.escape(status) + "</p>"
+                elif route.path in ("/illuminated-progress-stage", "/illuminated-progress-rollback"):
+                    try:
+                        status = (illuminated_progress.stage(github_request)
+                                  if route.path == "/illuminated-progress-stage" else illuminated_progress.unstage())
+                    except ValueError as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "ILLUMINATED dynamic readiness"
                     message = "<p>" + html.escape(status) + "</p>"
                 elif route.path in ("/illuminated-stage", "/illuminated-rollback"):
                     try:
