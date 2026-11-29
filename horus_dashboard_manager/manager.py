@@ -49,6 +49,9 @@ BACKUPS_DIR = "/data/horus_dashboard_backups"
 STATE_PATH = "/data/horus_dashboard_state.json"
 MAX_CONFIG_BYTES = 850_000
 MAX_RESPONSE = 1_200_000
+# Separate GitHub document limit; never raise the HA WebSocket limit implicitly.
+GITHUB_DOCUMENT_LIMIT = 2_000_000
+GITHUB_JSON_RESPONSE_LIMIT = 3_000_000
 CSRF = secrets.token_urlsafe(32)
 LOCK = threading.RLock()
 LOG = logging.getLogger("horus-dashboard-manager")
@@ -187,11 +190,17 @@ def github_token():
     raise BridgeError("Configure a GitHub token in the add-on Configuration tab first")
 
 
-def github_request(path, method="GET", payload=None, *, ref=None):
+def github_request(path, method="GET", payload=None, *, ref=None, blob_sha=None):
     token = github_token()
-    api = "https://api.github.com/repos/" + PRIVATE_REPO + "/contents/" + quote(path, safe="/")
-    if method == "GET":
-        api += "?ref=" + (ref or BRANCH)
+    api = "https://api.github.com/repos/" + PRIVATE_REPO
+    if blob_sha is not None:
+        if method != "GET" or payload is not None or path not in (PROPOSAL_PATH, SNAPSHOT_PATH) or not re.fullmatch(r"[0-9a-f]{40}", blob_sha):
+            raise BridgeError("Invalid pinned GitHub document blob request")
+        api += "/git/blobs/" + blob_sha
+    else:
+        api += "/contents/" + quote(path, safe="/")
+        if method == "GET":
+            api += "?ref=" + (ref or BRANCH)
     body = None
     if payload is not None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -204,8 +213,8 @@ def github_request(path, method="GET", payload=None, *, ref=None):
     })
     try:
         with urlopen(req, timeout=15) as response:
-            raw = response.read(2_500_001)
-            if len(raw) > 2_500_000:
+            raw = response.read(GITHUB_JSON_RESPONSE_LIMIT + 1)
+            if len(raw) > GITHUB_JSON_RESPONSE_LIMIT:
                 raise BridgeError("GitHub response exceeds limit")
             return json.loads(raw)
     except HTTPError as exc:
@@ -220,18 +229,41 @@ def github_get(path):
     record = github_request(path)
     if record is None:
         return None, None
-    if not isinstance(record, dict) or record.get("encoding") != "base64":
-        raise BridgeError("Unexpected GitHub file response")
+    if not isinstance(record, dict):
+        raise BridgeError("GitHub document metadata is not a file")
+    sha = record.get("sha")
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise BridgeError("GitHub document revision is invalid")
+    size = record.get("size")
+    if size is not None and (type(size) is not int or not 0 <= size <= GITHUB_DOCUMENT_LIMIT):
+        raise BridgeError("GitHub document exceeds safe size limit or has invalid metadata; compact or split the proposal")
+    # Contents API omits inline data for files above 1 MiB. Read the exact
+    # immutable blob by its SHA, never a mutable branch or a download URL.
+    if record.get("encoding") == "none" and record.get("content") in ("", None):
+        record = github_request(path, blob_sha=sha)
+        if not isinstance(record, dict) or record.get("sha") != sha:
+            raise BridgeError("Pinned GitHub document blob unavailable; no changes applied")
+    if record.get("encoding") != "base64" or not isinstance(record.get("content"), str):
+        raise BridgeError("GitHub document content unavailable; no changes applied")
     try:
-        raw = base64.b64decode(record["content"], validate=False)
-        if len(raw) > MAX_RESPONSE:
-            raise BridgeError("GitHub file exceeds size limit")
-        return json.loads(raw.decode("utf-8")), record["sha"]
+        encoded = "".join(record["content"].split())
+        if len(encoded) > 4 * ((GITHUB_DOCUMENT_LIMIT + 2) // 3):
+            raise BridgeError("GitHub document exceeds safe size limit; compact or split the proposal")
+        raw = base64.b64decode(encoded, validate=True)
+        if len(raw) > GITHUB_DOCUMENT_LIMIT or (size is not None and len(raw) != size):
+            raise BridgeError("GitHub document size mismatch or exceeds safe limit")
+        actual = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
+        if not hmac.compare_digest(actual, sha):
+            raise BridgeError("GitHub document revision integrity check failed")
+        return json.loads(raw.decode("utf-8")), sha
     except (KeyError, ValueError, UnicodeDecodeError):
         raise BridgeError("GitHub file is not valid JSON") from None
 
 
 def github_put(path, document, message):
+    raw = (json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    if len(raw) > GITHUB_DOCUMENT_LIMIT:
+        raise BridgeError("Dashboard document exceeds safe GitHub size limit; compact or split before publishing")
     record = github_request(path)
     sha = None
     if record is not None:
@@ -241,9 +273,7 @@ def github_put(path, document, message):
     payload = {
         "message": message,
         "branch": BRANCH,
-        "content": base64.b64encode(
-            (json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-        ).decode("ascii"),
+        "content": base64.b64encode(raw).decode("ascii"),
     }
     if sha:
         payload["sha"] = sha
@@ -1400,6 +1430,32 @@ def action_link(path, label, secondary=False):
             html.escape(label) + '</a>')
 
 
+# Append every newly released install card to this registry; render the final
+# item as Latest update. Keep older cards and rollback actions available.
+def advanced_install_cards():
+    return [
+        ('<div class="module"><h2>Native Blink Camera Recovery</h2><p>Monitor specific Blink stream errors, refresh the affected camera, then escalate only if repeat errors persist. Shared reload cooldown: five minutes. Staging does not restart Core. Rollback preserves unrelated configuration changes by refusing if the file has changed.</p><div class="actions">' + form_button("/blink-recovery-stage", "Approve & Stage native Blink recovery") + form_button("/blink-recovery-rollback", "Restore pre-watchdog configuration", danger=True) + "</div></div>"),
+        ('<div class="module"><h2>Household Awake/Sleep</h2><p>Independent household helper for automatic nursery popup suppression. No change to Heru’s routine or Nanit monitoring.</p><div class="actions">' + form_button("/setup-household-sleep", "Approve & Create household mode") + "</div></div>"),
+        ('<div class="module"><h2>ILLUMINATED — TV Standby Fix</h2><p>Treat powered-off TV endpoints as nonblocking without masking diagnostics. Verify build 1.0.4 on kiosk. Approval validates and restarts Core.</p><div class="actions">' + form_button("/illuminated-standby-stage", "Approve, Stage & Restart TV standby fix") + form_button("/illuminated-standby-rollback", "Restore renderer lock", danger=True) + "</div></div>"),
+        ('<div class="module"><h2>ILLUMINATED — Renderer Lock</h2><p>Physically omit winged title artwork from live clients and refuse arrival phase. Verify build 1.0.3 on kiosk. Approval validates and restarts Core.</p><div class="actions">' + form_button("/illuminated-guard-stage", "Approve, Stage & Restart renderer lock") + form_button("/illuminated-guard-rollback", "Restore continuous Eye overlay", danger=True) + "</div></div>"),
+        ('<div class="module"><h2>ILLUMINATED — Continuous Eye</h2><p>One continuous readiness screen. No separate title or repeated startup sequence. Direct dashboard release after all systems are verified. Approval checks Core configuration and automatically restarts Core if valid.</p><div class="actions">' + form_button("/illuminated-eye-stage", "Approve, Stage & Restart continuous Eye") + form_button("/illuminated-eye-rollback", "Restore strict completion overlay", danger=True) + "</div></div>"),
+        ('<div class="module"><h2>ILLUMINATED — Strict Completion</h2><p>Keep the Eye visible until all checks are healthy; display the final title only after the readiness hold. Versioned assets prevent stale kiosk scripts.</p><div class="actions">' + form_button("/illuminated-title-stage", "Approve & Stage strict completion") + form_button("/illuminated-title-rollback", "Restore dynamic readiness overlay", danger=True) + "</div></div>"),
+        ('<div class="module"><h2>ILLUMINATED — Dynamic Readiness</h2><p>Upgrade the existing overlay to real readiness progress and a 1.5-second illuminated completion hold. No dashboard or configuration writes.</p><div class="actions">' + form_button("/illuminated-progress-stage", "Approve & Stage dynamic readiness") + form_button("/illuminated-progress-rollback", "Restore original ILLUMINATED overlay", danger=True) + "</div></div>"),
+        ('<div class="module"><h2>Project ILLUMINATED</h2><p>Stage the pinned read-only branding overlay only. No dashboard writes, no kiosk changes, no manifest or static-route shadowing, no Core restart. Rollback refuses to overwrite subsequent configuration edits.</p><div class="actions">' + form_button("/illuminated-stage", "Approve & Stage ILLUMINATED") + form_button("/illuminated-rollback", "Restore pre-ILLUMINATED configuration", danger=True) + "</div></div>"),
+        ('<div class="module"><h2>Native Household Watchdogs</h2><p>Upgrade the pinned native Blink recovery 1.0.0 to 1.1.0 (battery-replacement recovery sharing one lock, cooldown and ledger with stream recovery) and add Family Device Freshness, the Newark pickup reminder and watchdog diagnostics. All new watchdogs start in shadow mode and send nothing until switched to active. Staging does not restart Core; rollback restores Blink recovery 1.0.0 and the exact pre-staging configuration, and refuses if the file has changed.</p><div class="actions">' + form_button("/household-watchdogs-stage", "Approve & Stage household watchdogs") + form_button("/household-watchdogs-rollback", "Restore pre-household-watchdog state", danger=True) + "</div></div>"),
+        ('<div class="module"><h2>Nanit Insights candidate</h2><p>Stage the pinned read-only companion in Core configuration. This does not restart Core or change the dashboard. Configuration validation and a separately approved restart are required.</p><div class="actions">' + form_button("/nanit-stage", "Approve & Stage Nanit companion") + "</div></div>"),
+        ('<div class="module"><h2>Nanit sleep latency trial</h2><p>Upgrade the exact pinned 0.2.0 companion to 0.2.1, faster cloud polling and diagnostic timestamps. No Core restart or dashboard write. Cloud reporting latency remains outside our control.</p><div class="actions">' + form_button("/nanit-latency-stage", "Approve & Stage Nanit latency trial") + form_button("/nanit-latency-rollback", "Restore Nanit 0.2.0", danger=True) + "</div></div>"),
+        ('<div class="module"><h2>10-second Camera Playback Recovery</h2><p>Stage pinned Blink recovery 1.2.1. After the shared reload and player reconnect, verify playback for 10 seconds; if still failing, perform a guarded cache clear and full kiosk refresh. Separate persisted kiosk refresh budget. Restart Core separately; existing kiosk asset is compatible.</p><div class="actions">' + form_button("/playback-recovery-stage", "Approve & Stage 10-second camera recovery") + form_button("/playback-recovery-rollback", "Restore Blink recovery 1.2.0", danger=True) + "</div></div>"),
+    ]
+
+
+def advanced_install_markup():
+    cards = advanced_install_cards()
+    if not cards:
+        return ""
+    return "".join(cards[:-1]) + '<div class="module"><h2>Latest update</h2><p>Newest installable update — always at the bottom.</p></div>' + cards[-1]
+
+
 class Handler(BaseHTTPRequestHandler):
     def allowed(self):
         # Requests must pass through Home Assistant's admin-only ingress proxy.
@@ -1480,18 +1536,7 @@ class Handler(BaseHTTPRequestHandler):
             content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Two-second health checks; sustained camera failure escalates to the same kiosk refresh as Apply. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
             content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
             if enabled:
-                content += ('<div class="module"><h2>Native Blink Camera Recovery</h2><p>Monitor specific Blink stream errors, refresh the affected camera, then escalate only if repeat errors persist. Shared reload cooldown: five minutes. Staging does not restart Core. Rollback preserves unrelated configuration changes by refusing if the file has changed.</p><div class="actions">' + form_button("/blink-recovery-stage", "Approve & Stage native Blink recovery") + form_button("/blink-recovery-rollback", "Restore pre-watchdog configuration", danger=True) + "</div></div>")
-                content += ('<div class="module"><h2>Household Awake/Sleep</h2><p>Independent household helper for automatic nursery popup suppression. No change to Heru’s routine or Nanit monitoring.</p><div class="actions">' + form_button("/setup-household-sleep", "Approve & Create household mode") + "</div></div>")
-                content += ('<div class="module"><h2>ILLUMINATED — TV Standby Fix</h2><p>Treat powered-off TV endpoints as nonblocking without masking diagnostics. Verify build 1.0.4 on kiosk. Approval validates and restarts Core.</p><div class="actions">' + form_button("/illuminated-standby-stage", "Approve, Stage & Restart TV standby fix") + form_button("/illuminated-standby-rollback", "Restore renderer lock", danger=True) + "</div></div>")
-                content += ('<div class="module"><h2>ILLUMINATED — Renderer Lock</h2><p>Physically omit winged title artwork from live clients and refuse arrival phase. Verify build 1.0.3 on kiosk. Approval validates and restarts Core.</p><div class="actions">' + form_button("/illuminated-guard-stage", "Approve, Stage & Restart renderer lock") + form_button("/illuminated-guard-rollback", "Restore continuous Eye overlay", danger=True) + "</div></div>")
-                content += ('<div class="module"><h2>ILLUMINATED — Continuous Eye</h2><p>One continuous readiness screen. No separate title or repeated startup sequence. Direct dashboard release after all systems are verified. Approval checks Core configuration and automatically restarts Core if valid.</p><div class="actions">' + form_button("/illuminated-eye-stage", "Approve, Stage & Restart continuous Eye") + form_button("/illuminated-eye-rollback", "Restore strict completion overlay", danger=True) + "</div></div>")
-                content += ('<div class="module"><h2>ILLUMINATED — Strict Completion</h2><p>Keep the Eye visible until all checks are healthy; display the final title only after the readiness hold. Versioned assets prevent stale kiosk scripts.</p><div class="actions">' + form_button("/illuminated-title-stage", "Approve & Stage strict completion") + form_button("/illuminated-title-rollback", "Restore dynamic readiness overlay", danger=True) + "</div></div>")
-                content += ('<div class="module"><h2>ILLUMINATED — Dynamic Readiness</h2><p>Upgrade the existing overlay to real readiness progress and a 1.5-second illuminated completion hold. No dashboard or configuration writes.</p><div class="actions">' + form_button("/illuminated-progress-stage", "Approve & Stage dynamic readiness") + form_button("/illuminated-progress-rollback", "Restore original ILLUMINATED overlay", danger=True) + "</div></div>")
-                content += ('<div class="module"><h2>Project ILLUMINATED</h2><p>Stage the pinned read-only branding overlay only. No dashboard writes, no kiosk changes, no manifest or static-route shadowing, no Core restart. Rollback refuses to overwrite subsequent configuration edits.</p><div class="actions">' + form_button("/illuminated-stage", "Approve & Stage ILLUMINATED") + form_button("/illuminated-rollback", "Restore pre-ILLUMINATED configuration", danger=True) + "</div></div>")
-                content += ('<div class="module"><h2>10-second Camera Playback Recovery</h2><p>Stage pinned Blink recovery 1.2.1. After the shared reload and player reconnect, verify playback for 10 seconds; if still failing, perform a guarded cache clear and full kiosk refresh. Separate persisted kiosk refresh budget. Restart Core separately; existing kiosk asset is compatible.</p><div class="actions">' + form_button("/playback-recovery-stage", "Approve & Stage 10-second camera recovery") + form_button("/playback-recovery-rollback", "Restore Blink recovery 1.2.0", danger=True) + "</div></div>")
-                content += ('<div class="module"><h2>Native Household Watchdogs</h2><p>Upgrade the pinned native Blink recovery 1.0.0 to 1.1.0 (battery-replacement recovery sharing one lock, cooldown and ledger with stream recovery) and add Family Device Freshness, the Newark pickup reminder and watchdog diagnostics. All new watchdogs start in shadow mode and send nothing until switched to active. Staging does not restart Core; rollback restores Blink recovery 1.0.0 and the exact pre-staging configuration, and refuses if the file has changed.</p><div class="actions">' + form_button("/household-watchdogs-stage", "Approve & Stage household watchdogs") + form_button("/household-watchdogs-rollback", "Restore pre-household-watchdog state", danger=True) + "</div></div>")
-                content += ('<div class="module"><h2>Nanit Insights candidate</h2><p>Stage the pinned read-only companion in Core configuration. This does not restart Core or change the dashboard. Configuration validation and a separately approved restart are required.</p><div class="actions">' + form_button("/nanit-stage", "Approve & Stage Nanit companion") + "</div></div>")
-                content += ('<div class="module"><h2>Nanit sleep latency trial</h2><p>Upgrade the exact pinned 0.2.0 companion to 0.2.1, faster cloud polling and diagnostic timestamps. No Core restart or dashboard write. Cloud reporting latency remains outside our control.</p><div class="actions">' + form_button("/nanit-latency-stage", "Approve & Stage Nanit latency trial") + form_button("/nanit-latency-rollback", "Restore Nanit 0.2.0", danger=True) + "</div></div>")
+                content += advanced_install_markup()
             content += "</details>"
             content += ('<p class="muted">Only Fuller Family can be changed. '
                         'A proposal requires your approval before saving.</p>')
