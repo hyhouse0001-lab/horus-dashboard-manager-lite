@@ -28,6 +28,7 @@ import gallery_import
 import gallery_curator
 import nanit_install
 import device_reporting
+import app_configuration
 from urllib.request import Request, urlopen
 
 PATH = "fuller-family-test"
@@ -1264,7 +1265,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/reporting-enable", "/reporting-disable"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/reporting-enable", "/reporting-disable", "/app-config-apply", "/app-config-rollback"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1273,7 +1274,7 @@ def form_button(action, label, extra="", danger=False):
 
 
 def action_link(path, label, secondary=False):
-    if path not in ("test", "preview", "full-diff", "gallery", "./"):
+    if path not in ("test", "preview", "full-diff", "gallery", "app-config", "./"):
         raise ValueError("Invalid navigation target")
     return ('<a class="control ' + ("secondary" if secondary else "primary") +
             '" href="' + html.escape(path, quote=True) + '">' +
@@ -1360,11 +1361,33 @@ class Handler(BaseHTTPRequestHandler):
             content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Five-second health checks. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
             content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
             if enabled:
+                content += ('<div class="module"><h2>App Configuration</h2><p>Review a fixed Nanit relay proposal; no activation or port mapping.</p><div class="actions">' + action_link("app-config", "Review app configuration") + "</div></div>")
                 content += ('<div class="module"><h2>Nanit Insights candidate</h2><p>Stage the pinned read-only companion in Core configuration. This does not restart Core or change the dashboard. Configuration validation and a separately approved restart are required.</p><div class="actions">' + form_button("/nanit-stage", "Approve & Stage Nanit companion") + "</div></div>")
             content += "</details>"
             content += ('<p class="muted">Only Fuller Family can be changed. '
                         'A proposal requires your approval before saving.</p>')
             self.show(200, "Dashboard Manager", content)
+        elif url.path == "/app-config":
+            with LOCK:
+                try:
+                    raw, revision = github_get(app_configuration.PROPOSAL_PATH)
+                    desired, proof = app_configuration.preview(raw, revision, CSRF)
+                    content = ("<p>Target: HORUS Nanit Relay v0.1.3. Review these proposed options.</p><pre>" +
+                               html.escape(json.dumps(desired, indent=2)) +
+                               "</pre><p>RTSP password generated locally if empty. Enrollment is preserved. Receiver stays disabled; no port mapping, restart or dashboard change.</p>")
+                    if app_configuration.BACKUP.exists():
+                        record = app_configuration.read_backup()
+                        rollback_proof = app_configuration.fingerprint(record, CSRF)
+                        content += form_button("/app-config-rollback", "Approve & Restore previous app options",
+                                               '<input type="hidden" name="proof" value="' + rollback_proof + '">', danger=True)
+                    else:
+                        content += form_button("/app-config-apply", "Approve & Apply app configuration",
+                                               '<input type="hidden" name="proof" value="' + proof + '">')
+                    self.show(200, "App Configuration", content + action_link("./", "Back", secondary=True))
+                except app_configuration.ConfigError as exc:
+                    self.show(409, "App configuration unavailable", "<p>" + html.escape(str(exc)) + "</p>" + action_link("./", "Back"))
+                except Exception:
+                    self.show(409, "App configuration unavailable", "<p>Unable to load the fixed proposal.</p>" + action_link("./", "Back"))
         elif url.path == "/gallery":
             try:
                 verified = gallery_import.count()
@@ -1454,7 +1477,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/reporting-enable", "/reporting-disable") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/reporting-enable", "/reporting-disable", "/app-config-apply", "/app-config-rollback") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -1472,6 +1495,15 @@ class Handler(BaseHTTPRequestHandler):
                     message = ("<p>Current dashboard safely copied to the private GitHub repository. "
                                "Views: " + str(result["views"]) + ".</p>"
                                "<p>ChatGPT can now read the snapshot and prepare a proposal.</p>")
+                elif route.path in ("/app-config-apply", "/app-config-rollback"):
+                    proof = data.get("proof", [""])[0]
+                    if route.path == "/app-config-apply":
+                        raw, revision = github_get(app_configuration.PROPOSAL_PATH)
+                        status = app_configuration.apply(raw, revision, proof, CSRF)
+                    else:
+                        status = app_configuration.rollback(CSRF, proof)
+                    title = "App configuration"
+                    message = "<p>" + html.escape(status) + "</p>" + action_link("app-config", "Review app options")
                 elif route.path == "/nanit-stage":
                     status = nanit_install.stage(github_request)
                     title = "Nanit companion staged"
@@ -1522,7 +1554,7 @@ class Handler(BaseHTTPRequestHandler):
             self.show(200, title, message + '<div class="actions">' + action_link("./", "Dashboard Manager", secondary=True) + '</div>')
         except Exception as exc:
             LOG.warning("Action %s failed: %s", route.path, type(exc).__name__)
-            detail = str(exc) if isinstance(exc, (BridgeError, assets.AssetError)) else "Unexpected operation failure; inspect add-on logs"
+            detail = str(exc) if isinstance(exc, (BridgeError, assets.AssetError, app_configuration.ConfigError)) else "Unexpected operation failure; inspect add-on logs"
             self.show(409, "Action failed", "<p>" + html.escape(detail) +
                       '</p><div class="actions">' + action_link("./", "Dashboard Manager", secondary=True) + '</div>')
 
