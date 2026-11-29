@@ -185,7 +185,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.27", manifest)
+        self.assertIn("version: 0.3.28", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
@@ -572,6 +572,31 @@ class SchlagePollTests(unittest.TestCase):
             api.assert_called_once()
 
 class KioskWatchdogTests(unittest.TestCase):
+    def test_camera_failure_confirmed_frontend_escalates_immediately(self):
+        w=manager.KioskWatchdog()
+        self.assertTrue(w.beat("camera_stale",100))
+        self.assertEqual(w.reason(100),"camera_stale")
+        w.beat("healthy",102)
+        self.assertIsNone(w.reason(102))
+
+    def test_persisted_recovery_cooldown(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as temp, patch.object(manager,"WATCHDOG_LEDGER",str(Path(temp)/"recovery.json")):
+            with patch.object(manager.time,"time",return_value=1000):
+                self.assertTrue(manager.watchdog_reserve_recovery())
+                self.assertFalse(manager.watchdog_reserve_recovery())
+            with patch.object(manager.time,"time",return_value=1301):
+                self.assertTrue(manager.watchdog_reserve_recovery())
+
+    def test_household_helper_independent_and_idempotent(self):
+        with patch.object(manager,"helper_command",side_effect=[[],{"id":"horus_household_sleeping"}]) as request:
+            self.assertTrue(manager.install_household_sleep_helper())
+            request.assert_called_with("input_boolean/create",name="HORUS Household Sleeping",icon="mdi:sleep")
+        with patch.object(manager,"helper_command",return_value=[{"id":"horus_household_sleeping","name":"HORUS Household Sleeping"}]) as request:
+            self.assertFalse(manager.install_household_sleep_helper())
+            request.assert_called_once_with("input_boolean/list")
+
     def test_heartbeat_missing_and_cooldown(self):
         w=manager.KioskWatchdog()
         self.assertIsNone(w.reason(100))
