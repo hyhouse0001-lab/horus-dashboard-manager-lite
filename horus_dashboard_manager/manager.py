@@ -27,6 +27,7 @@ import asset_bridge
 import gallery_import
 import gallery_curator
 import nanit_install
+import blink_recovery_install
 import device_reporting
 from urllib.request import Request, urlopen
 
@@ -1264,7 +1265,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/reporting-enable", "/reporting-disable"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/blink-recovery-stage", "/blink-recovery-rollback", "/reporting-enable", "/reporting-disable"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1360,6 +1361,7 @@ class Handler(BaseHTTPRequestHandler):
             content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Five-second health checks. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
             content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
             if enabled:
+                content += ('<div class="module"><h2>Native Blink Camera Recovery</h2><p>Monitor specific Blink stream errors, refresh the affected camera, then escalate only if repeat errors persist. Shared reload cooldown: five minutes. Staging does not restart Core. Rollback preserves unrelated configuration changes by refusing if the file has changed.</p><div class="actions">' + form_button("/blink-recovery-stage", "Approve & Stage native Blink recovery") + form_button("/blink-recovery-rollback", "Restore pre-watchdog configuration", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>Nanit Insights candidate</h2><p>Stage the pinned read-only companion in Core configuration. This does not restart Core or change the dashboard. Configuration validation and a separately approved restart are required.</p><div class="actions">' + form_button("/nanit-stage", "Approve & Stage Nanit companion") + "</div></div>")
             content += "</details>"
             content += ('<p class="muted">Only Fuller Family can be changed. '
@@ -1454,7 +1456,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/reporting-enable", "/reporting-disable") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/blink-recovery-stage", "/blink-recovery-rollback", "/reporting-enable", "/reporting-disable") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -1472,6 +1474,13 @@ class Handler(BaseHTTPRequestHandler):
                     message = ("<p>Current dashboard safely copied to the private GitHub repository. "
                                "Views: " + str(result["views"]) + ".</p>"
                                "<p>ChatGPT can now read the snapshot and prepare a proposal.</p>")
+                elif route.path in ("/blink-recovery-stage", "/blink-recovery-rollback"):
+                    try:
+                        status = blink_recovery_install.stage(github_request) if route.path == "/blink-recovery-stage" else blink_recovery_install.unstage()
+                    except ValueError as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "Native Blink recovery configuration staged" if route.path == "/blink-recovery-stage" else "Native Blink configuration restored"
+                    message = "<p>" + html.escape(status) + "</p>"
                 elif route.path == "/nanit-stage":
                     status = nanit_install.stage(github_request)
                     title = "Nanit companion staged"

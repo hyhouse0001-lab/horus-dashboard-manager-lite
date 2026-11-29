@@ -1,0 +1,19 @@
+name: DBM ARM64 candidate build
+on:
+  push:
+    paths: ["horus_dashboard_manager/**", ".github/workflows/dbm-arm64-ci.yml"]
+  pull_request:
+    paths: ["horus_dashboard_manager/**", ".github/workflows/dbm-arm64-ci.yml"]
+  workflow_dispatch:
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build Home Assistant Green image
+        run: docker buildx build --platform linux/arm64 --load -t horus-dbm-arm64-test horus_dashboard_manager
+      - name: Verify ARM64 runtime and pinned installer imports
+        run: docker run --rm --platform linux/arm64 --entrypoint /opt/horus-venv/bin/python horus-dbm-arm64-test -c 'import platform, sys; sys.path.insert(0,"/"); import blink_recovery_install; assert platform.machine() == "aarch64"; assert callable(blink_recovery_install.stage); assert callable(blink_recovery_install.unstage); compile(open("/manager.py","rb").read(), "/manager.py", "exec")'
