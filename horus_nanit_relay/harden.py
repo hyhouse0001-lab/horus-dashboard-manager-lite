@@ -11,7 +11,19 @@ def replace_once(path, old, new):
 def main():
     # Docker host port can differ from the fixed container RTMP listener.
     replace_once("cmd/nanit/main.go", 'ListenAddr: m[1],', 'ListenAddr: ":1935",')
+    p = "pkg/app/app.go"
+    replace_once(p, '"fmt"', '"fmt"\n\t"os"')
+    replace_once(p, "\tvar cleanup func()\n\n\t// Local streaming\n\tif app.Opts.RTMP != nil {\n\t\tinitializeLocalStreaming := func() {\n\t\t\trequestLocalStreaming(babyUID, app.getLocalStreamURL(babyUID), client.Streaming_STARTED, conn, app.BabyStateManager)\n\t\t}\n\n\t\t// Watch for stream liveness change\n\t\tunsubscribe := app.BabyStateManager.Subscribe(func(updatedBabyUID string, stateUpdate baby.State) {\n\t\t\t// Do another streaming request if stream just turned unhealthy\n\t\t\tif updatedBabyUID == babyUID && stateUpdate.StreamState != nil && *stateUpdate.StreamState == baby.StreamState_Unhealthy {\n\t\t\t\t// Prevent duplicate request if we already received failure\n\t\t\t\tif app.BabyStateManager.GetBabyState(babyUID).GetStreamRequestState() != baby.StreamRequestState_RequestFailed {\n\t\t\t\t\tgo initializeLocalStreaming()\n\t\t\t\t}\n\t\t\t}\n\t\t})\n\n\t\tcleanup = func() {\n\t\t\t// Stop listening for stream liveness change\n\t\t\tunsubscribe()\n\n\t\t\t// Stop local streaming\n\t\t\tstate := app.BabyStateManager.GetBabyState(babyUID)\n\t\t\tif state.GetIsWebsocketAlive() && state.GetStreamState() == baby.StreamState_Alive {\n\t\t\t\trequestLocalStreaming(babyUID, app.getLocalStreamURL(babyUID), client.Streaming_STOPPED, conn, app.BabyStateManager)\n\t\t\t}\n\t\t}\n\n\t\t// Initialize local streaming upon connection if we know that the stream is not alive\n\t\tbabyState := app.BabyStateManager.GetBabyState(babyUID)\n\t\tif babyState.GetStreamState() != baby.StreamState_Alive {\n\t\t\tif babyState.GetStreamRequestState() != baby.StreamRequestState_Requested || babyState.GetStreamState() == baby.StreamState_Unhealthy {\n\t\t\t\tgo initializeLocalStreaming()\n\t\t\t}\n\t\t}\n\t}\n\n\t<-childCtx.Done()\n\tif cleanup != nil {\n\t\tcleanup()\n\t}", "\tif app.Opts.RTMP != nil && babyUID == os.Getenv(\"HORUS_BABY_UID\") {\n\t\trunHORUSStream(childCtx.Done(), app.getLocalStreamURL(babyUID), conn, babyUID)\n\t\treturn\n\t}\n\t<-childCtx.Done()")
     p = "pkg/rtmpserver/server.go"
+    replace_once(p, '"net"', '"net"\n\t"github.com/notedit/rtmp/av"')
+    replace_once(p, 'publisher := s.getNewPublisher(babyUID)', '''publisher := s.getNewPublisher(babyUID)
+        media := beginHORUSMedia(babyUID)
+        defer endHORUSMedia(babyUID, media)
+        defer nc.Close()''')
+    replace_once(p, 'publisher.broadcast(pkt)', '''if pkt.Type == av.H264 || pkt.Type == av.AAC || pkt.Type == av.OPUS {
+                markHORUSMedia(babyUID, media, pkt.Type, len(pkt.Data))
+            }
+            publisher.broadcast(pkt)''')
     replace_once(p, '"net"', '"net"\n\t"os"')
     replace_once(p, 'go s.HandleNetConn(nc)', '''peer, ok := nc.RemoteAddr().(*net.TCPAddr)
         allowed := net.ParseIP(os.Getenv("HORUS_CAMERA_IP"))
