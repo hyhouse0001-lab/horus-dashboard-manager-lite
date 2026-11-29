@@ -1027,11 +1027,43 @@ def validate_and_restart_eye():
             response.read(100000)
     except Exception:
         LOG.warning("Pre-restart kiosk cache clear unavailable")
+    # The old frontend stays loaded across a websocket reconnect. Explicitly
+    # reload once Core has actually gone away and returned, without blanking.
+    def reload_after_restart():
+        down = False
+        deadline = time.monotonic() + 240
+        while time.monotonic() < deadline:
+            try:
+                req = Request("http://supervisor/core/api/config", headers=headers)
+                with urlopen(req, timeout=5) as response:
+                    config = json.loads(response.read(100000))
+                running = config.get("state") == "RUNNING"
+                if not running:
+                    down = True
+                elif down:
+                    req = Request("http://supervisor/core/api/services/fully_kiosk/load_url",
+                                  method="POST",
+                                  data=json.dumps({"device_id":KIOSK_DEVICE,"url":KIOSK_URL}).encode(),
+                                  headers=headers)
+                    try:
+                        with urlopen(req, timeout=15) as response:
+                            response.read(100000)
+                        LOG.info("ILLUMINATED post-restart kiosk reload accepted")
+                        return
+                    except Exception:
+                        pass
+            except Exception:
+                down = True
+            time.sleep(2)
+        LOG.warning("ILLUMINATED post-restart kiosk reload not confirmed")
+    worker = threading.Thread(target=reload_after_restart, name="illuminated-eye-reload", daemon=True)
+    # Start observing before the request so a fast restart cannot be missed.
+    worker.start()
     try:
         post("services/homeassistant/restart")
-    except Exception as exc:
-        raise BridgeError("Core restart requested; acknowledgement unavailable. Check Core status before retrying.") from exc
-    return "Configuration valid; Core restart accepted."
+    except Exception:
+        return "Configuration valid; restart requested, acknowledgement unavailable. Kiosk reload will be attempted only after Core returns."
+    return "Configuration valid; Core restart accepted; kiosk reload armed."
 
 
 def script_request(script_id, method="GET", document=None):
