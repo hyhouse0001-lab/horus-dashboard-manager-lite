@@ -35,6 +35,7 @@ import illuminated_progress
 import illuminated_title_gate
 import illuminated_eye_only
 import illuminated_renderer_guard
+import illuminated_standby_tv
 import device_reporting
 from urllib.request import Request, urlopen
 
@@ -1382,7 +1383,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/reporting-enable", "/reporting-disable"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/reporting-enable", "/reporting-disable"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1480,6 +1481,7 @@ class Handler(BaseHTTPRequestHandler):
             if enabled:
                 content += ('<div class="module"><h2>Native Blink Camera Recovery</h2><p>Monitor specific Blink stream errors, refresh the affected camera, then escalate only if repeat errors persist. Shared reload cooldown: five minutes. Staging does not restart Core. Rollback preserves unrelated configuration changes by refusing if the file has changed.</p><div class="actions">' + form_button("/blink-recovery-stage", "Approve & Stage native Blink recovery") + form_button("/blink-recovery-rollback", "Restore pre-watchdog configuration", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>Household Awake/Sleep</h2><p>Independent household helper for automatic nursery popup suppression. No change to Heru’s routine or Nanit monitoring.</p><div class="actions">' + form_button("/setup-household-sleep", "Approve & Create household mode") + "</div></div>")
+                content += ('<div class="module"><h2>ILLUMINATED — TV Standby Fix</h2><p>Treat powered-off TV endpoints as nonblocking without masking diagnostics. Verify build 1.0.4 on kiosk. Approval validates and restarts Core.</p><div class="actions">' + form_button("/illuminated-standby-stage", "Approve, Stage & Restart TV standby fix") + form_button("/illuminated-standby-rollback", "Restore renderer lock", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>ILLUMINATED — Renderer Lock</h2><p>Physically omit winged title artwork from live clients and refuse arrival phase. Verify build 1.0.3 on kiosk. Approval validates and restarts Core.</p><div class="actions">' + form_button("/illuminated-guard-stage", "Approve, Stage & Restart renderer lock") + form_button("/illuminated-guard-rollback", "Restore continuous Eye overlay", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>ILLUMINATED — Continuous Eye</h2><p>One continuous readiness screen. No separate title or repeated startup sequence. Direct dashboard release after all systems are verified. Approval checks Core configuration and automatically restarts Core if valid.</p><div class="actions">' + form_button("/illuminated-eye-stage", "Approve, Stage & Restart continuous Eye") + form_button("/illuminated-eye-rollback", "Restore strict completion overlay", danger=True) + "</div></div>")
                 content += ('<div class="module"><h2>ILLUMINATED — Strict Completion</h2><p>Keep the Eye visible until all checks are healthy; display the final title only after the readiness hold. Versioned assets prevent stale kiosk scripts.</p><div class="actions">' + form_button("/illuminated-title-stage", "Approve & Stage strict completion") + form_button("/illuminated-title-rollback", "Restore dynamic readiness overlay", danger=True) + "</div></div>")
@@ -1581,7 +1583,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/reporting-enable", "/reporting-disable") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/reporting-enable", "/reporting-disable") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -1605,6 +1607,16 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as exc:
                         raise BridgeError(str(exc)) from exc
                     title = "Native Blink recovery configuration staged" if route.path == "/blink-recovery-stage" else "Native Blink configuration restored"
+                    message = "<p>" + html.escape(status) + "</p>"
+                elif route.path in ("/illuminated-standby-stage", "/illuminated-standby-rollback"):
+                    try:
+                        status = (illuminated_standby_tv.stage(github_request)
+                                  if route.path == "/illuminated-standby-stage" else illuminated_standby_tv.unstage())
+                    except ValueError as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "ILLUMINATED standby TV fix"
+                    if route.path == "/illuminated-standby-stage":
+                        status = status + " " + validate_and_restart_eye()
                     message = "<p>" + html.escape(status) + "</p>"
                 elif route.path in ("/illuminated-guard-stage", "/illuminated-guard-rollback"):
                     try:
