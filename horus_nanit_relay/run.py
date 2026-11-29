@@ -8,6 +8,7 @@ import subprocess
 import threading
 import time
 import enroll
+from media_probe import monitor_output
 
 def lan_address(value):
     ip = ipaddress.IPv4Address(value)
@@ -39,7 +40,8 @@ def configuration(opts):
         "api": {"listen": "127.0.0.1:1984"},
         "rtsp": {"listen": ":8554", "username": "heru_trial", "password": password},
         "webrtc": {"listen": ""},
-        "streams": {"nanit": f"ffmpeg:rtmp://127.0.0.1:1935/local/{uid}"}
+        "ffmpeg": {"nanit_input": "-fflags +genpts -i {input}"},
+        "streams": {"nanit": f"ffmpeg:rtmp://127.0.0.1:1935/local/{uid}#input=nanit_input#video=copy#audio=opus"}
     }
 
 def select_baby_uid(rows):
@@ -54,6 +56,8 @@ def main():
     os.umask(0o077)
     opts = json.loads(Path("/data/options.json").read_text())
     jobs = []
+    probe_stop = threading.Event()
+    probe_thread = None
     def stop(*_):
         raise SystemExit(0)
     signal.signal(signal.SIGTERM, stop)
@@ -85,11 +89,16 @@ def main():
                    NANIT_LOG_LEVEL="warn", NANIT_MQTT_ENABLED="false", NANIT_EVENTS_POLLING="false")
         jobs.append(subprocess.Popen(["nanit"], env=env))
         jobs.append(subprocess.Popen(["go2rtc", "-config", str(path)]))
-        print("Trial started; audio not yet verified", flush=True)
+        print("Trial started; outgoing Opus audio not yet verified", flush=True)
+        probe_thread = threading.Thread(target=monitor_output, args=(probe_stop, opts["rtsp_password"]), daemon=True)
+        probe_thread.start()
         while all(p.poll() is None for p in jobs):
             time.sleep(1)
         raise RuntimeError("Relay process stopped; trial ended")
     finally:
+        probe_stop.set()
+        if probe_thread is not None:
+            probe_thread.join(timeout=3)
         for p in jobs:
             if p.poll() is None:
                 p.terminate()
