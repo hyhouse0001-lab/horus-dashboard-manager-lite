@@ -655,7 +655,10 @@ class MobileRestartTests(unittest.TestCase):
         apply_route = source.split('elif route.path == "/apply":', 1)[1].split("            LOG.info", 1)[0]
         self.assertNotIn("validate_and_restart_eye", apply_route)
         self.assertEqual(source.count('post("services/homeassistant/restart")'), 1)
-        self.assertEqual(source.count("status = status + \" \" + validate_and_restart_eye()"), 2)
+        self.assertEqual(source.count("status = status + \" \" + validate_and_restart_eye()"), 3)
+        standby_route = source.split('elif route.path in ("/illuminated-standby-stage", "/illuminated-standby-rollback"):', 1)[1].split("                elif ", 1)[0]
+        self.assertIn('if route.path == "/illuminated-standby-stage":\n                        status = status + " " + validate_and_restart_eye()', standby_route)
+        self.assertIn("illuminated_standby_tv.unstage()", standby_route)
         self.assertFalse(hasattr(manager, "request_mobile_core_" + "restart"))
         self.assertIn("Core stays running", source)
         self.assertIn("if refresh_kiosk_after_apply():", source)
