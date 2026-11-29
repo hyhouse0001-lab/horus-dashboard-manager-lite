@@ -17,3 +17,6 @@ Use the installed Home Assistant frontend app-panel safe-area subscription proto
 
 ### Activation compatibility
 The receiver's refresh and authorized API requests use the headers of the installed ha-nanit v1.14.1 REST client, including Authorization on refresh. Blank baby_uid now selects the sole camera-equipped baby locally after enrollment; multiple or absent cameras fail closed. No credentials or baby IDs are returned to the assistant. Relay and camera IPs, a private RTSP password, port mapping, and stopping the previous push remain required before activation. Never assume address values or disable monitoring before a native app backup is available.
+
+## v0.1.4 alternate host port
+Host port 1935 can be occupied by an existing service. The receiver still listens internally on 1935; set publisher_port to 1936 and map Network 1935/tcp to host 1936 (or another confirmed free matching port). The camera is instructed to publish to the configured host port. No router forwarding. Stop/disable the trial before changing the mapping. Verify local connectivity and publisher IP restrictions; existing service on 1935 is untouched. Keep the native Nanit app primary until continuous playback is verified.
