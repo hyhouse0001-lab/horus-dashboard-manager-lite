@@ -35,7 +35,7 @@ def main():
     req.Header.Set("User-Agent", "Nanit/767 CFNetwork/1498.700.2 Darwin/23.6.0")
     req.Header.Set("Authorization", c.SessionStore.Session.AuthToken)
     r, clientErr := myClient.Do(req)''')
-    replace_once(p, 'req.Header.Set("Authorization", c.SessionStore.Session.AuthToken)\\n\\n\\t\\t\\tres, clientErr := myClient.Do(req)', '''req.Header.Set("Authorization", c.SessionStore.Session.AuthToken)
+    replace_once(p, 'req.Header.Set("Authorization", c.SessionStore.Session.AuthToken)\n\n\t\t\tres, clientErr := myClient.Do(req)', '''req.Header.Set("Authorization", c.SessionStore.Session.AuthToken)
             req.Header.Set("nanit-api-version", "1")
             req.Header.Set("User-Agent", "Nanit/767 CFNetwork/1498.700.2 Darwin/23.6.0")
 
