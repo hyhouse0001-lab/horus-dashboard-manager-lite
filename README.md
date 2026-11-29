@@ -35,3 +35,9 @@ When the owner requests a HORUS DBM enhancement or upgrade, the implementing age
 6. For v0.3.2 and later, successful Approve & Apply requests cache clear and start-URL reload of the fixed entryway Fully Kiosk browser. Never reboot the tablet or refresh on failed apply. Dashboard approval remains mandatory.
 
 Verified precedent: v0.3.2, PR #7, merge 425a465e152b914b1ec2f9992991ad1bb13dce22; Home Assistant reported installed=0.3.2, latest=0.3.2, in_progress=False after update.install. Physical post-apply refresh remained to be observed.
+
+
+### Dashboard proposal transport and Advanced update ordering
+
+- Serialize dashboard proposals and snapshots as compact UTF-8 JSON (`ensure_ascii=False`, `separators=(",", ":")`); check the serialized byte size before publishing. The Contents API stops returning inline content above 1 MiB. DBM resolves `encoding: none` through the exact immutable Git blob SHA, validates content size and SHA, and refuses oversized (>2,000,000 bytes) or invalid documents without changing the dashboard. Keep large artwork in pinned external assets rather than growing embedded graphics.
+- Add every new installable Advanced Setup & Maintenance update by appending its card to `advanced_install_cards()` in `manager.py`. The renderer labels the final entry **Latest update** and places it at the bottom. Never insert new release cards earlier in the page. Update the latest-card regression assertion for the new release; retain older controls and rollback routes.
