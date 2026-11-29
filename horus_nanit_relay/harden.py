@@ -27,6 +27,20 @@ def main():
         nc.Close()
         return
     }''')
+    p = "pkg/client/rest.go"
+    replace_once(p, 'r, clientErr := myClient.Post("https://api.nanit.com/tokens/refresh", "application/json", bytes.NewBuffer(requestBody))', '''req, reqErr := http.NewRequest("POST", "https://api.nanit.com/tokens/refresh", bytes.NewBuffer(requestBody))
+    if reqErr != nil { return reqErr }
+    req.Header.Set("Content-Type", "application/json")
+    req.Header.Set("nanit-api-version", "1")
+    req.Header.Set("User-Agent", "Nanit/767 CFNetwork/1498.700.2 Darwin/23.6.0")
+    req.Header.Set("Authorization", c.SessionStore.Session.AuthToken)
+    r, clientErr := myClient.Do(req)''')
+    replace_once(p, 'req.Header.Set("Authorization", c.SessionStore.Session.AuthToken)\\n\\n\\t\\t\\tres, clientErr := myClient.Do(req)', '''req.Header.Set("Authorization", c.SessionStore.Session.AuthToken)
+            req.Header.Set("nanit-api-version", "1")
+            req.Header.Set("User-Agent", "Nanit/767 CFNetwork/1498.700.2 Darwin/23.6.0")
+
+            res, clientErr := myClient.Do(req)''')
+    replace_once(p, 'c.Login() // We don\'t have a refresh token, e.g. initial login so we need to supply username/password', 'log.Fatal().Msg("Private Nanit session renewal failed; re-enrollment required")')
     replace_once("pkg/session/session.go", "os.O_RDWR|os.O_CREATE, 0644", "os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600")
 
 if __name__ == "__main__":

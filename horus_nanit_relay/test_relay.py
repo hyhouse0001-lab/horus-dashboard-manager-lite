@@ -1,5 +1,5 @@
 import unittest
-from run import configuration
+from run import configuration, select_baby_uid
 from enroll import GATEWAY, login, EnrollmentError, Handler, CSRF, PENDING
 import re
 from unittest.mock import Mock
@@ -26,6 +26,11 @@ class RelayTests(unittest.TestCase):
                     ("rtsp_password","short"),("previous_preload_disabled",False)]:
             with self.subTest(k=k,v=v), self.assertRaises(ValueError):
                 configuration(dict(self.options,**{k:v}))
+    def test_select_baby_uid(self):
+        self.assertEqual(select_baby_uid([{"uid":"baby-one","camera_uid":"camera-one"}, {"uid":"speaker-only"}]), "baby-one")
+        for rows in ([], [{"uid":"a","camera_uid":"x"},{"uid":"b","camera_uid":"y"}]):
+            with self.assertRaises(RuntimeError):
+                select_baby_uid(rows)
     def test_gateway(self):
         self.assertEqual(GATEWAY,"172.30.32.2")
 

@@ -14,3 +14,6 @@ The enrollment UI forces a white/light palette, black text and outlined white fi
 
 ## v0.1.3 ingress rendering diagnostic
 Use the installed Home Assistant frontend app-panel safe-area subscription protocol to avoid the parent iframe padding path. Preserve same-origin framing policy, nonce-bound stylesheet and script, ingress-only gateway, CSRF and no-store. Add a user-initiated top-level enrollment link on the same authenticated ingress origin, resume an existing MFA challenge on GET, and log only step/status, never paths, credentials or tokens. This is a compatibility candidate, not proof of the cause of the iOS blank screen; live iPhone rendering must be checked. No host web port is exposed.
+
+### Activation compatibility
+The receiver's refresh and authorized API requests use the headers of the installed ha-nanit v1.14.1 REST client, including Authorization on refresh. Blank baby_uid now selects the sole camera-equipped baby locally after enrollment; multiple or absent cameras fail closed. No credentials or baby IDs are returned to the assistant. Relay and camera IPs, a private RTSP password, port mapping, and stopping the previous push remain required before activation. Never assume address values or disable monitoring before a native app backup is available.

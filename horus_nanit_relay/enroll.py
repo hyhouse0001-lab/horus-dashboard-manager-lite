@@ -71,6 +71,34 @@ def save_session(mfa, refresh):
     finally:
         tmp.unlink(missing_ok=True)
 
+def discover_babies(session):
+    """Read account camera metadata locally; rotate tokens only if required."""
+    headers = {"nanit-api-version": "1",
+               "User-Agent": "Nanit/767 CFNetwork/1498.700.2 Darwin/23.6.0"}
+    def request(path, token, payload=None):
+        req = Request("https://api.nanit.com" + path,
+                      data=None if payload is None else json.dumps(payload).encode(),
+                      headers={**headers, "Authorization": token, "Content-Type": "application/json"})
+        with urlopen(req, timeout=15) as response:
+            return json.loads(response.read(262144))
+    try:
+        try:
+            result = request("/babies", session["authToken"])
+        except HTTPError as err:
+            if err.code != 401:
+                err.close()
+                raise
+            err.close()
+            pair = request("/tokens/refresh", session["authToken"], {"refresh_token": session["refreshToken"]})
+            save_session(pair["access_token"], pair["refresh_token"])
+            result = request("/babies", pair["access_token"])
+        rows = result.get("babies")
+        if not isinstance(rows, list):
+            raise ValueError()
+        return rows
+    except Exception:
+        raise RuntimeError("Nanit camera discovery failed; inspect account authorization and network") from None
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass

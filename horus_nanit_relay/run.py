@@ -32,6 +32,14 @@ def configuration(opts):
         "streams": {"nanit": f"ffmpeg:rtmp://127.0.0.1:1935/local/{uid}"}
     }
 
+def select_baby_uid(rows):
+    uids = {row.get("uid") for row in rows if isinstance(row, dict)
+            and row.get("camera_uid") and isinstance(row.get("uid"), str)
+            and re.fullmatch(r"[a-z0-9_-]{1,128}", row["uid"])}
+    if len(uids) != 1:
+        raise RuntimeError("Automatic baby UID requires exactly one camera-equipped baby; configure UID explicitly")
+    return next(iter(uids))
+
 def main():
     os.umask(0o077)
     opts = json.loads(Path("/data/options.json").read_text())
@@ -49,12 +57,18 @@ def main():
             print("Enrollment only: receiver disabled", flush=True)
             while True:
                 time.sleep(60)
-        ip, camera, uid, cfg = configuration(opts)
+        # Validate addresses/password/rollback gate before contacting Nanit.
+        configuration(dict(opts, baby_uid=opts.get("baby_uid") or "discovery"))
         session = Path("/data/session.json")
         if not session.is_file() or session.is_symlink() or session.stat().st_mode & 0o077:
             raise RuntimeError("Private enrolled session required")
-        if not json.loads(session.read_text()).get("refreshToken"):
+        session_data = json.loads(session.read_text())
+        if not session_data.get("refreshToken"):
             raise RuntimeError("Session enrollment required")
+        if not opts.get("baby_uid"):
+            opts["baby_uid"] = select_baby_uid(enroll.discover_babies(session_data))
+            print("Nanit relay: selected the only camera-equipped baby", flush=True)
+        ip, camera, uid, cfg = configuration(opts)
         path.write_text(json.dumps(cfg))
         env = dict(os.environ, HORUS_CAMERA_IP=camera, HORUS_BABY_UID=uid,
                    NANIT_RTMP_ADDR=f"{ip}:1935", NANIT_SESSION_FILE=str(session),
