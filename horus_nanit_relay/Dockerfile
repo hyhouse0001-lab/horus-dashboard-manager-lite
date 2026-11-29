@@ -12,5 +12,5 @@ FROM alpine:3.22
 RUN apk add --no-cache ffmpeg python3 ca-certificates
 COPY --from=build /nanit /usr/local/bin/nanit
 COPY --from=relay /go2rtc /usr/local/bin/go2rtc
-COPY run.py enroll.py /
+COPY run.py enroll.py media_probe.py /
 CMD ["python3","/run.py"]

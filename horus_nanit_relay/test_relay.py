@@ -1,5 +1,6 @@
 import unittest
 from run import configuration, select_baby_uid, publisher_address
+from media_probe import analyze_packets
 from enroll import GATEWAY, login, EnrollmentError, Handler, CSRF, PENDING
 import re
 from unittest.mock import Mock
@@ -17,13 +18,14 @@ class RelayTests(unittest.TestCase):
             baby_uid="example",rtsp_password="x"*24,previous_preload_disabled=True)
     def test_exact_source(self):
         _,_,_,cfg = configuration(self.options)
-        self.assertEqual(cfg["streams"]["nanit"],"ffmpeg:rtmp://127.0.0.1:1935/local/example")
+        self.assertEqual(cfg["streams"]["nanit"],"ffmpeg:rtmp://127.0.0.1:1935/local/example#input=nanit_input#video=copy#audio=opus")
         self.assertEqual(cfg["api"]["listen"],"127.0.0.1:1984")
         self.assertEqual(cfg["webrtc"]["listen"],"")
+        self.assertEqual(cfg["ffmpeg"]["nanit_input"], "-fflags +genpts -i {input}")
     def test_alternate_host_port(self):
         opts = dict(self.options, publisher_port=1936)
         self.assertEqual(publisher_address(opts), "192.168.1.10:1936")
-        self.assertEqual(configuration(opts)[3]["streams"]["nanit"], "ffmpeg:rtmp://127.0.0.1:1935/local/example")
+        self.assertEqual(configuration(opts)[3]["streams"]["nanit"], "ffmpeg:rtmp://127.0.0.1:1935/local/example#input=nanit_input#video=copy#audio=opus")
         for port in (True, "1936", 0, 65536):
             with self.assertRaises(ValueError):
                 configuration(dict(opts, publisher_port=port))
@@ -40,6 +42,32 @@ class RelayTests(unittest.TestCase):
                 select_baby_uid(rows)
     def test_gateway(self):
         self.assertEqual(GATEWAY,"172.30.32.2")
+
+class OutputProbeTests(unittest.TestCase):
+    def report(self):
+        return {"streams": [{"index": 0, "codec_type": "video", "codec_name": "h264"},
+                            {"index": 1, "codec_type": "audio", "codec_name": "opus"}],
+                "packets": [{"stream_index": 0, "pts_time": "0"}] +
+                    [{"stream_index": 1, "pts_time": str(i * .02)} for i in range(500)]}
+    def test_clean_opus(self):
+        self.assertTrue(analyze_packets(self.report())["sample_pass"])
+    def test_gap(self):
+        r = self.report()
+        del r["packets"][100:120]
+        self.assertFalse(analyze_packets(r)["sample_pass"])
+        self.assertGreater(analyze_packets(r)["audio_steps_over_100ms"], 0)
+    def test_missing_wrong_codec_or_nonmonotonic(self):
+        for change in ("missing", "aac", "backwards", "no_video"):
+            r = self.report()
+            if change == "missing":
+                r["packets"][50].pop("pts_time")
+            elif change == "aac":
+                r["streams"][1]["codec_name"] = "aac"
+            elif change == "backwards":
+                r["packets"][50]["pts_time"] = "0"
+            else:
+                r["packets"].pop(0)
+            self.assertFalse(analyze_packets(r)["sample_pass"], change)
 
 class EnrollmentTests(unittest.TestCase):
     def response(self, code, body):
