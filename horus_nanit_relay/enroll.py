@@ -9,6 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
 
 SESSION = Path("/data/session.json")
 GATEWAY = "172.30.32.2"
@@ -16,11 +17,45 @@ CSRF = secrets.token_urlsafe(32)
 PENDING = {}
 LOCK = threading.Lock()
 
+class EnrollmentError(Exception):
+    """Only fixed, non-secret messages may be shown or logged."""
+    pass
+
 def login(payload):
     req = Request("https://api.nanit.com/login", data=json.dumps(payload).encode(),
-                  headers={"Content-Type": "application/json", "nanit-api-version": "1"})
-    with urlopen(req, timeout=15) as response:
-        return json.loads(response.read(262144))
+                  headers={"Content-Type": "application/json", "nanit-api-version": "1",
+                           "User-Agent": "Nanit/767 CFNetwork/1498.700.2 Darwin/23.6.0"})
+    try:
+        try:
+            response = urlopen(req, timeout=15)
+        except HTTPError as err:
+            # urllib raises on 482, which is Nanit's ordinary MFA challenge.
+            response = err
+        with response:
+            status = response.code
+            if status == 401:
+                raise EnrollmentError("Nanit rejected the login or verification code (HTTP 401).")
+            if status == 429:
+                raise EnrollmentError("Nanit rate limited login (HTTP 429). Do not retry immediately.")
+            if status not in (200, 201, 482):
+                raise EnrollmentError(f"Nanit login returned HTTP {status}.")
+            try:
+                body = json.loads(response.read(262144))
+            except (ValueError, UnicodeError):
+                raise EnrollmentError("Nanit returned an unreadable login response.") from None
+            if not isinstance(body, dict):
+                raise EnrollmentError("Nanit returned an unexpected login response.")
+            if isinstance(body.get("mfa_token"), str) and body["mfa_token"]:
+                print("Nanit enrollment: MFA challenge received", flush=True)
+                return body
+            if status == 482:
+                raise EnrollmentError("Nanit requested MFA but returned no challenge token.")
+            if all(isinstance(body.get(k), str) and body[k] for k in ("access_token", "refresh_token")):
+                print("Nanit enrollment: token pair received", flush=True)
+                return body
+            raise EnrollmentError("Nanit did not return a usable login session.")
+    except (URLError, TimeoutError, OSError):
+        raise EnrollmentError("Cannot connect to Nanit login service (network or TLS).") from None
 
 def save_session(mfa, refresh):
     if not isinstance(mfa, str) or not isinstance(refresh, str) or not refresh:
@@ -88,13 +123,14 @@ class Handler(BaseHTTPRequestHandler):
                     if PENDING and time.monotonic() < PENDING.get("until", 0):
                         return self.page("Verification already requested. Enter the code.", 2)
                     PENDING.clear()
-                    email, password = get("email"), get("password")
+                    email, password = get("email").strip(), get("password")
                     if not email or not password:
                         raise ValueError()
-                    result = login({"email": email, "password": password, "channel": "email"})
+                    result = login({"email": email, "password": password})
                     token = result.get("mfa_token")
-                    if not isinstance(token, str) or not token:
-                        raise ValueError()
+                    if not token:
+                        save_session(result["access_token"], result["refresh_token"])
+                        return self.page("Enrollment saved locally. Relay is still disabled.", 0)
                     PENDING.update(email=email, password=password, token=token, until=time.monotonic()+300)
                     self.page("Enter the verification code sent by Nanit.", 2)
                 elif get("step") == "2":
@@ -107,15 +143,25 @@ class Handler(BaseHTTPRequestHandler):
                     if not code or not code.isdigit() or len(code)>12:
                         raise ValueError()
                     result = login({"email": pending["email"], "password": pending["password"],
-                                    "channel": "email", "mfa_token": pending["token"], "mfa_code": code})
-                    save_session(pending["token"], result.get("refresh_token"))
+                                    "mfa_token": pending["token"], "mfa_code": code})
+                    if result.get("mfa_token"):
+                        PENDING.update(email=pending["email"], password=pending["password"],
+                                       token=result["mfa_token"], until=time.monotonic()+300)
+                        return self.page("Nanit returned a new verification challenge. Enter the latest code.", 2)
+                    save_session(result["access_token"], result["refresh_token"])
                     self.page("Enrollment saved locally. Relay is still disabled. Complete the network and rollback gates before enabling.", 0)
                 else:
                     self.page("Request rejected.", 0, 400)
+        except EnrollmentError as err:
+            with LOCK:
+                PENDING.clear()
+            print("Nanit enrollment: " + str(err), flush=True)
+            self.page(str(err), 1, 400)
         except Exception:
             with LOCK:
                 PENDING.clear()
-            self.page("Enrollment failed. Check credentials or code and retry.", 1, 400)
+            print("Nanit enrollment: unexpected local failure", flush=True)
+            self.page("Enrollment failed locally. No credentials were logged.", 1, 400)
 
 def serve():
     server = ThreadingHTTPServer(("0.0.0.0", 8099), Handler)

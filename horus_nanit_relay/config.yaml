@@ -1,5 +1,5 @@
 name: HORUS Nanit Relay
-version: "0.1.1"
+version: "0.1.2"
 slug: horus_nanit_relay
 description: Isolated local Nanit RTMP and FFmpeg trial
 arch: [aarch64]
