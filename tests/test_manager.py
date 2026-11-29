@@ -23,6 +23,58 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(json.loads(raw), document)
         self.assertEqual(raw.count("\n"), 1)
 
+    def test_large_proposal_reads_exact_git_blob(self):
+        document = {"config": {"art": "x" * 1_400_000}}
+        raw = json.dumps(document).encode("utf-8")
+        sha = manager.hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+        metadata = {"encoding": "none", "content": "", "sha": sha, "size": len(raw)}
+        blob = {"encoding": "base64", "content": base64.b64encode(raw).decode(), "sha": sha}
+        with patch.object(manager, "github_request", side_effect=[metadata, blob]) as request:
+            self.assertEqual(manager.github_get(manager.PROPOSAL_PATH), (document, sha))
+        request.assert_called_with(manager.PROPOSAL_PATH, blob_sha=sha)
+
+    def test_inline_proposal_checks_blob_integrity(self):
+        raw = b'{"config":{}}'
+        sha = manager.hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+        record = {"encoding": "base64", "content": base64.b64encode(raw).decode(), "sha": sha, "size": len(raw)}
+        with patch.object(manager, "github_request", return_value=record):
+            self.assertEqual(manager.github_get(manager.PROPOSAL_PATH), ({"config": {}}, sha))
+        record["content"] = base64.b64encode(b'{"config":[]}').decode()
+        with patch.object(manager, "github_request", return_value=record):
+            with self.assertRaisesRegex(manager.BridgeError, "integrity"):
+                manager.github_get(manager.PROPOSAL_PATH)
+
+    def test_missing_pinned_blob_fails_closed(self):
+        metadata = {"encoding": "none", "content": "", "sha": "a" * 40, "size": 1_400_000}
+        with patch.object(manager, "github_request", side_effect=[metadata, None]):
+            with self.assertRaisesRegex(manager.BridgeError, "Pinned"):
+                manager.github_get(manager.PROPOSAL_PATH)
+
+    def test_oversize_document_refused_before_network(self):
+        with patch.object(manager, "github_request") as request:
+            with self.assertRaisesRegex(manager.BridgeError, "size limit"):
+                manager.github_put(manager.SNAPSHOT_PATH, {"art": "x" * manager.GITHUB_DOCUMENT_LIMIT}, "Sync")
+            request.assert_not_called()
+
+    def test_blob_request_fixed_document_scope(self):
+        with patch.object(manager, "github_token", return_value="test"), patch.object(manager, "urlopen") as request:
+            with self.assertRaises(manager.BridgeError):
+                manager.github_request("other/path", blob_sha="a" * 40)
+            with self.assertRaises(manager.BridgeError):
+                manager.github_request(manager.PROPOSAL_PATH, blob_sha="../../bad")
+            request.assert_not_called()
+
+    def test_latest_install_card_is_always_last(self):
+        cards = manager.advanced_install_cards()
+        markup = manager.advanced_install_markup()
+        self.assertIn("10-second Camera Playback Recovery", cards[-1])
+        self.assertTrue(markup.endswith(cards[-1]))
+        self.assertEqual(markup.count("Latest update"), 1)
+        with patch.object(manager, "advanced_install_cards", return_value=cards + ["NEW_INSTALL_CARD"]):
+            updated = manager.advanced_install_markup()
+            self.assertTrue(updated.endswith("NEW_INSTALL_CARD"))
+            self.assertLess(updated.index("10-second Camera Playback Recovery"), updated.index("Latest update"))
+
     def test_single_dashboard_path(self):
         self.assertEqual(manager.PATH, "fuller-family-test")
 
@@ -185,7 +237,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.31", manifest)
+        self.assertIn("version: 0.3.32", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
