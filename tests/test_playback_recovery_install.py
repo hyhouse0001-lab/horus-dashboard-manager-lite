@@ -19,8 +19,8 @@ class PlaybackInstallTests(unittest.TestCase):
         self.target=self.root/"custom_components"/old.BLINK
         self.target.mkdir(parents=True)
         self.backup=self.root/"backup"
-        self.before={"manifest.json":b'{"domain":"horus_blink_recovery","version":"1.1.0"}',"__init__.py":b"x=1\n","policy.py":b"x=3\n"}
-        self.after={**self.before,"manifest.json":b'{"domain":"horus_blink_recovery","version":"1.2.0"}',"__init__.py":b"x=2\n"}
+        self.before={"manifest.json":b'{"domain":"horus_blink_recovery","version":"1.2.0"}',"__init__.py":b"x=1\n","policy.py":b"x=3\n"}
+        self.after={**self.before,"manifest.json":b'{"domain":"horus_blink_recovery","version":"1.2.1"}',"__init__.py":b"x=2\n"}
         for n,b in self.before.items(): (self.target/n).write_bytes(b)
         pins=lambda files:{n:(old.blob(b),len(b)) for n,b in files.items()}
         for key,value in (("PREVIOUS",pins(self.before)),("NEW",pins(self.after)),("CHANGED",pins({n:self.after[n] for n in ("manifest.json","__init__.py")}))):
