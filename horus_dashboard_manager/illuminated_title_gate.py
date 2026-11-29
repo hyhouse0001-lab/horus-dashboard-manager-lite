@@ -6,12 +6,12 @@ from pathlib import Path
 import illuminated_install as old
 import illuminated_progress as previous
 
-REF = "0a2b56c1b246c894e1bf6f7e864d418bf88a6542"
+REF = "b2a063aa1c61ef00a158aede5985b4292494494a"
 BACKUP = Path("/data/illuminated-title-gate.before")
 CHANGED = {
     "__init__.py": ("803519c526a2edbeb0eba399bc15d57f9bf7434d", 8650),
     "const.py": ("78765dddbefd7d1dcd78449bb9b26a269c524145", 1807),
-    "frontend/horus-engine.js": ("bfbe505f06ff190c6fa8a8eddcab1a75774adec3", 60350),
+    "frontend/horus-engine.js": ("6b12490fb287a536eae893bd073e0b21ac3b5643", 60460),
     "frontend/horus-awaken.js": ("87eed2aefe4dc27a633e52520e61f1966ee0e0c6", 5388),
     "manifest.json": ("e2a2dd522444942f9c772a3d1990ae2d42eb8a3a", 415),
 }
