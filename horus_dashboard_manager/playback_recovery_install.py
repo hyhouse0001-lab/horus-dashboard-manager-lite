@@ -1,18 +1,21 @@
-"""Approval-gated, pinned Blink recovery 1.1.0 -> 1.2.0. No config writes or restart."""
+"""Approval-gated, pinned Blink recovery 1.2.0 -> 1.2.1. No config writes or restart."""
 import base64
 import json
 import shutil
 from pathlib import Path
 import household_watchdogs_install as old
 
-REF = "33ae6ee97216e84f3203430a9ca2a31bc5aff49e"
-BACKUP = Path("/data/blink-playback-120.before")
+REF = "d781a73a20e6f79d5489dcb5a59fd2a41d64deb2"
+BACKUP = Path("/data/blink-playback-121.before")
 CHANGED = {
+    "__init__.py": ("f7bbce94adc79c09df2ff8faf9000aff55cb5ff8", 54417),
+    "manifest.json": ("965ef1dba1d7740cdfbafb50b264f61356b2fb0d", 299),
+}
+PREVIOUS = {**old.BLINK_110,
     "__init__.py": ("3337a907ca68011587dd5a7ea720e29e91941d16", 48921),
     "manifest.json": ("7fac15c6d0bca7fbd1bdc982af1a13276abeeb11", 299),
     "services.yaml": ("0351670056224365e78bf3f7e1d0a43dd1a2b0b6", 1490),
 }
-PREVIOUS = dict(old.BLINK_110)
 NEW = {**PREVIOUS, **CHANGED}
 
 def layout(root):
@@ -40,7 +43,7 @@ def payload(fetch, target):
             compile(raw, name, "exec")
         data[name] = raw
     manifest = json.loads(data["manifest.json"])
-    if manifest.get("domain") != old.BLINK or manifest.get("version") != "1.2.0":
+    if manifest.get("domain") != old.BLINK or manifest.get("version") != "1.2.1":
         raise ValueError("Unexpected playback manifest")
     return data
 
@@ -48,13 +51,13 @@ def stage(fetch, root=Path("/homeassistant"), backup=BACKUP):
     cfg, parent, target = layout(root)
     backup = Path(backup)
     if backup.exists() or backup.is_symlink() or not old.installed_matches(target, PREVIOUS):
-        raise ValueError("Expected exact Blink 1.1.0 and no existing playback snapshot")
+        raise ValueError("Expected exact Blink 1.2.0 and no existing playback snapshot")
     original = cfg.read_bytes()
     data = payload(fetch, target)
     replacement = displaced = None
     made = done = False
     try:
-        replacement = old._write_dir(parent, ".horus-playback-120-", data)
+        replacement = old._write_dir(parent, ".horus-playback-121-", data)
         if not old.installed_matches(replacement, NEW):
             raise ValueError("Replacement verification failed")
         backup.mkdir(mode=0o700)
@@ -68,7 +71,7 @@ def stage(fetch, root=Path("/homeassistant"), backup=BACKUP):
         displaced = old._swap(target, replacement)
         replacement = None
         done = True
-        return "Blink recovery 1.2.0 staged. Restart Core after configuration validation; then approve the matching dashboard asset. Existing modes, ledger and dashboard unchanged."
+        return "Blink recovery 1.2.1 staged. Restart Core after configuration validation. Existing kiosk asset is compatible; no new dashboard apply required. Existing modes and ledger unchanged."
     finally:
         for tmp in (replacement, displaced):
             if tmp is not None and tmp.exists():
@@ -90,7 +93,7 @@ def unstage(root=Path("/homeassistant"), backup=BACKUP):
             raise ValueError("Installation changed during rollback")
         displaced = old._swap(target, restored)
         restored = None
-        return "Blink 1.1.0 restored. Restart Core to activate. Playback snapshot retained."
+        return "Blink 1.2.0 restored. Restart Core to activate. Playback snapshot retained."
     finally:
         for tmp in (restored, displaced):
             if tmp is not None and tmp.exists():
