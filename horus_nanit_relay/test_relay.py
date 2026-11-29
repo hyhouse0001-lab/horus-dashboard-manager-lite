@@ -1,6 +1,11 @@
 import unittest
 from run import configuration
-from enroll import GATEWAY, login, EnrollmentError
+from enroll import GATEWAY, login, EnrollmentError, Handler, CSRF, PENDING
+import re
+from unittest.mock import Mock
+from urllib.parse import urlencode
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from io import BytesIO
@@ -54,6 +59,53 @@ class EnrollmentTests(unittest.TestCase):
         request.side_effect = self.response(482, {})
         with self.assertRaisesRegex(EnrollmentError, "no challenge token"):
             login({})
+
+class EnrollmentPageTests(unittest.TestCase):
+    def handler(self):
+        handler = Handler.__new__(Handler)
+        handler.client_address = (GATEWAY, 12345)
+        handler.wfile = BytesIO()
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        return handler
+    def submit(self, fields):
+        h = self.handler()
+        data = urlencode({"csrf": CSRF, **fields}).encode()
+        h.headers = {"Content-Length": str(len(data))}
+        h.rfile = BytesIO(data)
+        h.do_POST()
+        return h.wfile.getvalue().decode()
+    def test_light_theme_and_nonce_all_steps(self):
+        for step in (0, 1, 2):
+            h = self.handler()
+            h.page("<unsafe>", step)
+            body = h.wfile.getvalue().decode()
+            nonce = re.search(r'<style nonce="([^"]+)">', body).group(1)
+            csp = [c.args[1] for c in h.send_header.call_args_list if c.args[0] == "Content-Security-Policy"][0]
+            self.assertIn("style-src 'nonce-" + nonce + "'", csp)
+            self.assertNotIn("unsafe-inline", csp)
+            self.assertIn("color-scheme: light", body)
+            self.assertIn("background: #fff; color: #000", body)
+            self.assertIn("border: 2px solid #000", body)
+            self.assertIn("&lt;unsafe&gt;", body)
+            if step == 2:
+                self.assertIn('autocomplete="one-time-code"', body)
+                self.assertIn("Verify and enroll", body)
+    @patch("enroll.login")
+    def test_complete_enrollment_flow(self, login_mock):
+        PENDING.clear()
+        self.addCleanup(PENDING.clear)
+        login_mock.side_effect = [{"mfa_token": "fake-mfa"}, {"access_token": "fake-access", "refresh_token": "fake-refresh"}]
+        with TemporaryDirectory() as folder, patch("enroll.SESSION", Path(folder)/"session.json"):
+            page = self.submit({"step": "1", "email": "test@example.invalid", "password": "fake"})
+            self.assertIn("Verify your identity", page)
+            self.assertIn('name="code"', page)
+            page = self.submit({"step": "2", "code": "012345"})
+            self.assertIn("Enrollment saved locally", page)
+            self.assertEqual(login_mock.call_args.args[0]["mfa_code"], "012345")
+            self.assertEqual(json.loads((Path(folder)/"session.json").read_text())["authToken"], "fake-access")
+            self.assertEqual((Path(folder)/"session.json").stat().st_mode & 0o777, 0o600)
 
 if __name__=="__main__":
     unittest.main()

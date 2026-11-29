@@ -76,18 +76,46 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def page(self, message="", step=1, status=200):
-        fields = ('<label>Email <input name="email" type="email" required></label><br>'
-                  '<label>Password <input name="password" type="password" required></label>'
-                  if step == 1 else '<label>Email verification code <input name="code" autocomplete="one-time-code" required></label>')
+        nonce = secrets.token_urlsafe(24)
+        fields = ('<label for="email">Email address</label>'
+                  '<input id="email" name="email" type="email" autocomplete="username" autocapitalize="none" required>'
+                  '<label for="password">Password</label>'
+                  '<input id="password" name="password" type="password" autocomplete="current-password" required>'
+                  if step == 1 else
+                  '<label for="code">Email verification code</label>'
+                  '<input id="code" name="code" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="12" autocomplete="one-time-code" required>')
+        button = "Send verification code" if step == 1 else "Verify and enroll"
         form = ('<form method="post"><input type="hidden" name="csrf" value="' + CSRF +
                 '"><input type="hidden" name="step" value="' + str(step) + '">' + fields +
-                '<br><button type="submit">Continue</button></form>') if step in (1, 2) else ""
-        body = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-                '<h1>HORUS Nanit Relay enrollment</h1><p>' + html.escape(message) + '</p>' + form).encode()
+                '<button type="submit">' + button + '</button></form>') if step in (1, 2) else ""
+        heading = {1: "Sign in to Nanit", 2: "Verify your identity"}.get(step, "Enrollment status")
+        css = """
+        :root { color-scheme: light; background: #fff; color: #000; font-family: system-ui, sans-serif; }
+        * { box-sizing: border-box; }
+        body { background: #fff; color: #000; margin: 0; padding: 24px 16px; line-height: 1.5; }
+        main { max-width: 440px; margin: 0 auto; }
+        h1 { font-size: 24px; margin: 0 0 8px; }
+        h2 { font-size: 20px; margin: 20px 0 8px; }
+        p { margin: 0 0 20px; overflow-wrap: anywhere; }
+        label { display: block; color: #000; font-weight: 650; margin: 16px 0 6px; }
+        input:not([type=hidden]), button { width: 100%; min-height: 48px; border: 2px solid #000;
+          border-radius: 8px; padding: 12px; font: inherit; font-size: 16px; opacity: 1; }
+        input:not([type=hidden]) { background: #fff; color: #000; caret-color: #000; }
+        button { background: #fff; color: #000; font-weight: 700; margin-top: 24px; cursor: pointer; }
+        input:focus-visible, button:focus-visible { outline: 3px solid #145ad2; outline-offset: 3px; }
+        input::placeholder { color: #444; opacity: 1; }
+        input:-webkit-autofill { -webkit-text-fill-color: #000; box-shadow: 0 0 0 1000px #fff inset; }
+        """
+        body = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+                '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                '<meta name="color-scheme" content="light"><title>HORUS Nanit Relay</title>'
+                '<style nonce="' + nonce + '">' + css + '</style></head><body><main>'
+                '<h1>HORUS Nanit Relay</h1><h2>' + heading + '</h2><p role="status">' +
+                html.escape(message) + '</p>' + form + '</main></body></html>').encode()
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'none'; form-action 'self'; frame-ancestors 'self'")
+        self.send_header("Content-Security-Policy", f"default-src 'none'; style-src 'nonce-{nonce}'; form-action 'self'; frame-ancestors 'self'; base-uri 'none'")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

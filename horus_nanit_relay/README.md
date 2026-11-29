@@ -9,3 +9,5 @@ CI checks: python -m unittest discover -s horus_nanit_relay -p test_relay.py; AR
 
 ## v0.1.2 enrollment correction
 Match the login request format in ha-nanit v1.14.1 (packages/aionanit/aionanit/rest.py): parse the nonstandard HTTP 482 MFA challenge before treating the response as an error, support direct token-pair success, and expose sanitized status categories without credentials or response bodies. Tests use mocked responses; real Nanit authentication remains an installation acceptance check.
+
+The enrollment UI forces a white/light palette, black text and outlined white fields even in dark-mode Home Assistant. A per-response CSP nonce permits only its own inline stylesheet, without unsafe-inline. Tests cover both screens, CSP and a mocked complete MFA enrollment with a leading-zero code.
