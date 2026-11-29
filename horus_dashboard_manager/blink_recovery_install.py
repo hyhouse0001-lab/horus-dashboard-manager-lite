@@ -8,12 +8,12 @@ import re
 import shutil
 import tempfile
 
-REF = "10f8a7fafc1297a575d66756783d65899087f1ed"
+REF = "a35ac0ee01bfb0367a8036cebb5a3b601a926a25"
 SOURCE = "home_assistant/custom_components/horus_blink_recovery/"
 FILES = {
     "manifest.json": ("61fae02cc89a3a6dfd40379b8840f1c1214bde1c", 237),
     "policy.py": ("9440e701dd88401931cb00590b6fe4e685d7205e", 2080),
-    "__init__.py": ("0461686d92fc848a25ff5fbe785fafcfdac24c37", 8297),
+    "__init__.py": ("990e0783dea297e539b5b27ae214719b22fb4da7", 10088),
     "configuration.fragment.yaml": ("d96f98ef91022b12b0606292f984f4d0cc7f3c53", 22),
 }
 DOMAIN = "horus_blink_recovery"
