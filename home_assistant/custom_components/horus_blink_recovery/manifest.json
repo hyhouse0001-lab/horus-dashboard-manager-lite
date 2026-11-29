@@ -1,0 +1,9 @@
+{
+  "domain": "horus_blink_recovery",
+  "name": "HORUS Blink Recovery",
+  "version": "1.0.0",
+  "documentation": "https://github.com/hyhouse0001-lab/horus-home-os",
+  "dependencies": [],
+  "codeowners": [],
+  "iot_class": "local_push"
+}

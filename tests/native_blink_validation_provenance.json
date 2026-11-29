@@ -1,0 +1,11 @@
+{
+  "source": "hyhouse0001-lab/horus-home-os",
+  "ref": "37b8b6f61a30dcfb0d5bef7edbc6fb2976ecf8ae",
+  "files": {
+    "home_assistant/custom_components/horus_blink_recovery/manifest.json": "61fae02cc89a3a6dfd40379b8840f1c1214bde1c",
+    "home_assistant/custom_components/horus_blink_recovery/policy.py": "0b058aa63e9d0dcb17b41155624062017ed467f3",
+    "home_assistant/custom_components/horus_blink_recovery/__init__.py": "4728ecaf7e2cffbf1bcf2bb05119fa0fad3b21c4",
+    "home_assistant/custom_components/horus_blink_recovery/configuration.fragment.yaml": "d96f98ef91022b12b0606292f984f4d0cc7f3c53",
+    "tests/test_native_blink_recovery.py": "3b4c775c86fb0311fa79971315ab42ccfba047df"
+  }
+}
