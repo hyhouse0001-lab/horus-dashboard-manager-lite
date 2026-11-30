@@ -1397,7 +1397,22 @@ def page(title, content):
     .module input{color:inherit}
     details{margin:17px 0;border:1px solid var(--hair);border-radius:12px;background:#080808}
     summary{padding:16px 18px;cursor:pointer;color:var(--lantern);font-weight:600}
-    details[open] summary{border-bottom:1px solid var(--hair)}details pre{margin:12px}
+    details:not(.control-disclosure)[open] summary{border-bottom:1px solid var(--hair)}details pre{margin:12px}
+    /* Every home control uses the same box, regardless of native element. */
+    .home-actions{--home-control-height:64px;align-items:start}
+    .home-actions > .control,.home-actions > form > .control,
+    .home-actions > .control-disclosure > .control{
+    height:var(--home-control-height);min-height:var(--home-control-height);
+    padding:8px 14px}
+    .home-actions > .control-disclosure{min-width:0;margin:0;padding:0;border:0;
+    border-radius:0;background:transparent}
+    .control-disclosure > summary.control{list-style:none}
+    .control-disclosure > summary.control::-webkit-details-marker{display:none}
+    .control-disclosure > summary.control::marker{content:""}
+    .control-disclosure > .disclosure-body{padding:0;min-width:0}
+    .control-disclosure > .disclosure-body .actions{grid-template-columns:1fr}
+    @media(max-width:520px){.home-actions{--home-control-height:58px}}
+
     pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto;
     font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;background:#000;
     color:#ded5c6;border:1px solid var(--hair);padding:16px;border-radius:12px;tab-size:2}
@@ -1607,7 +1622,7 @@ class Handler(BaseHTTPRequestHandler):
                 content += ('<div class="module alert"><h2>Connect Private GitHub</h2>'
                             '<p>Set the GitHub token under the add-on Configuration tab, save, '
                             'then restart the add-on.</p></div>')
-                content += '<div class="actions">' + action_link("test", "Test connection") + '</div>'
+                content += '<div class="actions home-actions">' + action_link("test", "Test connection")
             else:
                 if assets.pending():
                     content += ('<div class="module alert"><h2>Interrupted update</h2><p>Recover the verified previous dashboard and assets before applying another update.</p>' + form_button("/recover-assets", "Recover interrupted update", danger=True) + "</div>")
@@ -1615,26 +1630,26 @@ class Handler(BaseHTTPRequestHandler):
                 restore = (
                     form_button("/rollback", "Restore previous dashboard", danger=True)
                     if can_restore else
-                    '<button type="button" class="danger" disabled>Restore previous dashboard</button>'
+                    '<button type="button" class="control danger" disabled>Restore previous dashboard</button>'
                 )
-                content += ('<div class="actions">'
+                content += ('<div class="actions home-actions">'
                             + form_button("/sync", "Sync dashboard to GitHub")
                             + action_link("preview", "Preview proposed update")
                             + action_link("test", "Test connection", secondary=True)
-                            + restore + '</div>')
-            content += '<details class="module"><summary>Operational controls</summary><div class="actions">' + action_link("gallery", "Install Living Gallery artwork", secondary=True) + "</div>"
+                            + restore)
+            content += '<details class="control-disclosure"><summary class="control primary">Operational controls</summary><div class="disclosure-body"><div class="actions">' + action_link("gallery", "Install Living Gallery artwork", secondary=True) + "</div>"
             content += ('<div class="module"><h2>Schlage fast reporting trial</h2><p>Request a shared account refresh every 10 seconds. Native polling stays enabled. No lock or unlock commands. If cloud reporting fails, disable this trial.</p><div class="actions">' + form_button("/schlage-enable", "Approve &amp; Enable 10-second polling".replace("&amp;", "&")) + form_button("/schlage-disable", "Disable fast polling", danger=True) + "</div></div>")
             with WATCHDOG_STATE_LOCK:
                 wd = dict(WATCHDOG_STATUS)
             content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Two-second health checks; sustained camera failure escalates to the same kiosk refresh as Apply. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
             content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
-            content += "</details>"
-            content += '<details class="module"><summary>Advanced setup &amp; maintenance</summary>'
+            content += "</div></details>"
+            content += '<details class="control-disclosure"><summary class="control primary">Advanced setup &amp; maintenance</summary><div class="disclosure-body">'
             if enabled:
                 content += advanced_install_markup()
             else:
                 content += '<p class="muted">GitHub connection required.</p>'
-            content += "</details>"
+            content += "</div></details></div>"
             content += ('<p class="muted">Only Fuller Family can be changed. '
                         'A proposal requires your approval before saving.</p>')
             self.show(200, "Dashboard Manager", content)
