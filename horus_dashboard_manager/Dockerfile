@@ -23,6 +23,7 @@ COPY illuminated_standby_tv.py /illuminated_standby_tv.py
 COPY illuminated_readiness.py /illuminated_readiness.py
 COPY illuminated_continuous.py /illuminated_continuous.py
 COPY illuminated_early_progress.py /illuminated_early_progress.py
+COPY illuminated_mystery.py /illuminated_mystery.py
 COPY asset_manager.py /asset_manager.py
 COPY asset_bridge.py /asset_bridge.py
 COPY gallery_import.py /gallery_import.py
@@ -32,5 +33,5 @@ COPY gallery_upgrade.py /gallery_upgrade.py
 COPY ambient_upgrade.py /ambient_upgrade.py
 COPY run.sh /run.sh
 RUN chmod 0755 /run.sh
-RUN /opt/horus-venv/bin/python -c "import sys; sys.path.insert(0, '/'); import manager; assert callable(manager.nanit_latency_upgrade.stage); assert callable(manager.illuminated_install.stage); assert callable(manager.illuminated_progress.stage); assert callable(manager.illuminated_title_gate.stage); assert callable(manager.illuminated_eye_only.stage); assert callable(manager.illuminated_renderer_guard.stage); assert callable(manager.illuminated_standby_tv.stage); assert callable(manager.illuminated_readiness.stage); assert callable(manager.illuminated_continuous.stage); assert callable(manager.illuminated_early_progress.stage); assert callable(manager.playback_recovery_install.stage); assert callable(manager.playback_dot_install.stage); assert callable(manager.reolink_isolation_install.stage); assert callable(manager.camera_reliability_workflow.approve); assert callable(manager.gallery_upgrade.apply); assert callable(manager.gallery_observations.start); assert callable(manager.ambient_upgrade.approve)"
+RUN /opt/horus-venv/bin/python -c "import sys; sys.path.insert(0, '/'); import manager; assert callable(manager.nanit_latency_upgrade.stage); assert callable(manager.illuminated_install.stage); assert callable(manager.illuminated_progress.stage); assert callable(manager.illuminated_title_gate.stage); assert callable(manager.illuminated_eye_only.stage); assert callable(manager.illuminated_renderer_guard.stage); assert callable(manager.illuminated_standby_tv.stage); assert callable(manager.illuminated_readiness.stage); assert callable(manager.illuminated_continuous.stage); assert callable(manager.illuminated_early_progress.stage); assert callable(manager.illuminated_mystery.stage); assert callable(manager.playback_recovery_install.stage); assert callable(manager.playback_dot_install.stage); assert callable(manager.reolink_isolation_install.stage); assert callable(manager.camera_reliability_workflow.approve); assert callable(manager.gallery_upgrade.apply); assert callable(manager.gallery_observations.start); assert callable(manager.ambient_upgrade.approve)"
 CMD ["/run.sh"]
