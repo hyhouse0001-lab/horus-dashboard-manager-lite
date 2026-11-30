@@ -27,6 +27,7 @@ import asset_bridge
 import gallery_import
 import gallery_curator
 import gallery_observations
+import gallery_upgrade
 import nanit_install
 import nanit_latency_upgrade
 import blink_recovery_install
@@ -1418,7 +1419,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/reporting-enable", "/reporting-disable"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/reporting-enable", "/reporting-disable"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1447,6 +1448,14 @@ def camera_reliability_card():
             + form_button("/camera-reliability-rollback", "Restore camera baseline & restart", danger=True)
             + "</div></div>")
 
+def gallery_upgrade_card():
+    try: phase = gallery_upgrade.status()["phase"]
+    except Exception: phase = "unknown"
+    return ('<div class="module"><h2>Living Gallery Intelligence</h2><p>Verified artwork history, recovered work priority and autonomous curator diagnostics. No Core restart required. Phase: '+html.escape(str(phase))+'</p><div class="actions">'
+            +form_button("/gallery-upgrade-apply","Approve & Apply Gallery Intelligence")
+            +form_button("/gallery-upgrade-rollback","Restore previous gallery dashboard",danger=True)
+            +action_link("gallery","Gallery health")+"</div></div>")
+
 def advanced_install_cards():
     return [
         ('<div class="module"><h2>Native Blink Camera Recovery</h2><p>Monitor specific Blink stream errors, refresh the affected camera, then escalate only if repeat errors persist. Shared reload cooldown: five minutes. Staging does not restart Core. Rollback preserves unrelated configuration changes by refusing if the file has changed.</p><div class="actions">' + form_button("/blink-recovery-stage", "Approve & Stage native Blink recovery") + form_button("/blink-recovery-rollback", "Restore pre-watchdog configuration", danger=True) + "</div></div>"),
@@ -1464,6 +1473,7 @@ def advanced_install_cards():
         ('<div class="module"><h2>Camera White-Dot Telemetry</h2><p>Stage Blink recovery 1.2.2 with a shared live indicator and timestamped 6/6 bottom and 7/7 total camera counts. Restart Core separately, then Preview and Apply the matching kiosk asset. The 10-second recovery policy remains unchanged.</p><div class="actions">' + form_button("/playback-dot-stage", "Approve & Stage Camera White-Dot Telemetry") + form_button("/playback-dot-rollback", "Restore Blink recovery 1.2.1", danger=True) + "</div></div>"),
         ('<div class="module"><h2>Reolink Stream Isolation &amp; Back of House</h2><p>Stage native Blink 1.2.3: seven Blink tiles plus protected Reolink, no camera-triggered kiosk refresh. Restart Core separately and then apply matching dashboard.</p><div class="actions">' + form_button("/reolink-isolation-stage", "Approve & Stage Camera Isolation") + form_button("/reolink-isolation-rollback", "Restore Blink recovery 1.2.2", danger=True) + "</div></div>"),
         camera_reliability_card(),
+        gallery_upgrade_card(),
     ]
 
 
@@ -1663,7 +1673,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/reporting-enable", "/reporting-disable") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/reporting-enable", "/reporting-disable") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -1742,6 +1752,18 @@ class Handler(BaseHTTPRequestHandler):
                         raise BridgeError(str(exc)) from exc
                     title = "ILLUMINATED configuration staged" if route.path == "/illuminated-stage" else "ILLUMINATED configuration restored"
                     message = "<p>" + html.escape(status) + "</p>"
+                elif route.path in ("/gallery-upgrade-apply", "/gallery-upgrade-rollback"):
+                    try:
+                        status = (gallery_upgrade.apply(github_request,asset_bridge.resource)
+                                  if route.path=="/gallery-upgrade-apply" else gallery_upgrade.rollback(asset_bridge.resource))
+                    except ValueError as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "Living Gallery Intelligence"
+                    message = "<p>"+html.escape(status)+"</p>"
+                    if refresh_kiosk_after_apply():
+                        message += "<p>Kiosk refresh accepted.</p>"
+                    else:
+                        message += "<p>Kiosk refresh unconfirmed; reopen dashboard.</p>"
                 elif route.path in ("/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback"):
                     action = {"/camera-reliability-apply":camera_reliability_workflow.approve,
                               "/camera-reliability-resume":camera_reliability_workflow.resume,
