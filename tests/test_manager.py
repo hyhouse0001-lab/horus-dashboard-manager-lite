@@ -67,8 +67,8 @@ class ScopeTests(unittest.TestCase):
     def test_latest_install_card_is_always_last(self):
         cards = manager.advanced_install_cards()
         markup = manager.advanced_install_markup()
-        self.assertIn("ILLUMINATED — Zero Exposure", cards[-1])
-        self.assertIn("zero-exposure.zip", cards[-1])
+        self.assertIn("ILLUMINATED — Early Readiness 1.0.7", cards[-1])
+        self.assertTrue(any("zero-exposure.zip" in card for card in cards))
         self.assertTrue(any("Living Gallery &amp; Ambient Security Intelligence" in card for card in cards))
         self.assertTrue(markup.endswith(cards[-1]))
         self.assertEqual(markup.count("Latest update"), 1)
@@ -239,7 +239,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.39", manifest)
+        self.assertIn("version: 0.3.40", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
@@ -709,7 +709,11 @@ class MobileRestartTests(unittest.TestCase):
         apply_route = source.split('elif route.path == "/apply":', 1)[1].split("            LOG.info", 1)[0]
         self.assertNotIn("validate_and_restart_eye", apply_route)
         self.assertEqual(source.count('post("services/homeassistant/restart")'), 1)
-        self.assertEqual(source.count("status = status + \" \" + validate_and_restart_eye()"), 5)
+        self.assertEqual(source.count("status = status + \" \" + validate_and_restart_eye()"), 6)
+        early_route = source.split('elif route.path in ("/illuminated-early-stage", "/illuminated-early-rollback"):', 1)[1].split("                elif ", 1)[0]
+        self.assertIn("illuminated_early_progress.stage(github_request)", early_route)
+        self.assertIn("illuminated_early_progress.unstage()", early_route)
+        self.assertIn("validate_and_restart_eye()", early_route)
         continuous_route = source.split('elif route.path in ("/illuminated-continuous-stage", "/illuminated-continuous-rollback"):', 1)[1].split("                elif ", 1)[0]
         self.assertIn("illuminated_continuous.stage(github_request)", continuous_route)
         self.assertIn("illuminated_continuous.unstage()", continuous_route)
