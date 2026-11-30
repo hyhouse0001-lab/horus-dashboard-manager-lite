@@ -1,6 +1,7 @@
 import base64
 import json
 import pathlib
+import tempfile
 import sys
 import unittest
 from unittest.mock import patch, Mock
@@ -64,18 +65,41 @@ class ScopeTests(unittest.TestCase):
                 manager.github_request(manager.PROPOSAL_PATH, blob_sha="../../bad")
             request.assert_not_called()
 
-    def test_latest_install_card_is_always_last(self):
-        cards = manager.advanced_install_cards()
-        markup = manager.advanced_install_markup()
-        self.assertIn("ILLUMINATED — Ceremonial Awakening 1.0.8", cards[-1])
-        self.assertTrue(any("zero-exposure.zip" in card for card in cards))
-        self.assertTrue(any("Living Gallery &amp; Ambient Security Intelligence" in card for card in cards))
-        self.assertTrue(markup.endswith(cards[-1]))
-        self.assertEqual(markup.count("Latest update"), 1)
-        with patch.object(manager, "advanced_install_cards", return_value=cards + ["NEW_INSTALL_CARD"]):
-            updated = manager.advanced_install_markup()
-            self.assertTrue(updated.endswith("NEW_INSTALL_CARD"))
-            self.assertLess(updated.index("Camera White-Dot Telemetry"), updated.index("Latest update"))
+    def test_advanced_empty_after_dedicated_dbm_update(self):
+        self.assertEqual(manager.advanced_install_cards(), [])
+        self.assertIn("No pending updates", manager.advanced_install_markup())
+        self.assertNotIn("ILLUMINATED", manager.advanced_install_markup())
+
+    def test_single_release_disappears_only_after_verified_completion(self):
+        applied = Mock(return_value=False)
+        release = {"id": "candidate-unique-id", "actions": ("/illuminated-mystery-stage",), "render": lambda: "ONLY NEW CARD", "applied": applied}
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(manager, "ADVANCED_RECEIPTS_PATH", str(pathlib.Path(folder) / "receipts.json")), patch.object(manager, "ACTIVE_ADVANCED_RELEASE", release):
+                self.assertEqual(manager.advanced_install_cards(), ["ONLY NEW CARD"])
+                self.assertEqual(manager.advanced_install_markup(), "ONLY NEW CARD")
+                manager.require_current_advanced_action("/illuminated-mystery-stage")
+                applied.return_value = True
+                self.assertIn("No pending updates", manager.advanced_install_markup())
+                applied.return_value = False
+                self.assertEqual(manager.advanced_install_cards(), [])
+                with self.assertRaisesRegex(manager.BridgeError, "already applied"):
+                    manager.require_current_advanced_action("/illuminated-mystery-stage")
+
+    def test_unverified_release_never_offers_approval(self):
+        release = {"id": "unknown", "actions": ("/illuminated-mystery-stage",), "render": lambda: "NEVER SHOW", "applied": Mock(side_effect=OSError)}
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(manager, "ADVANCED_RECEIPTS_PATH", str(pathlib.Path(folder) / "receipts.json")), patch.object(manager, "ACTIVE_ADVANCED_RELEASE", release):
+                self.assertEqual(manager.advanced_install_cards(), [])
+                self.assertIn("status unavailable", manager.advanced_install_markup())
+                with self.assertRaises(manager.BridgeError):
+                    manager.require_current_advanced_action("/illuminated-mystery-stage")
+
+    def test_archived_actions_are_blocked_but_normal_operations_remain(self):
+        for action in manager.ARCHIVED_ADVANCED_ACTIONS:
+            with self.assertRaisesRegex(manager.BridgeError, "archived"):
+                manager.require_current_advanced_action(action)
+        for action in ("/apply", "/rollback", "/sync", "/watchdog-enable"):
+            manager.require_current_advanced_action(action)
 
     def test_single_dashboard_path(self):
         self.assertEqual(manager.PATH, "fuller-family-test")
@@ -239,7 +263,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.41", manifest)
+        self.assertIn("version: 0.3.42", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
@@ -263,6 +287,11 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn('<details class="module"><summary>Advanced setup &amp; maintenance</summary>', markup)
         self.assertIn('href="gallery"', markup)
+        advanced = markup.split('<summary>Advanced setup &amp; maintenance</summary>', 1)[1].split("</details>", 1)[0]
+        self.assertIn("No pending updates", advanced)
+        self.assertNotIn("<form", advanced)
+        self.assertNotIn("Gallery", advanced)
+        self.assertNotIn("ILLUMINATED", markup)
         handler.path = "/gallery"
         with patch.object(manager.gallery_import, "count", return_value=5):
             handler.do_GET()

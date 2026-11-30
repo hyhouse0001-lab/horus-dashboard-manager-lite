@@ -1440,67 +1440,113 @@ def action_link(path, label, secondary=False):
             html.escape(label) + '</a>')
 
 
-# Append every newly released install card to this registry; render the final
-# item as Latest update. Keep older cards and rollback actions available.
-def camera_reliability_card():
-    try:
-        phase = camera_reliability_workflow.status().get("phase","unknown")
-    except Exception:
-        phase = "journal unavailable"
-    return ('<div class="module"><h2>Camera Reliability 1.2.4</h2><p>Five playback and connectivity indicators; low-battery cameras cannot trigger a shared Blink reload. Approval stages the exact native update, validates Core, requests one restart, verifies native 1.2.4 and only then activates the pinned camera asset. Dashboard layout stays unchanged.</p><p>Transaction: '+html.escape(str(phase))+'</p><div class="actions">'
-            + form_button("/camera-reliability-apply", "Approve & Apply — restart required")
-            + form_button("/camera-reliability-resume", "Resume verification — no restart")
-            + form_button("/camera-reliability-rollback", "Restore camera baseline & restart", danger=True)
-            + "</div></div>")
+# Exactly one explicitly declared release, or None for a DBM-only release.
+# See docs/advanced-release-archive.md for the publication and recovery contract.
+# A release supplies id, actions (tuple), render (callable), and applied
+# (read-only callable: True only on verified application, False if pending).
+ACTIVE_ADVANCED_RELEASE = None
+ADVANCED_RECEIPTS_PATH = "/data/horus_advanced_release_receipts.json"
+ARCHIVED_ADVANCED_ACTIONS = frozenset((
+    "/ambient-intelligence-apply",
+    "/ambient-intelligence-resume",
+    "/ambient-intelligence-rollback",
+    "/blink-recovery-rollback",
+    "/blink-recovery-stage",
+    "/camera-reliability-apply",
+    "/camera-reliability-resume",
+    "/camera-reliability-rollback",
+    "/gallery-upgrade-apply",
+    "/gallery-upgrade-rollback",
+    "/household-watchdogs-rollback",
+    "/household-watchdogs-stage",
+    "/illuminated-continuous-rollback",
+    "/illuminated-continuous-stage",
+    "/illuminated-early-rollback",
+    "/illuminated-early-stage",
+    "/illuminated-eye-rollback",
+    "/illuminated-eye-stage",
+    "/illuminated-guard-rollback",
+    "/illuminated-guard-stage",
+    "/illuminated-mystery-rollback",
+    "/illuminated-mystery-stage",
+    "/illuminated-progress-rollback",
+    "/illuminated-progress-stage",
+    "/illuminated-readiness-rollback",
+    "/illuminated-readiness-stage",
+    "/illuminated-rollback",
+    "/illuminated-stage",
+    "/illuminated-standby-rollback",
+    "/illuminated-standby-stage",
+    "/illuminated-title-rollback",
+    "/illuminated-title-stage",
+    "/nanit-latency-rollback",
+    "/nanit-latency-stage",
+    "/nanit-stage",
+    "/playback-dot-rollback",
+    "/playback-dot-stage",
+    "/playback-recovery-rollback",
+    "/playback-recovery-stage",
+    "/reolink-isolation-rollback",
+    "/reolink-isolation-stage",
+    "/setup-household-sleep",
+))
 
-def gallery_upgrade_card():
-    try: phase = gallery_upgrade.status()["phase"]
-    except Exception: phase = "unknown"
-    return ('<div class="module"><h2>Living Gallery Intelligence</h2><p>Verified artwork history, recovered work priority and autonomous curator diagnostics. Automatically restarts Home Assistant after verified installation. Phase: '+html.escape(str(phase))+'</p><div class="actions">'
-            +form_button("/gallery-upgrade-apply","Approve & Apply Gallery Intelligence")
-            +form_button("/gallery-upgrade-rollback","Restore previous gallery dashboard",danger=True)
-            +action_link("gallery","Gallery health")+"</div></div>")
+def advanced_release_state():
+    release = ACTIVE_ADVANCED_RELEASE
+    if release is None:
+        return "empty"
+    with LOCK:
+        try:
+            try:
+                with open(ADVANCED_RECEIPTS_PATH, encoding="utf-8") as handle:
+                    receipts = json.load(handle)
+            except FileNotFoundError:
+                receipts = {}
+            if not isinstance(receipts, dict):
+                raise ValueError("Invalid release receipt ledger")
+            release_id = release["id"]
+            if release_id in receipts:
+                return "complete"
+            result = release["applied"]()
+            if result is True:
+                receipts[release_id] = {"verified_at": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+                os.makedirs(os.path.dirname(ADVANCED_RECEIPTS_PATH), mode=0o700, exist_ok=True)
+                temporary = ADVANCED_RECEIPTS_PATH + ".tmp"
+                fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    json.dump(receipts, handle, indent=2)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(temporary, ADVANCED_RECEIPTS_PATH)
+                return "complete"
+            if result is False:
+                return "pending"
+        except Exception as exc:
+            LOG.warning("Advanced release verification unavailable: %s", type(exc).__name__)
+        return "unverified"
 
-def ambient_intelligence_card():
-    try: phase=ambient_upgrade.status()["phase"]
-    except Exception: phase="unknown"
-    return ('<div class="module"><h2>Living Gallery &amp; Ambient Security Intelligence</h2><p>Museum navigation and motion-gated live background. Existing stream reused; restart automatically after verified approval. Phase: '+html.escape(str(phase))+'</p><div class="actions">'
-            +form_button("/ambient-intelligence-apply","Approve & Apply Gallery & Ambient Intelligence")
-            +form_button("/ambient-intelligence-resume","Resume verification — no restart")
-            +form_button("/ambient-intelligence-rollback","Restore Living Gallery dashboard",danger=True)
-            +action_link("gallery","Gallery health")+"</div></div>")
 
 def advanced_install_cards():
-    return [
-        ('<div class="module"><h2>Native Blink Camera Recovery</h2><p>Monitor specific Blink stream errors, refresh the affected camera, then escalate only if repeat errors persist. Shared reload cooldown: five minutes. Staging does not restart Core. Rollback preserves unrelated configuration changes by refusing if the file has changed.</p><div class="actions">' + form_button("/blink-recovery-stage", "Approve & Stage native Blink recovery") + form_button("/blink-recovery-rollback", "Restore pre-watchdog configuration", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>Household Awake/Sleep</h2><p>Independent household helper for automatic nursery popup suppression. No change to Heru’s routine or Nanit monitoring.</p><div class="actions">' + form_button("/setup-household-sleep", "Approve & Create household mode") + "</div></div>"),
-        ('<div class="module"><h2>ILLUMINATED — TV Standby Fix</h2><p>Treat powered-off TV endpoints as nonblocking without masking diagnostics. Verify build 1.0.4 on kiosk. Approval validates and restarts Core.</p><div class="actions">' + form_button("/illuminated-standby-stage", "Approve, Stage & Restart TV standby fix") + form_button("/illuminated-standby-rollback", "Restore renderer lock", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>ILLUMINATED — Renderer Lock</h2><p>Physically omit winged title artwork from live clients and refuse arrival phase. Verify build 1.0.3 on kiosk. Approval validates and restarts Core.</p><div class="actions">' + form_button("/illuminated-guard-stage", "Approve, Stage & Restart renderer lock") + form_button("/illuminated-guard-rollback", "Restore continuous Eye overlay", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>ILLUMINATED — Continuous Eye</h2><p>One continuous readiness screen. No separate title or repeated startup sequence. Direct dashboard release after all systems are verified. Approval checks Core configuration and automatically restarts Core if valid.</p><div class="actions">' + form_button("/illuminated-eye-stage", "Approve, Stage & Restart continuous Eye") + form_button("/illuminated-eye-rollback", "Restore strict completion overlay", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>ILLUMINATED — Strict Completion</h2><p>Keep the Eye visible until all checks are healthy; display the final title only after the readiness hold. Versioned assets prevent stale kiosk scripts.</p><div class="actions">' + form_button("/illuminated-title-stage", "Approve & Stage strict completion") + form_button("/illuminated-title-rollback", "Restore dynamic readiness overlay", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>ILLUMINATED — Dynamic Readiness</h2><p>Upgrade the existing overlay to real readiness progress and a 1.5-second illuminated completion hold. No dashboard or configuration writes.</p><div class="actions">' + form_button("/illuminated-progress-stage", "Approve & Stage dynamic readiness") + form_button("/illuminated-progress-rollback", "Restore original ILLUMINATED overlay", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>Project ILLUMINATED</h2><p>Stage the pinned read-only branding overlay only. No dashboard writes, no kiosk changes, no manifest or static-route shadowing, no Core restart. Rollback refuses to overwrite subsequent configuration edits.</p><div class="actions">' + form_button("/illuminated-stage", "Approve & Stage ILLUMINATED") + form_button("/illuminated-rollback", "Restore pre-ILLUMINATED configuration", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>Native Household Watchdogs</h2><p>Upgrade the pinned native Blink recovery 1.0.0 to 1.1.0 (battery-replacement recovery sharing one lock, cooldown and ledger with stream recovery) and add Family Device Freshness, the Newark pickup reminder and watchdog diagnostics. All new watchdogs start in shadow mode and send nothing until switched to active. Staging does not restart Core; rollback restores Blink recovery 1.0.0 and the exact pre-staging configuration, and refuses if the file has changed.</p><div class="actions">' + form_button("/household-watchdogs-stage", "Approve & Stage household watchdogs") + form_button("/household-watchdogs-rollback", "Restore pre-household-watchdog state", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>Nanit Insights candidate</h2><p>Stage the pinned read-only companion in Core configuration. This does not restart Core or change the dashboard. Configuration validation and a separately approved restart are required.</p><div class="actions">' + form_button("/nanit-stage", "Approve & Stage Nanit companion") + "</div></div>"),
-        ('<div class="module"><h2>Nanit sleep latency trial</h2><p>Upgrade the exact pinned 0.2.0 companion to 0.2.1, faster cloud polling and diagnostic timestamps. No Core restart or dashboard write. Cloud reporting latency remains outside our control.</p><div class="actions">' + form_button("/nanit-latency-stage", "Approve & Stage Nanit latency trial") + form_button("/nanit-latency-rollback", "Restore Nanit 0.2.0", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>10-second Camera Playback Recovery</h2><p>Stage pinned Blink recovery 1.2.1. After the shared reload and player reconnect, verify playback for 10 seconds; if still failing, perform a guarded cache clear and full kiosk refresh. Separate persisted kiosk refresh budget. Restart Core separately; existing kiosk asset is compatible.</p><div class="actions">' + form_button("/playback-recovery-stage", "Approve & Stage 10-second camera recovery") + form_button("/playback-recovery-rollback", "Restore Blink recovery 1.2.0", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>Camera White-Dot Telemetry</h2><p>Stage Blink recovery 1.2.2 with a shared live indicator and timestamped 6/6 bottom and 7/7 total camera counts. Restart Core separately, then Preview and Apply the matching kiosk asset. The 10-second recovery policy remains unchanged.</p><div class="actions">' + form_button("/playback-dot-stage", "Approve & Stage Camera White-Dot Telemetry") + form_button("/playback-dot-rollback", "Restore Blink recovery 1.2.1", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>Reolink Stream Isolation &amp; Back of House</h2><p>Stage native Blink 1.2.3: seven Blink tiles plus protected Reolink, no camera-triggered kiosk refresh. Restart Core separately and then apply matching dashboard.</p><div class="actions">' + form_button("/reolink-isolation-stage", "Approve & Stage Camera Isolation") + form_button("/reolink-isolation-rollback", "Restore Blink recovery 1.2.2", danger=True) + "</div></div>"),
-        camera_reliability_card(),
-        gallery_upgrade_card(),
-        ambient_intelligence_card(),
-        ('<div class="module"><h2>ILLUMINATED — Zero Exposure & Priority Readiness 1.0.5</h2><p>Smooth verified progress, required security checks, persistent optional device warnings, independent local kiosk shield. Approval validates and restarts Core. Tablet provisioning and acceptance required before enabling the shield. Local ZIP: /horus_branding/zero-exposure.zip after restart. Restore Fully settings before rolling back branding.</p><div class="actions">' + form_button("/illuminated-readiness-stage", "Approve, Stage & Restart ILLUMINATED") + form_button("/illuminated-readiness-rollback", "Restore 1.0.4", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>ILLUMINATED — Zero Exposure & Continuous Readiness 1.0.6</h2><p>Every percentage point, adaptive verified progress, persistent startup checkpoint. Keeps priority readiness and warning history. Approval validates and restarts Core. Refresh the local zero-exposure.zip if already provisioned.</p><div class="actions">' + form_button("/illuminated-continuous-stage", "Approve, Stage & Restart continuous readiness") + form_button("/illuminated-continuous-rollback", "Restore 1.0.5", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>ILLUMINATED — Early Readiness 1.0.7</h2><p>Begin at first authenticated required check; fixed 28-unit readiness inventory; preserve sequential animation, optional warnings, and verified completion. Approval validates and restarts Core.</p><div class="actions">' + form_button("/illuminated-early-stage", "Approve, Stage & Restart early readiness") + form_button("/illuminated-early-rollback", "Restore 1.0.6", danger=True) + "</div></div>"),
-        ('<div class="module"><h2>ILLUMINATED — Ceremonial Awakening 1.0.8</h2><p>Six titles only, dim until verified, gold when complete. No device details on the awakening screen. Readiness and audit logic unchanged.</p><div class="actions">' + form_button("/illuminated-mystery-stage", "Approve, Stage & Restart ceremonial awakening") + form_button("/illuminated-mystery-rollback", "Restore 1.0.7", danger=True) + "</div></div>"),
-    ]
-
+    if advanced_release_state() != "pending":
+        return []
+    return [ACTIVE_ADVANCED_RELEASE["render"]()]
 
 def advanced_install_markup():
-    cards = advanced_install_cards()
-    if not cards:
-        return ""
-    return "".join(cards[:-1]) + '<div class="module"><h2>Latest update</h2><p>Newest installable update — always at the bottom.</p></div>' + cards[-1]
+    state = advanced_release_state()
+    if state == "pending":
+        return ACTIVE_ADVANCED_RELEASE["render"]()
+    if state == "unverified":
+        return '<p class="muted">Release status unavailable. Refresh before approving.</p>'
+    return '<p class="muted">No pending updates.</p>'
+
+def require_current_advanced_action(action):
+    release = ACTIVE_ADVANCED_RELEASE
+    if release is not None and action in release["actions"]:
+        if advanced_release_state() != "pending":
+            raise BridgeError("This release is already applied or its status is unverified. Reopen the manager.")
+        return
+    if action in ARCHIVED_ADVANCED_ACTIONS:
+        raise BridgeError("This project is archived in GitHub. Reopen the manager for the current release.")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1576,14 +1622,18 @@ class Handler(BaseHTTPRequestHandler):
                             + action_link("preview", "Preview proposed update")
                             + action_link("test", "Test connection", secondary=True)
                             + restore + '</div>')
-            content += '<details class="module"><summary>Advanced setup &amp; maintenance</summary><div class="actions">' + action_link("gallery", "Install Living Gallery artwork", secondary=True) + "</div>"
+            content += '<details class="module"><summary>Operational controls</summary><div class="actions">' + action_link("gallery", "Install Living Gallery artwork", secondary=True) + "</div>"
             content += ('<div class="module"><h2>Schlage fast reporting trial</h2><p>Request a shared account refresh every 10 seconds. Native polling stays enabled. No lock or unlock commands. If cloud reporting fails, disable this trial.</p><div class="actions">' + form_button("/schlage-enable", "Approve &amp; Enable 10-second polling".replace("&amp;", "&")) + form_button("/schlage-disable", "Disable fast polling", danger=True) + "</div></div>")
             with WATCHDOG_STATE_LOCK:
                 wd = dict(WATCHDOG_STATUS)
             content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Two-second health checks; sustained camera failure escalates to the same kiosk refresh as Apply. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
             content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
+            content += "</details>"
+            content += '<details class="module"><summary>Advanced setup &amp; maintenance</summary>'
             if enabled:
                 content += advanced_install_markup()
+            else:
+                content += '<p class="muted">GitHub connection required.</p>'
             content += "</details>"
             content += ('<p class="muted">Only Fuller Family can be changed. '
                         'A proposal requires your approval before saving.</p>')
@@ -1704,6 +1754,7 @@ class Handler(BaseHTTPRequestHandler):
             if not hmac.compare_digest(CSRF, supplied):
                 raise BridgeError("Approval form expired. Reopen the manager.")
             with LOCK:
+                require_current_advanced_action(route.path)
                 if route.path == "/sync":
                     result = sync_to_github()
                     title = "Dashboard synced"
