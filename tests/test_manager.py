@@ -67,8 +67,8 @@ class ScopeTests(unittest.TestCase):
     def test_latest_install_card_is_always_last(self):
         cards = manager.advanced_install_cards()
         markup = manager.advanced_install_markup()
-        self.assertIn("ILLUMINATED — Zero Exposure", cards[-1])
-        self.assertIn("zero-exposure.zip", cards[-1])
+        self.assertIn("ILLUMINATED — Early Readiness 1.0.7", cards[-1])
+        self.assertTrue(any("zero-exposure.zip" in card for card in cards))
         self.assertTrue(any("Living Gallery &amp; Ambient Security Intelligence" in card for card in cards))
         self.assertTrue(markup.endswith(cards[-1]))
         self.assertEqual(markup.count("Latest update"), 1)
