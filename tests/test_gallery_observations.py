@@ -29,3 +29,20 @@ class GalleryObservationTests(unittest.TestCase):
             self.assertEqual(status["errors"],1)
             self.assertEqual(status["cached"],0)
             self.assertEqual(status["artists"]["Ernie Barnes"]["sources"]["aic"]["result"],"error")
+
+    def test_met_falls_back_only_for_retired_endpoint(self):
+        from urllib.error import HTTPError
+        error=HTTPError("https://collectionapi.metmuseum.org/public/collection/v1.1/search",404,"Not Found",{},None)
+        with patch.object(c,"query",side_effect=[error,{"objectIDs":[]}]) as q:
+            self.assertEqual(list(c.met("Archibald Motley")),[])
+            self.assertTrue(q.call_args_list[1].args[0].endswith("/v1/search"))
+        with patch.object(c,"query",side_effect=HTTPError("https://collectionapi.metmuseum.org",429,"Too Many Requests",{},None)) as q:
+            with self.assertRaises(HTTPError): list(c.met("Archibald Motley"))
+            self.assertEqual(q.call_count,1)
+
+    def test_aic_uses_allowlisted_iiif_configuration(self):
+        row={"id":1,"title":"Test","artist_title":"Archibald Motley","is_public_domain":True,"image_id":"01234567-1234-1234-1234-123456789abc","artwork_type_title":"Painting"}
+        with patch.object(c,"query",return_value={"data":[row],"config":{"iiif_url":"https://iiif.artic.edu/iiif/2"}}):
+            self.assertTrue(list(c.aic("Archibald Motley"))[0]["remote"].startswith("https://iiif.artic.edu/"))
+        with patch.object(c,"query",return_value={"data":[row],"config":{"iiif_url":"https://unapproved.example"}}):
+            with self.assertRaises(ValueError): list(c.aic("Archibald Motley"))
