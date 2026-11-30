@@ -707,7 +707,11 @@ class MobileRestartTests(unittest.TestCase):
         apply_route = source.split('elif route.path == "/apply":', 1)[1].split("            LOG.info", 1)[0]
         self.assertNotIn("validate_and_restart_eye", apply_route)
         self.assertEqual(source.count('post("services/homeassistant/restart")'), 1)
-        self.assertEqual(source.count("status = status + \" \" + validate_and_restart_eye()"), 3)
+        self.assertEqual(source.count("status = status + \" \" + validate_and_restart_eye()"), 4)
+        readiness_route = source.split('elif route.path in ("/illuminated-readiness-stage", "/illuminated-readiness-rollback"):', 1)[1].split("                elif ", 1)[0]
+        self.assertIn("illuminated_readiness.stage(github_request)", readiness_route)
+        self.assertIn("illuminated_readiness.unstage()", readiness_route)
+        self.assertIn("validate_and_restart_eye()", readiness_route)
         standby_route = source.split('elif route.path in ("/illuminated-standby-stage", "/illuminated-standby-rollback"):', 1)[1].split("                elif ", 1)[0]
         self.assertIn('if route.path == "/illuminated-standby-stage":\n                        status = status + " " + validate_and_restart_eye()', standby_route)
         self.assertIn("illuminated_standby_tv.unstage()", standby_route)
