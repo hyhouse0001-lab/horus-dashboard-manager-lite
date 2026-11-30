@@ -1445,6 +1445,7 @@ def action_link(path, label, secondary=False):
 # A release supplies id, actions (tuple), render (callable), and applied
 # (read-only callable: True only on verified application, False if pending).
 ACTIVE_ADVANCED_RELEASE = None
+ADVANCED_RECEIPTS_PATH = "/data/horus_advanced_release_receipts.json"
 ARCHIVED_ADVANCED_ACTIONS = frozenset((
     "/ambient-intelligence-apply",
     "/ambient-intelligence-resume",
@@ -1494,15 +1495,36 @@ def advanced_release_state():
     release = ACTIVE_ADVANCED_RELEASE
     if release is None:
         return "empty"
-    try:
-        result = release["applied"]()
-        if result is True:
-            return "complete"
-        if result is False:
-            return "pending"
-    except Exception as exc:
-        LOG.warning("Advanced release verification unavailable: %s", type(exc).__name__)
-    return "unverified"
+    with LOCK:
+        try:
+            try:
+                with open(ADVANCED_RECEIPTS_PATH, encoding="utf-8") as handle:
+                    receipts = json.load(handle)
+            except FileNotFoundError:
+                receipts = {}
+            if not isinstance(receipts, dict):
+                raise ValueError("Invalid release receipt ledger")
+            release_id = release["id"]
+            if release_id in receipts:
+                return "complete"
+            result = release["applied"]()
+            if result is True:
+                receipts[release_id] = {"verified_at": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+                os.makedirs(os.path.dirname(ADVANCED_RECEIPTS_PATH), mode=0o700, exist_ok=True)
+                temporary = ADVANCED_RECEIPTS_PATH + ".tmp"
+                fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    json.dump(receipts, handle, indent=2)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(temporary, ADVANCED_RECEIPTS_PATH)
+                return "complete"
+            if result is False:
+                return "pending"
+        except Exception as exc:
+            LOG.warning("Advanced release verification unavailable: %s", type(exc).__name__)
+        return "unverified"
+
 
 def advanced_install_cards():
     if advanced_release_state() != "pending":
