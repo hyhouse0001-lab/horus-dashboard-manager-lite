@@ -7,15 +7,15 @@ from pathlib import Path
 import illuminated_install as old
 import illuminated_standby_tv as previous
 
-REF = "cbf92bccf790c82cdee96057187ee58a14794755"
+REF = "7ce94ab08982b9a7f50653e330debb298babc690"
 BACKUP = Path("/data/illuminated-readiness-105.before")
 CHANGED = {
     "__init__.py": ("8c95fbbc5e15d84e07c036e4b8e6b00adbb4fcef", 14858),
     "const.py": ("eda67e1dca6d0a98a0b7126220cd9caff2a25036", 1807),
     "manifest.json": ("69071cab4a125802da0701978da7ca627cb7fc89", 415),
     "frontend/horus-engine.js": ("592d13c23a8f73188b45277ce936799b5fa2c164", 62826),
-    "frontend/horus-awaken.js": ("98a8f262f921e10e3d4db0c6bb8b14c85df717e6", 8121),
-    "frontend/zero-exposure.html": ("e6ed8ca895957e29d6fc154248c1f295317cf0a1", 14988),
+    "frontend/horus-awaken.js": ("ea5957e07f906b4ae280493312becfaf9890f119", 8269),
+    "frontend/zero-exposure.html": ("3ec5bfb5b1e882fb1819fe16e8f1024d586087f6", 15143),
 }
 NEW = {**previous.NEW, **CHANGED}
 
@@ -78,7 +78,7 @@ def stage(fetch, root=Path("/homeassistant"), backup=BACKUP):
         verify(target, previous.NEW)
         swap(target, replacement)
         done = True
-        return "ILLUMINATED 1.0.5 priority readiness and smooth ring staged."
+        return "ILLUMINATED 1.0.5 priority readiness, smooth ring and independent kiosk shield packaged. Provision the local shield on the tablet after Core restarts."
     finally:
         shutil.rmtree(temp, ignore_errors=True)
         if made and not done:
