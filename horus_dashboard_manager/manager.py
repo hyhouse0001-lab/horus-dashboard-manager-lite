@@ -1409,6 +1409,9 @@ def page(title, content):
     .control-disclosure > summary.control{list-style:none}
     .control-disclosure > summary.control::-webkit-details-marker{display:none}
     .control-disclosure > summary.control::marker{content:""}
+    .control-disclosure > summary.control{padding-inline:28px}
+    .control-disclosure > summary.control:after{content:"";position:absolute;right:14px;top:50%;width:8px;height:8px;border-right:2px solid var(--lantern);border-bottom:2px solid var(--lantern);transform:translateY(-70%) rotate(45deg);transition:transform .16s}
+    .control-disclosure[open] > summary.control:after{transform:translateY(-30%) rotate(225deg)}
     .control-disclosure > .disclosure-body{padding:0;min-width:0}
     .control-disclosure > .disclosure-body .actions{grid-template-columns:1fr}
     @media(max-width:520px){.home-actions{--home-control-height:58px}}
@@ -1448,7 +1451,7 @@ def form_button(action, label, extra="", danger=False):
 
 
 def action_link(path, label, secondary=False):
-    if path not in ("test", "preview", "full-diff", "gallery", "./"):
+    if path not in ("test", "preview", "full-diff", "gallery", "operational", "./"):
         raise ValueError("Invalid navigation target")
     return ('<a class="control ' + ("secondary" if secondary else "primary") +
             '" href="' + html.escape(path, quote=True) + '">' +
@@ -1637,13 +1640,7 @@ class Handler(BaseHTTPRequestHandler):
                             + action_link("preview", "Preview proposed update")
                             + action_link("test", "Test connection", secondary=True)
                             + restore)
-            content += '<details class="control-disclosure"><summary class="control primary">Operational controls</summary><div class="disclosure-body"><div class="actions">' + action_link("gallery", "Install Living Gallery artwork", secondary=True) + "</div>"
-            content += ('<div class="module"><h2>Schlage fast reporting trial</h2><p>Request a shared account refresh every 10 seconds. Native polling stays enabled. No lock or unlock commands. If cloud reporting fails, disable this trial.</p><div class="actions">' + form_button("/schlage-enable", "Approve &amp; Enable 10-second polling".replace("&amp;", "&")) + form_button("/schlage-disable", "Disable fast polling", danger=True) + "</div></div>")
-            with WATCHDOG_STATE_LOCK:
-                wd = dict(WATCHDOG_STATUS)
-            content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Two-second health checks; sustained camera failure escalates to the same kiosk refresh as Apply. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
-            content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
-            content += "</div></details>"
+            content += action_link("operational", "Operational controls")
             content += '<details class="control-disclosure"><summary class="control primary">Advanced setup &amp; maintenance</summary><div class="disclosure-body">'
             if enabled:
                 content += advanced_install_markup()
@@ -1653,6 +1650,15 @@ class Handler(BaseHTTPRequestHandler):
             content += ('<p class="muted">Only Fuller Family can be changed. '
                         'A proposal requires your approval before saving.</p>')
             self.show(200, "Dashboard Manager", content)
+        elif url.path == "/operational":
+            content = '<div class="actions">' + action_link("gallery", "Install Living Gallery artwork", secondary=True) + "</div>"
+            content += ('<div class="module"><h2>Schlage fast reporting trial</h2><p>Request a shared account refresh every 10 seconds. Native polling stays enabled. No lock or unlock commands. If cloud reporting fails, disable this trial.</p><div class="actions">' + form_button("/schlage-enable", "Approve &amp; Enable 10-second polling".replace("&amp;", "&")) + form_button("/schlage-disable", "Disable fast polling", danger=True) + "</div></div>")
+            with WATCHDOG_STATE_LOCK:
+                wd = dict(WATCHDOG_STATUS)
+            content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Two-second health checks; sustained camera failure escalates to the same kiosk refresh as Apply. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
+            content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
+            content += '<div class="actions">' + action_link("./", "Back to Dashboard Manager", secondary=True) + "</div>"
+            self.show(200, "Operational Controls", content)
         elif url.path == "/gallery":
             try:
                 verified = gallery_import.count()
