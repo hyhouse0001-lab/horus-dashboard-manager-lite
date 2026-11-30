@@ -32,6 +32,7 @@ import blink_recovery_install
 import household_watchdogs_install
 import playback_recovery_install
 import playback_dot_install
+import reolink_isolation_install
 import illuminated_install
 import illuminated_progress
 import illuminated_title_gate
@@ -1415,7 +1416,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/reporting-enable", "/reporting-disable"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/reporting-enable", "/reporting-disable"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1448,6 +1449,7 @@ def advanced_install_cards():
         ('<div class="module"><h2>Nanit sleep latency trial</h2><p>Upgrade the exact pinned 0.2.0 companion to 0.2.1, faster cloud polling and diagnostic timestamps. No Core restart or dashboard write. Cloud reporting latency remains outside our control.</p><div class="actions">' + form_button("/nanit-latency-stage", "Approve & Stage Nanit latency trial") + form_button("/nanit-latency-rollback", "Restore Nanit 0.2.0", danger=True) + "</div></div>"),
         ('<div class="module"><h2>10-second Camera Playback Recovery</h2><p>Stage pinned Blink recovery 1.2.1. After the shared reload and player reconnect, verify playback for 10 seconds; if still failing, perform a guarded cache clear and full kiosk refresh. Separate persisted kiosk refresh budget. Restart Core separately; existing kiosk asset is compatible.</p><div class="actions">' + form_button("/playback-recovery-stage", "Approve & Stage 10-second camera recovery") + form_button("/playback-recovery-rollback", "Restore Blink recovery 1.2.0", danger=True) + "</div></div>"),
         ('<div class="module"><h2>Camera White-Dot Telemetry</h2><p>Stage Blink recovery 1.2.2 with a shared live indicator and timestamped 6/6 bottom and 7/7 total camera counts. Restart Core separately, then Preview and Apply the matching kiosk asset. The 10-second recovery policy remains unchanged.</p><div class="actions">' + form_button("/playback-dot-stage", "Approve & Stage Camera White-Dot Telemetry") + form_button("/playback-dot-rollback", "Restore Blink recovery 1.2.1", danger=True) + "</div></div>"),
+        ('<div class="module"><h2>Reolink Stream Isolation &amp; Back of House</h2><p>Stage native Blink 1.2.3: seven Blink tiles plus protected Reolink, no camera-triggered kiosk refresh. Restart Core separately and then apply matching dashboard.</p><div class="actions">' + form_button("/reolink-isolation-stage", "Approve & Stage Camera Isolation") + form_button("/reolink-isolation-rollback", "Restore Blink recovery 1.2.2", danger=True) + "</div></div>"),
     ]
 
 
@@ -1632,7 +1634,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/reporting-enable", "/reporting-disable") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/reporting-enable", "/reporting-disable") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -1710,6 +1712,14 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as exc:
                         raise BridgeError(str(exc)) from exc
                     title = "ILLUMINATED configuration staged" if route.path == "/illuminated-stage" else "ILLUMINATED configuration restored"
+                    message = "<p>" + html.escape(status) + "</p>"
+                elif route.path in ("/reolink-isolation-stage", "/reolink-isolation-rollback"):
+                    try:
+                        status = (reolink_isolation_install.stage(github_request)
+                                  if route.path == "/reolink-isolation-stage" else reolink_isolation_install.unstage())
+                    except ValueError as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "Reolink stream isolation"
                     message = "<p>" + html.escape(status) + "</p>"
                 elif route.path in ("/playback-dot-stage", "/playback-dot-rollback"):
                     try:
