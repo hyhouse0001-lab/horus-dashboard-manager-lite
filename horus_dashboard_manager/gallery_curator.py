@@ -2,7 +2,8 @@
 import json, logging, re, time, unicodedata, hashlib, threading
 from pathlib import Path
 from datetime import datetime, timezone
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit, urljoin
+from urllib.error import HTTPError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 import asset_manager as assets
 ROOT = Path("/homeassistant/www/horus/curated-gallery")
@@ -75,9 +76,19 @@ def safe_url(url,hosts):
 def get(url,hosts,limit):
     if not safe_url(url,hosts):
         raise ValueError("unapproved endpoint")
-    req=Request(url,headers={"User-Agent":"HORUS-Living-Gallery/1.0 (private museum display)","Accept":"*/*"})
-    with OPENER.open(req,timeout=12) as r:
-        b=r.read(limit+1)
+    for _ in range(4):
+        req=Request(url,headers={"User-Agent":"HORUS-Living-Gallery/1.1 (private museum display)","Accept":"*/*"})
+        try:
+            with OPENER.open(req,timeout=12) as r:
+                b=r.read(limit+1)
+            break
+        except HTTPError as exc:
+            if exc.code not in (301,302,303,307,308): raise
+            target=urljoin(url,exc.headers.get("Location",""))
+            exc.close()
+            if not safe_url(target,hosts): raise ValueError("unapproved redirect")
+            url=target
+    else: raise ValueError("too many redirects")
     if len(b)>limit: raise ValueError("response too large")
     return b
 def obj(url):
@@ -95,11 +106,14 @@ def record(source,id,artist,title,year,medium,credit,link,image):
     return {"id":source+"-"+str(id),"artist":text(artist),"title":text(title),"year":text(year),"medium":text(medium),"credit":text(credit),"source":{"aic":"Art Institute of Chicago","cma":"Cleveland Museum of Art","met":"The Metropolitan Museum of Art"}[source],"source_url":link,"rights":"Public domain / CC0","remote":image}
 def aic(artist):
     fields="id,title,artist_title,date_display,artwork_type_title,medium_display,credit_line,is_public_domain,image_id"
-    for x in query("https://api.artic.edu/api/v1/artworks/search",q=artist,fields=fields,limit=24).get("data",[]):
+    response=query("https://api.artic.edu/api/v1/artworks/search",q=artist,fields=fields,limit=24)
+    base=response.get("config",{}).get("iiif_url") or "https://www.artic.edu/iiif/2"
+    if not safe_url(base,IMAGE_HOSTS): raise ValueError("unapproved IIIF endpoint")
+    for x in response.get("data",[]):
         if x.get("is_public_domain") is not True or not matches(x.get("artist_title"),artist): continue
         img=x.get("image_id") or ""
         if not re.fullmatch(r"[a-fA-F0-9-]{36}",img): continue
-        yield record("aic",x["id"],x["artist_title"],x.get("title"),x.get("date_display"),x.get("artwork_type_title"),x.get("credit_line"),"https://www.artic.edu/artworks/"+str(x["id"]),"https://www.artic.edu/iiif/2/"+img+"/full/843,/0/default.jpg")
+        yield record("aic",x["id"],x["artist_title"],x.get("title"),x.get("date_display"),x.get("artwork_type_title"),x.get("credit_line"),"https://www.artic.edu/artworks/"+str(x["id"]),base.rstrip("/")+"/"+img+"/full/843,/0/default.jpg")
 def cma(artist):
     for x in query("https://openaccess-api.clevelandart.org/api/artworks",artists=artist,cc0=1,has_image=1,limit=24).get("data",[]):
         creators=x.get("creators") or []
@@ -108,7 +122,11 @@ def cma(artist):
         img=((x.get("images") or {}).get("web") or {}).get("url","")
         yield record("cma",x["id"],artist,x.get("title"),x.get("creation_date"),x.get("type"),x.get("creditline"),"https://www.clevelandart.org/art/"+str(x.get("accession_number","")),img)
 def met(artist):
-    result=query("https://collectionapi.metmuseum.org/public/collection/v1.1/search",q=artist,hasImages="true",artistOrCulture="true",limit=16)
+    params=dict(q=artist,hasImages="true",artistOrCulture="true")
+    try: result=query("https://collectionapi.metmuseum.org/public/collection/v1.1/search",**params)
+    except HTTPError as exc:
+        if exc.code not in (404,410): raise
+        result=query("https://collectionapi.metmuseum.org/public/collection/v1/search",**params)
     for id in (result.get("objectIDs") or [])[:12]:
         if not isinstance(id,int): continue
         x=obj("https://collectionapi.metmuseum.org/public/collection/v1/objects/"+str(id))
@@ -166,8 +184,13 @@ def refresh():
                 found=0
                 for r in source(artist):
                     if not r or r["id"] in ids or (normalize(r["artist"]),normalize(r["title"])) in seen: continue
-                    raw=get(r.pop("remote"),IMAGE_HOSTS,MAX_IMAGE)
-                    if not jpeg(raw): continue
+                    try:
+                        raw=get(r.pop("remote"),IMAGE_HOSTS,MAX_IMAGE)
+                        if not jpeg(raw): raise ValueError("invalid JPEG")
+                    except Exception as exc:
+                        status["errors"]+=1
+                        detail.setdefault("image_errors",[]).append({"id":r["id"],"error":type(exc).__name__,"http_status":getattr(exc,"code",None)})
+                        continue
                     r["artist"]=artist
                     r["image"]="/local/horus/curated-gallery/"+r["id"]+".jpg"
                     r["sha256"]=hashlib.sha256(raw).hexdigest()
@@ -178,7 +201,7 @@ def refresh():
                     if counts[key]>=PER_ARTIST or len(rows)>=MAX_WORKS: break
                 detail["sources"][source.__name__]={"result":"checked","added":found}
             except Exception as e:
-                detail["sources"][source.__name__]={"result":"error","error":type(e).__name__}
+                detail["sources"][source.__name__]={"result":"error","error":type(e).__name__,"http_status":getattr(e,"code",None)}
                 status["errors"]+=1
                 LOG.info("Gallery source unavailable for %s: %s",artist,type(e).__name__)
             finally:
