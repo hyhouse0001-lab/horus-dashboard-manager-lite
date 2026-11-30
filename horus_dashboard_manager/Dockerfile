@@ -24,6 +24,7 @@ COPY asset_manager.py /asset_manager.py
 COPY asset_bridge.py /asset_bridge.py
 COPY gallery_import.py /gallery_import.py
 COPY gallery_curator.py /gallery_curator.py
+COPY gallery_observations.py /gallery_observations.py
 COPY run.sh /run.sh
 RUN chmod 0755 /run.sh
 RUN /opt/horus-venv/bin/python -c "import sys; sys.path.insert(0, '/'); import manager; assert callable(manager.nanit_latency_upgrade.stage); assert callable(manager.illuminated_install.stage); assert callable(manager.illuminated_progress.stage); assert callable(manager.illuminated_title_gate.stage); assert callable(manager.illuminated_eye_only.stage); assert callable(manager.illuminated_renderer_guard.stage); assert callable(manager.illuminated_standby_tv.stage); assert callable(manager.playback_recovery_install.stage); assert callable(manager.playback_dot_install.stage); assert callable(manager.reolink_isolation_install.stage); assert callable(manager.camera_reliability_workflow.approve)"
