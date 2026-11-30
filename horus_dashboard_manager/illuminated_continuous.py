@@ -7,12 +7,12 @@ from pathlib import Path
 import illuminated_install as old
 import illuminated_readiness as previous
 
-REF = "fa2995d1b658b8e343374177fb2fcd1b72b37cc9"
+REF = "9814ac5fe2bebdc7dab5c9aed152960aa688870e"
 BACKUP = Path("/data/illuminated-progress-106.before")
 CHANGED = {
     "const.py": ("72029446cf447210d06b4596cf25494814292542", 1807),
     "manifest.json": ("d0a57e5f4004dceff43c4e693046e783525c6090", 415),
-    "frontend/horus-engine.js": ("55b73ddf030cc1f4e539aa4607da128c908fd743", 64724),
+    "frontend/horus-engine.js": ("bb960733250ed9eab16de20e0b7812faa2b25cb9", 64751),
     "frontend/horus-awaken.js": ("460620ff7bcdaadf64f52208bd8f571d2f7e4ba0", 8269),
     "frontend/zero-exposure.html": ("2badb17496dcb043493600b38c46e132d7ab51c1", 16017),
 }
