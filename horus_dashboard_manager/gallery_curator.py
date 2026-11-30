@@ -1,11 +1,15 @@
 """Autonomous, bounded museum open-access curator. No user credentials or scraping."""
 import json, logging, re, time, unicodedata, hashlib, threading
 from pathlib import Path
+from datetime import datetime, timezone
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 import asset_manager as assets
 ROOT = Path("/homeassistant/www/horus/curated-gallery")
 LOG = logging.getLogger("horus-gallery")
+STATUS = Path("/data/horus-gallery-curator-status.json")
+STATUS_LOCK = threading.Lock()
+
 ARTISTS = [
   "Ernie Barnes",
   "Archibald Motley",
@@ -124,8 +128,28 @@ def existing():
     except (ValueError,KeyError,TypeError,OSError): return []
 def jpeg(raw):
     return len(raw)>1024 and raw[:3]==b"\xff\xd8\xff" and raw.endswith(b"\xff\xd9")
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+def read_status():
+    with STATUS_LOCK:
+        try:
+            if STATUS.is_symlink(): raise ValueError("unsafe status path")
+            return json.loads(STATUS.read_text())
+        except (OSError,ValueError,TypeError):
+            return {"phase":"unknown"}
+
+def save_status(status):
+    with STATUS_LOCK:
+        if STATUS.is_symlink(): raise ValueError("unsafe status path")
+        assets.atomic(STATUS,json.dumps(status,ensure_ascii=False).encode(),0o600)
+
 def refresh():
     rows=existing()
+    prior=read_status()
+    status={"phase":"running","last_started":now(),"last_completed":prior.get("last_completed"),"cached":len(rows),"added":0,"artists":{},"errors":0}
+    save_status(status)
+    LOG.warning("Autonomous gallery scan started: %d verified cached works",len(rows))
     ids={r["id"] for r in rows}
     seen={(normalize(r["artist"]),normalize(r["title"])) for r in rows}
     counts={}
@@ -134,9 +158,12 @@ def refresh():
     for artist in ARTISTS:
         if len(rows)>=MAX_WORKS: break
         key=normalize(artist)
+        detail={"cached":counts.get(key,0),"sources":{}}
+        status["artists"][artist]=detail
         for source in (aic,cma,met):
             if counts.get(key,0)>=PER_ARTIST or len(rows)>=MAX_WORKS: break
             try:
+                found=0
                 for r in source(artist):
                     if not r or r["id"] in ids or (normalize(r["artist"]),normalize(r["title"])) in seen: continue
                     raw=get(r.pop("remote"),IMAGE_HOSTS,MAX_IMAGE)
@@ -146,17 +173,30 @@ def refresh():
                     r["sha256"]=hashlib.sha256(raw).hexdigest()
                     assets.atomic(path(r["id"]+".jpg"),raw)
                     rows.append(r);ids.add(r["id"]);seen.add((key,normalize(r["title"])));counts[key]=counts.get(key,0)+1
+                    found+=1;status["added"]+=1
                     publish(rows)
                     if counts[key]>=PER_ARTIST or len(rows)>=MAX_WORKS: break
-            except Exception as e: LOG.info("Gallery source unavailable for %s: %s",artist,type(e).__name__)
+                detail["sources"][source.__name__]={"result":"checked","added":found}
+            except Exception as e:
+                detail["sources"][source.__name__]={"result":"error","error":type(e).__name__}
+                status["errors"]+=1
+                LOG.info("Gallery source unavailable for %s: %s",artist,type(e).__name__)
+            finally:
+                detail["cached"]=counts.get(key,0);status["cached"]=len(rows);save_status(status)
     publish(rows)
-    LOG.info("Autonomous gallery refresh completed: %d cached works",len(rows))
+    status.update(phase="completed_with_errors" if status["errors"] else "completed",last_completed=now(),cached=len(rows))
+    save_status(status)
+    LOG.warning("Autonomous gallery refresh completed: %d cached, %d added, %d source errors",len(rows),status["added"],status["errors"])
 def publish(rows):
     assets.atomic(path("catalog.json"),json.dumps({"schema":1,"works":rows},ensure_ascii=False).encode())
 def run():
     while True:
         try: refresh()
-        except Exception as e: LOG.warning("Gallery refresh deferred: %s",type(e).__name__)
+        except Exception as e:
+            LOG.warning("Gallery refresh deferred: %s",type(e).__name__)
+            try:
+                status=read_status();status.update(phase="failed",last_failure=now(),error=type(e).__name__);save_status(status)
+            except Exception: LOG.warning("Gallery status unavailable")
         time.sleep(INTERVAL)
 def start():
     threading.Thread(target=run,name="horus-gallery-curator",daemon=True).start()
