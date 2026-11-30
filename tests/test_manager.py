@@ -263,7 +263,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.43", manifest)
+        self.assertIn("version: 0.3.44", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
@@ -286,12 +286,27 @@ class ScopeTests(unittest.TestCase):
         status, title, markup = handler.show.call_args.args
         self.assertEqual(status, 200)
         self.assertIn('<details class="control-disclosure"><summary class="control primary">Advanced setup &amp; maintenance</summary>', markup)
-        self.assertIn('href="gallery"', markup)
+        self.assertIn('href="operational"', markup)
+        self.assertNotIn('href="gallery"', markup)
+        self.assertNotIn("Schlage fast reporting trial", markup)
+        self.assertNotIn("HORUS Kiosk Health", markup)
+        self.assertNotIn("Device Reporting Watchdog", markup)
         advanced = markup.split('<summary class="control primary">Advanced setup &amp; maintenance</summary>', 1)[1].split("</details>", 1)[0]
         self.assertIn("No pending updates", advanced)
         self.assertNotIn("<form", advanced)
         self.assertNotIn("Gallery", advanced)
         self.assertNotIn("ILLUMINATED", markup)
+        handler.path = "/operational"
+        handler.do_GET()
+        status, title, markup = handler.show.call_args.args
+        self.assertEqual((status, title), (200, "Operational Controls"))
+        self.assertIn('href="gallery"', markup)
+        self.assertIn('href="./"', markup)
+        for label in ("Schlage fast reporting trial", "HORUS Kiosk Health", "Device Reporting Watchdog"):
+            self.assertIn(label, markup)
+        for action in ("schlage-enable", "schlage-disable", "watchdog-enable", "watchdog-disable", "reporting-enable", "reporting-disable"):
+            self.assertIn('action="' + action + '"', markup)
+        self.assertNotIn("<details", markup)
         handler.path = "/gallery"
         with patch.object(manager.gallery_import, "count", return_value=5):
             handler.do_GET()
@@ -311,8 +326,9 @@ class ScopeTests(unittest.TestCase):
             status, title, markup = handler.show.call_args.args
             self.assertEqual(status, 200)
             self.assertEqual(markup.count('class="actions home-actions"'), 1)
-            self.assertEqual(markup.count('<details class="control-disclosure">'), 2)
-            self.assertEqual(markup.count('<summary class="control primary">'), 2)
+            self.assertEqual(markup.count('<details class="control-disclosure">'), 1)
+            self.assertEqual(markup.count('<summary class="control primary">'), 1)
+            self.assertIn('<a class="control primary" href="operational">Operational controls</a>', markup)
             self.assertIn('class="control danger"', markup)
             for label in ("Sync dashboard to GitHub", "Preview proposed update", "Test connection", "Restore previous dashboard", "Operational controls", "Advanced setup &amp; maintenance"):
                 self.assertIn(label, markup)
@@ -327,6 +343,8 @@ class ScopeTests(unittest.TestCase):
         self.assertIn("--home-control-height:64px", css)
         self.assertIn("summary.control::-webkit-details-marker{display:none}", css)
         self.assertIn("details:not(.control-disclosure)[open] summary", css)
+        self.assertIn(".control-disclosure > summary.control:after", css)
+        self.assertIn(".control-disclosure[open] > summary.control:after", css)
 
     def test_manager_still_rejects_unlisted_navigation(self):
         with self.assertRaises(ValueError):
