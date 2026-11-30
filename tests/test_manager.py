@@ -67,7 +67,7 @@ class ScopeTests(unittest.TestCase):
     def test_latest_install_card_is_always_last(self):
         cards = manager.advanced_install_cards()
         markup = manager.advanced_install_markup()
-        self.assertIn("Reolink Stream Isolation", cards[-1])
+        self.assertIn("Camera Reliability 1.2.4", cards[-1])
         self.assertTrue(markup.endswith(cards[-1]))
         self.assertEqual(markup.count("Latest update"), 1)
         with patch.object(manager, "advanced_install_cards", return_value=cards + ["NEW_INSTALL_CARD"]):
@@ -237,7 +237,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.34", manifest)
+        self.assertIn("version: 0.3.35", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
