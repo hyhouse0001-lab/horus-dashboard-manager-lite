@@ -12,6 +12,8 @@ COPY household_watchdogs_install.py /household_watchdogs_install.py
 COPY playback_recovery_install.py /playback_recovery_install.py
 COPY playback_dot_install.py /playback_dot_install.py
 COPY reolink_isolation_install.py /reolink_isolation_install.py
+COPY camera_reliability_install.py /camera_reliability_install.py
+COPY camera_reliability_workflow.py /camera_reliability_workflow.py
 COPY illuminated_install.py /illuminated_install.py
 COPY illuminated_progress.py /illuminated_progress.py
 COPY illuminated_title_gate.py /illuminated_title_gate.py
@@ -24,5 +26,5 @@ COPY gallery_import.py /gallery_import.py
 COPY gallery_curator.py /gallery_curator.py
 COPY run.sh /run.sh
 RUN chmod 0755 /run.sh
-RUN /opt/horus-venv/bin/python -c "import sys; sys.path.insert(0, '/'); import manager; assert callable(manager.nanit_latency_upgrade.stage); assert callable(manager.illuminated_install.stage); assert callable(manager.illuminated_progress.stage); assert callable(manager.illuminated_title_gate.stage); assert callable(manager.illuminated_eye_only.stage); assert callable(manager.illuminated_renderer_guard.stage); assert callable(manager.illuminated_standby_tv.stage); assert callable(manager.playback_recovery_install.stage); assert callable(manager.playback_dot_install.stage); assert callable(manager.reolink_isolation_install.stage)"
+RUN /opt/horus-venv/bin/python -c "import sys; sys.path.insert(0, '/'); import manager; assert callable(manager.nanit_latency_upgrade.stage); assert callable(manager.illuminated_install.stage); assert callable(manager.illuminated_progress.stage); assert callable(manager.illuminated_title_gate.stage); assert callable(manager.illuminated_eye_only.stage); assert callable(manager.illuminated_renderer_guard.stage); assert callable(manager.illuminated_standby_tv.stage); assert callable(manager.playback_recovery_install.stage); assert callable(manager.playback_dot_install.stage); assert callable(manager.reolink_isolation_install.stage); assert callable(manager.camera_reliability_workflow.approve)"
 CMD ["/run.sh"]
