@@ -67,7 +67,9 @@ class ScopeTests(unittest.TestCase):
     def test_latest_install_card_is_always_last(self):
         cards = manager.advanced_install_cards()
         markup = manager.advanced_install_markup()
-        self.assertIn("Living Gallery &amp; Ambient Security Intelligence", cards[-1])
+        self.assertIn("ILLUMINATED — Zero Exposure", cards[-1])
+        self.assertIn("zero-exposure.zip", cards[-1])
+        self.assertTrue(any("Living Gallery &amp; Ambient Security Intelligence" in card for card in cards))
         self.assertTrue(markup.endswith(cards[-1]))
         self.assertEqual(markup.count("Latest update"), 1)
         with patch.object(manager, "advanced_install_cards", return_value=cards + ["NEW_INSTALL_CARD"]):
@@ -237,7 +239,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.37", manifest)
+        self.assertIn("version: 0.3.38", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
@@ -707,7 +709,11 @@ class MobileRestartTests(unittest.TestCase):
         apply_route = source.split('elif route.path == "/apply":', 1)[1].split("            LOG.info", 1)[0]
         self.assertNotIn("validate_and_restart_eye", apply_route)
         self.assertEqual(source.count('post("services/homeassistant/restart")'), 1)
-        self.assertEqual(source.count("status = status + \" \" + validate_and_restart_eye()"), 3)
+        self.assertEqual(source.count("status = status + \" \" + validate_and_restart_eye()"), 4)
+        readiness_route = source.split('elif route.path in ("/illuminated-readiness-stage", "/illuminated-readiness-rollback"):', 1)[1].split("                elif ", 1)[0]
+        self.assertIn("illuminated_readiness.stage(github_request)", readiness_route)
+        self.assertIn("illuminated_readiness.unstage()", readiness_route)
+        self.assertIn("validate_and_restart_eye()", readiness_route)
         standby_route = source.split('elif route.path in ("/illuminated-standby-stage", "/illuminated-standby-rollback"):', 1)[1].split("                elif ", 1)[0]
         self.assertIn('if route.path == "/illuminated-standby-stage":\n                        status = status + " " + validate_and_restart_eye()', standby_route)
         self.assertIn("illuminated_standby_tv.unstage()", standby_route)
