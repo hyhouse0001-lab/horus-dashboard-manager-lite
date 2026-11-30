@@ -53,7 +53,7 @@ def worker():
         try:
             token=os.environ.get("SUPERVISOR_TOKEN")
             if not token: raise ValueError("supervisor token unavailable")
-            with connect("ws://supervisor/core/websocket",open_timeout=8,close_timeout=3,max_size=100000) as ws:
+            with connect("ws://supervisor/core/websocket",additional_headers={"Authorization":"Bearer "+token},open_timeout=8,close_timeout=3,max_size=100000) as ws:
                 if json.loads(ws.recv(timeout=8)).get("type")!="auth_required": raise ValueError("unexpected challenge")
                 ws.send(json.dumps({"type":"auth","access_token":token}))
                 if json.loads(ws.recv(timeout=8)).get("type")!="auth_ok": raise ValueError("auth failed")
