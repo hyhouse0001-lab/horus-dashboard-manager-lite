@@ -263,7 +263,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.42", manifest)
+        self.assertIn("version: 0.3.43", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
@@ -285,9 +285,9 @@ class ScopeTests(unittest.TestCase):
             handler.do_GET()
         status, title, markup = handler.show.call_args.args
         self.assertEqual(status, 200)
-        self.assertIn('<details class="module"><summary>Advanced setup &amp; maintenance</summary>', markup)
+        self.assertIn('<details class="control-disclosure"><summary class="control primary">Advanced setup &amp; maintenance</summary>', markup)
         self.assertIn('href="gallery"', markup)
-        advanced = markup.split('<summary>Advanced setup &amp; maintenance</summary>', 1)[1].split("</details>", 1)[0]
+        advanced = markup.split('<summary class="control primary">Advanced setup &amp; maintenance</summary>', 1)[1].split("</details>", 1)[0]
         self.assertIn("No pending updates", advanced)
         self.assertNotIn("<form", advanced)
         self.assertNotIn("Gallery", advanced)
@@ -299,6 +299,34 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("5 / 5", markup)
         self.assertIn('action="gallery-import"', markup)
+
+    def test_home_controls_share_geometry_and_accessible_disclosures(self):
+        handler = manager.Handler.__new__(manager.Handler)
+        handler.allowed = Mock(return_value=True)
+        handler.show = Mock()
+        handler.path = "/"
+        for state in ({}, {"backup": "verified"}):
+            with patch.object(manager, "github_token", return_value="test"), patch.object(manager, "state_read", return_value=state), patch.object(manager.assets, "pending", return_value=False):
+                handler.do_GET()
+            status, title, markup = handler.show.call_args.args
+            self.assertEqual(status, 200)
+            self.assertEqual(markup.count('class="actions home-actions"'), 1)
+            self.assertEqual(markup.count('<details class="control-disclosure">'), 2)
+            self.assertEqual(markup.count('<summary class="control primary">'), 2)
+            self.assertIn('class="control danger"', markup)
+            for label in ("Sync dashboard to GitHub", "Preview proposed update", "Test connection", "Restore previous dashboard", "Operational controls", "Advanced setup &amp; maintenance"):
+                self.assertIn(label, markup)
+            self.assertEqual(markup.count("<div"), markup.count("</div>"))
+            self.assertEqual(markup.count("<details"), markup.count("</details>"))
+        css = manager.page("test", "").decode("utf-8")
+        self.assertIn(".home-actions > .control,.home-actions > form > .control,", css)
+        self.assertIn(".home-actions > .control-disclosure > .control", css)
+        self.assertIn("height:var(--home-control-height);min-height:var(--home-control-height)", css)
+        self.assertIn("font:600 15px/1.35 var(--sans)", css)
+        self.assertIn("--home-control-height:58px", css)
+        self.assertIn("--home-control-height:64px", css)
+        self.assertIn("summary.control::-webkit-details-marker{display:none}", css)
+        self.assertIn("details:not(.control-disclosure)[open] summary", css)
 
     def test_manager_still_rejects_unlisted_navigation(self):
         with self.assertRaises(ValueError):
