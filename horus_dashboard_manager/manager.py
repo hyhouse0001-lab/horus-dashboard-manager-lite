@@ -1451,7 +1451,7 @@ def camera_reliability_card():
 def gallery_upgrade_card():
     try: phase = gallery_upgrade.status()["phase"]
     except Exception: phase = "unknown"
-    return ('<div class="module"><h2>Living Gallery Intelligence</h2><p>Verified artwork history, recovered work priority and autonomous curator diagnostics. No Core restart required. Phase: '+html.escape(str(phase))+'</p><div class="actions">'
+    return ('<div class="module"><h2>Living Gallery Intelligence</h2><p>Verified artwork history, recovered work priority and autonomous curator diagnostics. Automatically restarts Home Assistant after verified installation. Phase: '+html.escape(str(phase))+'</p><div class="actions">'
             +form_button("/gallery-upgrade-apply","Approve & Apply Gallery Intelligence")
             +form_button("/gallery-upgrade-rollback","Restore previous gallery dashboard",danger=True)
             +action_link("gallery","Gallery health")+"</div></div>")
@@ -1754,16 +1754,14 @@ class Handler(BaseHTTPRequestHandler):
                     message = "<p>" + html.escape(status) + "</p>"
                 elif route.path in ("/gallery-upgrade-apply", "/gallery-upgrade-rollback"):
                     try:
-                        status = (gallery_upgrade.apply(github_request,asset_bridge.resource)
+                        status = (gallery_upgrade.apply(github_request,asset_bridge.resource,refresh_kiosk_after_apply,LOCK)
                                   if route.path=="/gallery-upgrade-apply" else gallery_upgrade.rollback(asset_bridge.resource))
                     except ValueError as exc:
                         raise BridgeError(str(exc)) from exc
                     title = "Living Gallery Intelligence"
                     message = "<p>"+html.escape(status)+"</p>"
-                    if refresh_kiosk_after_apply():
-                        message += "<p>Kiosk refresh accepted.</p>"
-                    else:
-                        message += "<p>Kiosk refresh unconfirmed; reopen dashboard.</p>"
+                    if route.path=="/gallery-upgrade-rollback":
+                        message += "<p>Kiosk refresh accepted.</p>" if refresh_kiosk_after_apply() else "<p>Kiosk refresh unconfirmed.</p>"
                 elif route.path in ("/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback"):
                     action = {"/camera-reliability-apply":camera_reliability_workflow.approve,
                               "/camera-reliability-resume":camera_reliability_workflow.resume,
