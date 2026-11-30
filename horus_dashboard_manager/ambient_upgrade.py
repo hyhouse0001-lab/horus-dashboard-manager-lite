@@ -8,7 +8,7 @@ import asset_manager as assets
 import camera_reliability_workflow as core_api
 
 STATE=Path("/data/horus-ambient-intelligence.json")
-ASSET={"ref":"2d2ab8e34b50b783c32eb5c25364346814f448e8","files":[{"path":"horus-security-kiosk.js","size":320824,"sha256":"c161d3b318259f69bc44907d4e0580e94841e7b50eeffa00fbdadb6da84e53a8","register":True}]}
+ASSET={"ref":"b5e722ae5c397e020e43ab26ddf3eedc47bc3e70","files":[{"path":"horus-security-kiosk.js","size":321116,"sha256":"c9ac02a99413389faed0db6251e37d7c295f255aae89052b05daa85e1e700dfa","register":True}]}
 PRIOR="7a791a15f037e3206ce48f5ef82a23feaf96484bc32c0a9a2ea7a8df4b21425e"
 LOG=logging.getLogger("horus-ambient-intelligence")
 _worker=None
