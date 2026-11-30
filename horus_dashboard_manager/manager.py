@@ -1561,7 +1561,17 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/gallery":
             try:
                 verified = gallery_import.count()
-                self.show(200, "Private Living Gallery", "<p>Verified artwork: " + str(verified) + " / 5. Upload the approved Collection 001 ZIP. Images stay on your HA Green.</p>" + '<form method="post" action="gallery-import" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '"><input required type="file" name="artwork" accept=".zip"><button type="submit">Install Collection 001</button></form><div class="actions">' + action_link("./", "Back") + "</div>")
+                curator = gallery_curator.read_status()
+                originals = []
+                for name, expected in gallery_import.EXPECTED.items():
+                    try:
+                        p = gallery_import.target(name)
+                        valid = p.is_file() and p.stat().st_size <= 950000 and assets.digest(p.read_bytes()) == expected
+                        originals.append(name.split("/")[-2] + ": " + ("verified" if valid else "missing or checksum mismatch"))
+                    except (OSError, assets.AssetError):
+                        originals.append(name.split("/")[-2] + ": unavailable")
+                diagnostics = "<h2>Gallery health</h2><pre>" + html.escape("\n".join(originals)) + "</pre><h2>Autonomous curator</h2><pre>" + html.escape(json.dumps(curator,ensure_ascii=False,indent=2)) + "</pre>"
+                self.show(200, "Private Living Gallery", "<p>Verified artwork: " + str(verified) + " / 5. Upload the approved Collection 001 ZIP. Images stay on your HA Green.</p>" + diagnostics + '<form method="post" action="gallery-import" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '"><input required type="file" name="artwork" accept=".zip"><button type="submit">Install Collection 001</button></form><div class="actions">' + action_link("./", "Back") + "</div>")
             except assets.AssetError as exc:
                 self.show(409, "Gallery unavailable", "<p>" + html.escape(str(exc)) + "</p>")
         elif url.path == "/preview":
