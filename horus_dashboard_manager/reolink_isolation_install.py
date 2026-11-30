@@ -6,10 +6,10 @@ from pathlib import Path
 import household_watchdogs_install as old
 import playback_dot_install as previous
 
-REF = "1d0f89fd29d2952f5ea41bb4071b083c8d61abe9"
+REF = "eaba73d6ed32fd0c3fb92821fce562bce5210deb"
 BACKUP = Path("/data/blink-isolation-123.before")
 CHANGED = {
-    "__init__.py": ("63685928ce5edbf5fdf0c53589d800a733e93b91", 53558),
+    "__init__.py": ("56d47791b6da2967ff5fd2baf7819d70d97964c0", 54627),
     "manifest.json": ("c5669820d583b07fb61865c6da16661d4658c785", 299),
 }
 PREVIOUS = previous.NEW
