@@ -26,6 +26,7 @@ import asset_manager as assets
 import asset_bridge
 import gallery_import
 import gallery_curator
+import gallery_observations
 import nanit_install
 import nanit_latency_upgrade
 import blink_recovery_install
@@ -1570,7 +1571,12 @@ class Handler(BaseHTTPRequestHandler):
                         originals.append(name.split("/")[-2] + ": " + ("verified" if valid else "missing or checksum mismatch"))
                     except (OSError, assets.AssetError):
                         originals.append(name.split("/")[-2] + ": unavailable")
-                diagnostics = "<h2>Gallery health</h2><pre>" + html.escape("\n".join(originals)) + "</pre><h2>Autonomous curator</h2><pre>" + html.escape(json.dumps(curator,ensure_ascii=False,indent=2)) + "</pre>"
+                try:
+                    observations = gallery_observations.read()
+                except (ValueError,OSError):
+                    observations = {"status":"ledger unavailable"}
+                diagnostics = "<h2>Artwork display history</h2><p>Counts are observed kiosk displays since this upgrade, not historical totals.</p><pre>" + html.escape(json.dumps(observations,ensure_ascii=False,indent=2)) + "</pre>"
+                diagnostics += "<h2>Gallery health</h2><pre>" + html.escape("\n".join(originals)) + "</pre><h2>Autonomous curator</h2><pre>" + html.escape(json.dumps(curator,ensure_ascii=False,indent=2)) + "</pre>"
                 self.show(200, "Private Living Gallery", "<p>Verified artwork: " + str(verified) + " / 5. Upload the approved Collection 001 ZIP. Images stay on your HA Green.</p>" + diagnostics + '<form method="post" action="gallery-import" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '"><input required type="file" name="artwork" accept=".zip"><button type="submit">Install Collection 001</button></form><div class="actions">' + action_link("./", "Back") + "</div>")
             except assets.AssetError as exc:
                 self.show(409, "Gallery unavailable", "<p>" + html.escape(str(exc)) + "</p>")
@@ -1958,5 +1964,6 @@ if __name__ == "__main__":
     install_quiet_exit_once()
     install_doorbell_once()
     gallery_curator.start()
+    gallery_observations.start()
     threading.Thread(target=watchdog_worker,name='horus-kiosk-watchdog',daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8099), Handler).serve_forever()
