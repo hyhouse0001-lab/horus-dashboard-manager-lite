@@ -4,6 +4,7 @@ The end-to-end staging test needs the private HORUS HOME OS checkout to serve th
 pinned blobs (set HORUS_HOME_OS=/path/to/horus-home-os); it is skipped otherwise.
 """
 import base64
+import shutil
 import os
 import pathlib
 import subprocess
@@ -128,6 +129,60 @@ class Staging(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     s.stage(tampered, None, root, backup)
             self.assertTrue(s.prev.matches({s.NANIT: nanit, s.hw.BLINK: blink}, s.predecessor()))
+
+
+@unittest.skipUnless(HOME_OS and pathlib.Path(HOME_OS, ".git").exists(), "HORUS_HOME_OS checkout not available")
+class Illuminated(unittest.TestCase):
+    """ILLUMINATED 1.0.8 -> 1.0.9 staging and exact rollback against the real pinned blobs."""
+    OLD_REF = "f9f9296069083047fca5bf926a4e4b3c444fb68e"
+
+    def fetch(self, path, ref):
+        raw = subprocess.run(["git", "-C", HOME_OS, "show", "%s:%s" % (ref, path)], check=True, capture_output=True).stdout
+        return {"encoding": "base64", "content": base64.b64encode(raw).decode(), "sha": s.hw.blob(raw)}
+
+    def home(self, tmp):
+        root = pathlib.Path(tmp) / "homeassistant"
+        comps = root / "custom_components"
+        comps.mkdir(parents=True)
+        archive = subprocess.run(["git", "-C", HOME_OS, "archive", self.OLD_REF, "branding_engine/custom_components/horus_branding"],
+                                 check=True, capture_output=True).stdout
+        import io, tarfile
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            tar.extractall(tmp, filter="data")
+        shutil.move(str(pathlib.Path(tmp) / "branding_engine/custom_components/horus_branding"), str(comps / "horus_branding"))
+        shutil.rmtree(comps / "horus_branding/__pycache__", ignore_errors=True)
+        (root / "configuration.yaml").write_bytes(b"default_config:\n" + s.illuminated.old.FRAGMENT)
+        return root
+
+    def test_stage_and_exact_rollback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.home(tmp)
+            backup = pathlib.Path(tmp) / "illuminated.before"
+            self.assertEqual(s.illuminated.installed(root), "old")
+            before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+            s.illuminated.stage(self.fetch, root, backup)
+            self.assertEqual(s.illuminated.installed(root), "new")
+            engine = (root / "custom_components/horus_branding/frontend/horus-engine.js").read_text()
+            self.assertIn('VERSION = "1.0.9"', engine)
+            zero = root / "custom_components/horus_branding/frontend/zero-exposure.html"
+            self.assertEqual(zero.read_bytes(), before[zero.relative_to(root)], "Zero Exposure untouched")
+            with self.assertRaises(ValueError):
+                s.illuminated.stage(self.fetch, root, backup)       # snapshot already used
+            s.illuminated.unstage(root, backup)
+            after = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+            self.assertEqual(after, before, "byte-exact rollback")
+
+    def test_tampered_branding_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.home(tmp)
+            def bad(path, ref):
+                item = self.fetch(path, ref)
+                if path.endswith("horus-engine.js"):
+                    item["content"] = base64.b64encode(b"tampered").decode()
+                return item
+            with self.assertRaises(ValueError):
+                s.illuminated.stage(bad, root, pathlib.Path(tmp) / "b")
+            self.assertEqual(s.illuminated.installed(root), "old")
 
 
 if __name__ == "__main__":

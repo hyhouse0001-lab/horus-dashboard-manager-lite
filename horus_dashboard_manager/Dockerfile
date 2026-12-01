@@ -28,6 +28,7 @@ COPY reflex_payload/ /reflex_payload/
 COPY reflex_suite_install.py /reflex_suite_install.py
 COPY reflex_suite_payload/ /reflex_suite_payload/
 COPY sentinel_install.py /sentinel_install.py
+COPY sentinel_illuminated.py /sentinel_illuminated.py
 COPY sentinel_payload/ /sentinel_payload/
 COPY gallery_ingest_install.py /gallery_ingest_install.py
 COPY gallery_ingest_payload/ /gallery_ingest_payload/

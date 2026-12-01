@@ -2,7 +2,8 @@
 
 Native  horus_blink_recovery 1.2.6 -> 1.3.0 (health.py state machine, breakers, budget)
 Native  horus_nanit_motion   1.2.0 -> 1.2.1 (adds the missing services.yaml only)
-Frontend reflexsuite.1 (sha256 1fb2dda4) -> sentinel.1 (sha256 949a59dd)
+Branding ILLUMINATED 1.0.8 -> 1.0.9 (bounded strict-kiosk readiness)
+Frontend reflexsuite.1 (sha256 1fb2dda4) -> SENTINEL kiosk frontend
 
 One owner-approved transaction: exact predecessors are verified, both native
 directories are snapshotted and swapped together, Core configuration is
@@ -16,6 +17,7 @@ import household_watchdogs_install as hw
 import reflex_install as reflex
 import reflex_suite_install as prev
 import asset_manager as assets
+import sentinel_illuminated as illuminated
 
 REF = "fa9e101c6f7a7747f1bd7881f8a821feeb8078d8"
 RELEASE = "0.3.57"
@@ -164,45 +166,56 @@ def frontend_backup(resource):
     return max(found)[1]
 
 
-def phase(resource, root=Path("/homeassistant"), backup=BACKUP):
+def phase(resource, root=Path("/homeassistant"), backup=BACKUP, branding_backup=illuminated.BACKUP):
     cfg, _, targets, backup = layout(root, backup)
     before, after = predecessor(), successor()
     installed = frontend_backup(resource)
     snapshots = {name: backup / name for name in targets}
-    if installed and prev.matches(targets, after) and prev.matches(snapshots, before):
+    branding = illuminated.installed(root)
+    if (installed and prev.matches(targets, after) and prev.matches(snapshots, before)
+            and branding == "new" and Path(branding_backup).exists()):
         return "installed"
-    if not installed and not backup.exists() and prev.matches(targets, before):
+    if (not installed and not backup.exists() and prev.matches(targets, before)
+            and branding == "old" and not Path(branding_backup).exists()):
         frontend_preflight(resource)
         return "new"
     return "recovery_required"
 
 
-def apply(fetch, resource, lock, validate, root=Path("/homeassistant"), backup=BACKUP):
-    """One owner-approved transaction; no restart until both components and frontend verify."""
+def apply(fetch, resource, lock, validate, root=Path("/homeassistant"), backup=BACKUP,
+          branding_backup=illuminated.BACKUP):
+    """One owner-approved transaction; no restart until all components and the frontend verify."""
     with lock:
-        if phase(resource, root, backup) != "new":
+        if phase(resource, root, backup, branding_backup) != "new":
             raise ValueError("SENTINEL prerequisites not verified")
         stage(fetch, resource, root, backup)
+        branded = False
         try:
+            illuminated.stage(fetch, root, branding_backup)
+            branded = True
             validate()
             cfg, _, targets, _ = layout(root, backup)
-            journal = approve_frontend(fetch, resource, lock, lambda: prev.matches(targets, successor()))
+            journal = approve_frontend(fetch, resource, lock,
+                                       lambda: prev.matches(targets, successor()) and illuminated.installed(root) == "new")
         except Exception:
+            if branded:
+                illuminated.unstage(root, branding_backup)
             rollback_native(root, backup)
             raise
         return journal
 
 
-def rollback_all(resource, lock, root=Path("/homeassistant"), backup=BACKUP):
+def rollback_all(resource, lock, root=Path("/homeassistant"), backup=BACKUP, branding_backup=illuminated.BACKUP):
     with lock:
-        if phase(resource, root, backup) != "installed":
+        if phase(resource, root, backup, branding_backup) != "installed":
             raise ValueError("SENTINEL installation or rollback snapshot is not verified")
         journal = frontend_backup(resource)
         assets.check_restore(journal, resource)
+        illuminated.unstage(root, branding_backup)
         rollback_native(root, backup)
         try:
             assets.restore(journal, resource)
             frontend_preflight(resource)
         except Exception as exc:
             raise ValueError("Native predecessor restored; frontend recovery required before restart") from exc
-        return "Native and frontend REFLEX suite predecessors restored; Core validation and restart required."
+        return "Native, ILLUMINATED 1.0.8 and frontend REFLEX suite predecessors restored; Core validation and restart required."
