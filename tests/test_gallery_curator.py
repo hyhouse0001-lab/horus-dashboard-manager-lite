@@ -56,6 +56,7 @@ def src(name,pages):
     f.__name__=name;f.calls=calls
     return f
 NOW=2_000_000_000
+@patch.object(g,"STRICT_VIEW_CAP",True)
 class ThreeShowingsTests(unittest.TestCase):
     def test_retirement_threshold_and_on_wall_protection(self):
         with Env() as e:
@@ -139,3 +140,28 @@ class ThreeShowingsTests(unittest.TestCase):
             with patch.object(g,"SOURCES",(s,)),patch.object(g,"RESERVE_LOW",5):
                 g.cycle(now_s=NOW)
             self.assertEqual([r["artist"] for r in g.existing()],["Horace Pippin"],"records are attributed to the approved roster artist queried")
+
+class DiscoveryWithoutCapTests(unittest.TestCase):
+    def test_repeats_allowed_and_discovery_continues(self):
+        with Env() as e:
+            rows=[e.work("aic-1",title="Night",shows=7)]
+            g.publish(rows)
+            source=src("aic",{None:([remote("aic-2","Day")],2),2:([remote("aic-3","Dusk")],None)})
+            with patch.object(g,"SOURCES",(source,)),patch.object(g,"MAX_WORKS",3),patch.object(g,"PER_ARTIST",3):
+                first=g.cycle(now_s=NOW)
+                last=g.cycle(now_s=NOW+900)
+            self.assertEqual(source.calls,[None,2])
+            self.assertEqual({r["id"] for r in g.existing()},{"aic-1","aic-2","aic-3"})
+            self.assertEqual(first["retired"],0)
+            self.assertFalse(last["view_cap_enabled"])
+            self.assertTrue(last["catalog_full"])
+            self.assertTrue((g.ROOT/"aic-1.jpg").exists())
+            self.assertFalse(g.RETIRED.exists())
+
+    def test_broken_display_ledger_does_not_block_discovery(self):
+        with Env() as e:
+            source=src("aic",{None:([remote("aic-7","New")],None)})
+            with patch.object(g,"SOURCES",(source,)),patch.object(g,"_ledger",side_effect=ValueError("bad ledger")):
+                status=g.cycle(now_s=NOW)
+            self.assertEqual(status["added"],1)
+            self.assertFalse(status["view_cap_enabled"])
