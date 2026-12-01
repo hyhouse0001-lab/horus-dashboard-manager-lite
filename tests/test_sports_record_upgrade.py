@@ -96,3 +96,14 @@ class SportsTransactionTests(unittest.TestCase):
             self.assertTrue(u.applied(self.resource))
             u.rollback(self.resource)
             self.assertEqual(a.read("horus-sports-data.js"),other)
+
+    def test_known_bytes_legacy_cache_version_and_exact_restore(self):
+        self.rows[0]["url"]="/local/horus/horus-sports-data.js?v=1.0.0"
+        self.apply()
+        u.rollback(self.resource)
+        self.assertEqual(self.rows[0]["url"],"/local/horus/horus-sports-data.js?v=1.0.0")
+    def test_wrong_registration_type_refuses(self):
+        self.rows[0]["type"]="js"
+        with self.assertRaisesRegex(ValueError,"Installed SHA256"):
+            self.apply()
+        self.fetch.assert_not_called()
