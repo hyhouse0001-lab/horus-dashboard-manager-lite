@@ -19,7 +19,7 @@ def valid_key(key):
     if not isinstance(key,str) or len(key)>250: return False
     base,sep,version=key.partition("?v=")
     if base in ORIGINALS: return sep=="?v=" and version==ORIGINALS[base]
-    return bool(re.fullmatch(r"/local/horus/curated-gallery/(?:aic|cma|met)-[0-9]{1,20}\.jpg",key))
+    return bool(re.fullmatch(r"/local/horus/curated-gallery/(?:aic|cma|met)-[0-9]{1,20}\.jpg",key) or re.fullmatch(r"/local/living-gallery/manual/[a-f0-9]{64}\.webp",key))
 
 def read():
     if PATH.is_symlink(): raise ValueError("unsafe gallery ledger")

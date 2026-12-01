@@ -12,7 +12,7 @@ MAX_BYTES=12_000_000
 MAX_IMAGE=2_000_000
 MAX_BATCH=20
 MAX_WORKS=500
-FIELDS={"sha256","title","artist","year","life","medium","source"}
+FIELDS={"sha256","title","artist","year","life","medium","source","description"}
 HEX=re.compile(r"[a-f0-9]{64}")
 
 def safe(name):
@@ -34,11 +34,20 @@ def row(obj):
         out[k]=v.strip()
     if not out["title"] or not out["artist"]:
         raise assets.AssetError("Artwork title and artist are required; use Unknown if unverified")
+    if out["description"]:
+        # Short museum-style labels; editorial sentence counts reviewed before packaging.
+        sentences = [s for s in re.split(r"(?<=[.!?])\s+", out["description"]) if s.strip()]
+        if not 3 <= len(sentences) <= 5 or out["description"][-1] not in ".!?":
+            raise assets.AssetError("Artwork description must contain three to five sentences")
     return out
 
 def read_catalog():
-    p=safe("catalog.json")
+    # An empty/uninitialized collection is not an error. Reject symlinked paths first.
+    p=ROOT/"catalog.json"
+    if any(x.is_symlink() for x in (p,*p.parents)):
+        raise assets.AssetError("Private artwork directory unavailable")
     if not p.exists(): return []
+    p=safe("catalog.json")
     if not p.is_file() or p.stat().st_size>2_000_000:
         raise assets.AssetError("Invalid private catalog")
     try:

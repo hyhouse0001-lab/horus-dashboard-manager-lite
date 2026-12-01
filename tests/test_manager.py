@@ -318,7 +318,7 @@ class ScopeTests(unittest.TestCase):
             self.assertIn('action="' + action + '"', markup)
         self.assertNotIn("<details", markup)
         handler.path = "/gallery"
-        with patch.object(manager.gallery_import, "count", return_value=5):
+        with patch.object(manager.gallery_import, "count", return_value=5), patch.object(manager.manual_gallery, "read_catalog", return_value=[]):
             handler.do_GET()
         status, title, markup = handler.show.call_args.args
         self.assertEqual(status, 200)
