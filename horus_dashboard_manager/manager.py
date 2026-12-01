@@ -42,6 +42,7 @@ import camera_continuity_workflow
 import aureus_upgrade
 import frontend_efficiency_upgrade
 import gallery_image_recovery
+import guardian_camera_upgrade
 import illuminated_install
 import illuminated_progress
 import illuminated_title_gate
@@ -1447,7 +1448,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1586,6 +1587,32 @@ def gallery_recovery_applied():
 GALLERY_RECOVERY_ADVANCED_RELEASE = {"id": gallery_image_recovery.RELEASE_ID, "actions": ("/gallery-image-recovery-apply",),
                                      "render": gallery_recovery_card, "applied": gallery_recovery_applied}
 
+def guardian_phase():
+    try:
+        return guardian_camera_upgrade.effective(asset_bridge.resource)[0]
+    except Exception:
+        return None
+
+def guardian_prerequisite():
+    try:
+        return gallery_image_recovery.applied(asset_bridge.resource) is True
+    except Exception:
+        return False
+
+def guardian_card():
+    if guardian_phase() != "new" or not guardian_prerequisite():
+        return '<section class="card"><h3>Project GUARDIAN</h3><p>Verify the exact Gallery predecessor or recover the unfinished asset transaction.</p></section>'
+    return ('<section class="card"><h3>Project GUARDIAN</h3><p>Newest fresh Nanit/Reolink motion wins; nursery only while asleep, hard 15-second limit. '
+            'Red feeds fade out, survivors expand, verified live feeds return in original order. Faster individual Blink checks. No Core restart. '
+            'Pinned asset ' + guardian_camera_upgrade.ASSET["files"][0]["sha256"][:16] + '.</p><div class="actions">'
+            + form_button("/guardian-camera-apply", "Approve & Apply") + '</div></section>')
+
+def guardian_applied():
+    return guardian_camera_upgrade.applied(asset_bridge.resource)
+
+GUARDIAN_ADVANCED_RELEASE = {"id": guardian_camera_upgrade.RELEASE_ID, "actions": ("/guardian-camera-apply",),
+                             "render": guardian_card, "applied": guardian_applied}
+
 def current_advanced_release():
     # Only one visible release. AUREUS must be verified before this independent successor.
     if ACTIVE_ADVANCED_RELEASE is not AUREUS_ADVANCED_RELEASE:
@@ -1595,6 +1622,9 @@ def current_advanced_release():
             return AUREUS_ADVANCED_RELEASE
     except Exception:
         return AUREUS_ADVANCED_RELEASE
+    guardian = guardian_phase()
+    if guardian in ("installed", "recovering") or (guardian == "new" and guardian_prerequisite()):
+        return GUARDIAN_ADVANCED_RELEASE
     gallery_phase = gallery_recovery_phase()
     if gallery_phase in ("installed", "recovering") or (gallery_phase == "new" and gallery_recovery_prerequisite()):
         return GALLERY_RECOVERY_ADVANCED_RELEASE
@@ -1663,7 +1693,7 @@ def advanced_release_state():
                 raise ValueError("Invalid release receipt ledger")
             release_id = release["id"]
             # Gallery uses its verified asset journal even after rollback; a historical receipt cannot mask a pending reapply.
-            if release_id in receipts and release is not GALLERY_RECOVERY_ADVANCED_RELEASE:
+            if release_id in receipts and release not in (GALLERY_RECOVERY_ADVANCED_RELEASE, GUARDIAN_ADVANCED_RELEASE):
                 return "complete"
             result = release["applied"]()
             if result is True:
@@ -1703,7 +1733,7 @@ def require_current_advanced_action(action):
         if advanced_release_state() != "pending":
             raise BridgeError("This release is already applied or its status is unverified. Reopen the manager.")
         return
-    if action in ("/aureus-apply", "/frontend-efficiency-apply", "/gallery-image-recovery-apply"):
+    if action in ("/aureus-apply", "/frontend-efficiency-apply", "/gallery-image-recovery-apply", "/guardian-camera-apply"):
         raise BridgeError("Verify and apply the current predecessor first. Reopen the manager.")
     if action in ARCHIVED_ADVANCED_ACTIONS:
         raise BridgeError("This project is archived in GitHub. Reopen the manager for the current release.")
@@ -1799,7 +1829,10 @@ class Handler(BaseHTTPRequestHandler):
                 wd = dict(WATCHDOG_STATUS)
             content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Two-second health checks; sustained camera failure escalates to the same kiosk refresh as Apply. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
             content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
-            if gallery_recovery_phase() == "installed":
+            if guardian_phase() == "installed":
+                content += ('<div class="module"><h2>Project GUARDIAN rollback</h2><p>Restore the exact prior Gallery frontend; no Core restart.</p><div class="actions">'
+                            + form_button("/guardian-camera-rollback", "Restore Gallery frontend", danger=True) + '</div></div>')
+            elif gallery_recovery_phase() == "installed":
                 content += ('<div class="module"><h2>Gallery image recovery rollback</h2><p>Restore the exact prior efficiency frontend; no Core restart.</p><div class="actions">'
                             + form_button("/gallery-image-recovery-rollback", "Restore efficiency frontend", danger=True) + '</div></div>')
             elif efficiency_phase() == "installed":
@@ -1915,7 +1948,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -2054,6 +2087,16 @@ class Handler(BaseHTTPRequestHandler):
                     message = "<p>"+html.escape(status)+"</p>"
                     if route.path=="/gallery-upgrade-rollback":
                         message += "<p>Kiosk refresh accepted.</p>" if refresh_kiosk_after_apply() else "<p>Kiosk refresh unconfirmed.</p>"
+                elif route.path in ("/guardian-camera-apply", "/guardian-camera-rollback"):
+                    try:
+                        status = (guardian_camera_upgrade.approve(github_request, asset_bridge.resource, refresh_kiosk_after_apply, LOCK, guardian_prerequisite)
+                                  if route.path == "/guardian-camera-apply" else guardian_camera_upgrade.rollback(asset_bridge.resource))
+                        if route.path == "/guardian-camera-rollback":
+                            status += " Kiosk refresh accepted." if refresh_kiosk_after_apply() else " Kiosk refresh unconfirmed."
+                    except ValueError as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "Project GUARDIAN"
+                    message = "<p>" + html.escape(status) + "</p>"
                 elif route.path in ("/gallery-image-recovery-apply", "/gallery-image-recovery-rollback"):
                     try:
                         status = (gallery_image_recovery.approve(github_request, asset_bridge.resource, refresh_kiosk_after_apply, LOCK, gallery_recovery_prerequisite)
