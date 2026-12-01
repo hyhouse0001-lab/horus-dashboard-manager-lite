@@ -62,3 +62,8 @@ Revision 6 (owner scope revision): AUREUS 1.0.5 retains approved Gallery geometr
 ## DBM 0.3.47 — repeat-friendly Gallery discovery (draft)
 
 Retains AUREUS 1.0.5. Curator pages through the approved museum sources, backs off on rate limits, checks image integrity and deduplicates works. Strict count-based retirement is disabled; no existing art is removed. Up to 160 curated works, four per artist. New additions stop at capacity or exhausted sources; continuous rotation at capacity is deferred. No HA Core restart required for the curator changes. Final package validation and owner approval required.
+
+
+## DBM 0.3.48 — frontend efficiency 1.0.0 (draft)
+
+Independent approval-gated successor to AUREUS 1.0.5. Uses the shared asset journal, exact predecessor `53177104525ed0f16f576be123acc1aaed32173de8e0f28c49a7053c23886e5c`, and candidate `2cf339612edbdd4be41f87b11ce918b006e70b3b` SHA-256 `f8724313beb9abac870baac5059d7a7bb2e38ecd6beaf8a74ade394ba1846712` (347,962 bytes). The active card selects AUREUS until the exact prior is verified; efficiency then gets its own approval and rollback. No Core restart. Roll efficiency back first, then AUREUS if required. Retains repeat-friendly Gallery discovery. Pending final package CI and owner approval.
