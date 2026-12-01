@@ -1,0 +1,12 @@
+{
+  "domain": "horus_nanit_motion",
+  "name": "HORUS Nanit Motion Observer",
+  "version": "1.0.0",
+  "documentation": "https://github.com/hyhouse0001-lab/horus-dashboard-manager-lite",
+  "codeowners": [],
+  "requirements": [],
+  "iot_class": "calculated",
+  "after_dependencies": [
+    "nanit"
+  ]
+}
