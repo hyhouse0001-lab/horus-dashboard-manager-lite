@@ -10,19 +10,19 @@ import camera_continuity_install as blink
 import reflex_install as reflex
 import asset_manager as assets
 
-REF = "3b8010650588d983222f22805f7114da112fe27c"
+REF = "eec5b4dbadc56e67d1ff3a5e6029b8cfbae1a77c"
 BACKUP = Path("/data/horus-reflex-suite.before")
 PAYLOAD = Path(__file__).with_name("reflex_suite_payload")
 FILES = ("__init__.py", "manifest.json", "reflex.py", "timing.py")
 NANIT = "horus_nanit_motion"
 CHANGED = {
-    "__init__.py": ("cb7b023e167b89ec3f09f919a7b6da8cc33fe13f", 62604),
+    "__init__.py": ("a9b07b7263424d438a0180d75fdba0a1ece5ca9a", 65077),
     "manifest.json": ("2ad93a422820b16a7238dcccd5431f3e202d96d3", 299),
-    "services.yaml": ("772db7427bf36c6284d4b9ad8fa2ad9ef976261e", 1797),
+    "services.yaml": ("deaf3fc155e3ce773924c1584677528ff3dafae8", 1973),
 }
 BLINK_NEW = {**blink.NEW, **CHANGED}
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 379195,
-    "sha256": "bfa16d1bff0dd874ad2d9a87ef6bc810d1a36eac02be502e402b821d21d1ccf4", "register": True}]}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 380821,
+    "sha256": "1fb2dda403451996261807d6c65c729999de8e83bc5e0a9b097b6bf7ba806b9e", "register": True}]}
 PRIOR = "f2b64fe445c542b573109649e2c2a035e0cc0d0962dab0c401100725c55389e4"
 PRIOR_RESOURCE = {"url": "/local/horus/horus-security-kiosk.js?v=" + PRIOR[:16], "type": "module"}
 OPERATION = "reflex_suite_candidate"
