@@ -18,51 +18,127 @@ def diag(event, **fields):
 
 
 class Supervisor:
-    """Keep each relay child running without restart storms.
+    """Own child lifecycle only. Reuse the existing RTSP probe for output health.
 
-    v0.1.7 ended the whole trial when either child exited, and the app has no
-    Supervisor watchdog, so playback stayed down until someone restarted it.
-    Each child is now restarted alone after a bounded backoff; a child that ran
-    STABLE_S seconds resets its backoff; more than MAX_PER_HOUR restarts of one
-    child in an hour holds it for the longest step instead of looping.
+    The Go relay owns camera START/STOP and control reconnection. Only escalate
+    prolonged output silence, one child at a time, with a true rolling restart cap.
     """
     BACKOFF = (5, 15, 30, 60, 120, 300)
     STABLE_S = 600
     MAX_PER_HOUR = 12
+    MEDIA_SILENCE_S = 120
+    TERMINATE_GRACE_S = 10
 
     def __init__(self, specs, spawn=subprocess.Popen, clock=time.monotonic, log=diag):
         self.specs, self.spawn, self.clock, self.log = dict(specs), spawn, clock, log
         self.procs, self.started, self.failures, self.history, self.due = {}, {}, {}, {}, {}
+        self.terminating = {}
+        self.probe_lock = threading.Lock()
+        self.last_video = self.clock()
+        self.failed_samples = 0
+        self.escalation = 0
+        self.last_escalation = self.last_video
 
-    def start(self, name):
+    def _history(self, name, now):
+        hist = [t for t in self.history.get(name, []) if now - t < 3600]
+        self.history[name] = hist
+        return hist
+
+    def start(self, name, restart=False):
         args, env = self.specs[name]
-        self.procs[name] = self.spawn(args, env=env) if env is not None else self.spawn(args)
-        self.started[name] = self.clock()
+        now = self.clock()
+        hist = self._history(name, now)
+        if restart and len(hist) >= self.MAX_PER_HOUR:
+            self.due[name] = max(now, hist[0] + 3600)
+            return
+        try:
+            proc = self.spawn(args, env=env) if env is not None else self.spawn(args)
+        except OSError:
+            # Failed spawns consume the same retry budget.
+            if restart:
+                hist.append(now)
+            self.failures[name] = self.failures.get(name, 0) + 1
+            self.due[name] = now + self.BACKOFF[min(self.failures[name]-1, len(self.BACKOFF)-1)]
+            self.log("child_spawn_failed", child=name)
+            return
+        if restart:
+            hist.append(now)
+        self.procs[name] = proc
+        self.started[name] = now
         self.due.pop(name, None)
-        self.log("child_started", child=name, restarts_last_hour=len(self.history.get(name, [])))
+        self.log("child_started", child=name, restarts_last_hour=len(hist))
 
     def start_all(self):
         for name in self.specs:
             self.start(name)
 
+    def note_probe(self, video_ok):
+        # Called by the existing output-probe thread; never spawn another probe.
+        with self.probe_lock:
+            if video_ok:
+                self.last_video = self.clock()
+                self.failed_samples = 0
+                self.escalation = 0
+            else:
+                self.failed_samples += 1
+
+    def _media_tick(self, now):
+        if self.due or self.terminating:
+            return
+        with self.probe_lock:
+            if self.failed_samples < 2 or now - max(self.last_video, self.last_escalation) < self.MEDIA_SILENCE_S:
+                return
+            # First rule out a wedged RTSP output path; only escalate to the
+            # camera-facing relay after another full silence window.
+            choices = ("go2rtc", "nanit") if self.escalation % 2 == 0 else ("nanit", "go2rtc")
+            name = next((n for n in choices if n in self.procs and self.procs[n].poll() is None
+                         and len(self._history(n, now)) < self.MAX_PER_HOUR), None)
+            if name is None:
+                return
+            self.last_escalation = now
+            self.escalation += 1
+            self.failed_samples = 0
+        try:
+            self.procs[name].terminate()
+        except OSError:
+            if self.procs[name].poll() is None:
+                self.log("media_recovery_signal_failed", child=name)
+                return
+        self.terminating[name] = now + self.TERMINATE_GRACE_S
+        self.log("media_silence_recovery", child=name, silence_s=round(now-self.last_video, 1))
+
     def tick(self):
         now = self.clock()
         for name in self.specs:
+            hist = self._history(name, now)
             proc = self.procs.get(name)
             if name in self.due:
                 if now >= self.due[name]:
-                    self.start(name)
+                    self.start(name, restart=True)
                 continue
-            if proc is None or proc.poll() is None:
+            if proc is None:
                 continue
+            if proc.poll() is None:
+                deadline = self.terminating.get(name)
+                if deadline is not None and now >= deadline:
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+                    self.terminating[name] = now + self.TERMINATE_GRACE_S
+                continue
+            stalled = name in self.terminating
+            self.terminating.pop(name, None)
             ran = now - self.started.get(name, now)
-            self.failures[name] = 0 if ran >= self.STABLE_S else self.failures.get(name, 0) + 1
-            hist = [t for t in self.history.get(name, []) if now - t < 3600] + [now]
-            self.history[name] = hist
-            step = self.BACKOFF[-1] if len(hist) > self.MAX_PER_HOUR else self.BACKOFF[min(self.failures[name], len(self.BACKOFF) - 1)]
-            self.due[name] = now + step
-            self.log("child_exited", child=name, code=proc.returncode, ran_s=round(ran, 1), restart_in_s=step,
-                     restarts_last_hour=len(hist))
+            self.failures[name] = 0 if not stalled and ran >= self.STABLE_S else self.failures.get(name, 0) + 1
+            step = self.BACKOFF[max(0, min(self.failures[name]-1, len(self.BACKOFF)-1))]
+            due = now + step
+            if len(hist) >= self.MAX_PER_HOUR:
+                due = max(due, hist[0] + 3600)
+            self.due[name] = due
+            self.log("child_exited", child=name, code=proc.returncode, ran_s=round(ran, 1),
+                     restart_in_s=round(due-now, 1), restarts_last_hour=len(hist))
+        self._media_tick(now)
 
     def stop_all(self):
         for p in self.procs.values():
@@ -157,7 +233,7 @@ def main():
         sup.start_all()
         diag("relay_started", version="0.1.8")
         print("Trial started; outgoing Opus audio not yet verified", flush=True)
-        probe_thread = threading.Thread(target=monitor_output, args=(probe_stop, opts["rtsp_password"]), daemon=True)
+        probe_thread = threading.Thread(target=monitor_output, args=(probe_stop, opts["rtsp_password"], sup.note_probe), daemon=True)
         probe_thread.start()
         while True:
             sup.tick()
