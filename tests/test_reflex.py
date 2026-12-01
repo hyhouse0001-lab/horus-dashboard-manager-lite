@@ -50,3 +50,43 @@ class ReflexTests(unittest.TestCase):
             (target/"__init__.py").write_text("foreign")
             with self.assertRaises(ValueError):i.stage(root,backup)
             self.assertEqual((target/"__init__.py").read_text(),"foreign")
+
+    def test_worker_immediate_publish_and_single_relay(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import threading
+        url="rtsp://heru_trial:example@002bc97a-horus-nanit-relay:8554/nanit"
+        base=bytes([70])*(r.WIDTH*r.HEIGHT)
+        class Plane:
+            line_size=r.WIDTH
+            def __init__(self,data):self.data=data
+            def __bytes__(self):return self.data
+        def shifted(x):
+            p=bytearray(base)
+            for y in range(25,33):
+                for k in range(x,x+8):p[y*r.WIDTH+k]=120
+            return bytes(p)
+        stop=threading.Event();at=[0.0];events=[];health=[]
+        data=[base]*8+[shifted(30),shifted(34)]+[base]*3
+        class Frame:
+            time_base=.125
+            def __init__(self,i,gray):self.pts=i;self.gray=gray
+            def reformat(self,**kw):return SimpleNamespace(planes=[Plane(self.gray)])
+        class Stream:
+            codec_context=SimpleNamespace(thread_count=0)
+        class Container:
+            streams=SimpleNamespace(video=[Stream()])
+            def __enter__(self):return self
+            def __exit__(self,*a):pass
+            def decode(self,stream):
+                for j,gray in enumerate(data):
+                    at[0]=j*.125
+                    yield Frame(j,gray)
+        opens=[]
+        def open_relay(url,**kw):
+            opens.append(url);return Container()
+        with patch.dict(sys.modules,{"av":SimpleNamespace(open=open_relay)}):
+            r.worker(url,stop,lambda *a:health.append((at[0],a[0])),events.append,clock=lambda:at[0],wall=lambda:100+at[0])
+        self.assertEqual(opens,[url])
+        self.assertEqual(events,[101.125])
+        self.assertTrue(any(phase=="local_ready" and stamp<=1.125 for stamp,phase in health))

@@ -137,9 +137,15 @@ def worker(url, stop, report, emit, *, clock=time.monotonic, wall=time.time):
                     if excessive>=2:
                         report("cpu_backoff",cpu,0.0)
                         return
+                # Report readiness before emitting the very first qualified
+                # motion; do not wait for the one-second telemetry interval.
+                ready=detector.start is not None and now-detector.start>=0.6
+                if ready and status!="local_ready":
+                    status="local_ready"
+                    report(status,cpu,samples/max(now-last_report,0.125))
                 if now-last_report>=1:
                     rate=samples/(now-last_report)
-                    status="local_ready" if detector.start is not None and now-detector.start>=0.6 else "warming"
+                    status="local_ready" if ready else "warming"
                     report(status,cpu,rate)
                     samples,last_report=0,now
                 if motion and status=="local_ready":
@@ -181,7 +187,7 @@ async def setup(hass, on_motion, on_health):
     @callback
     def health(g, phase, usage, fps):
         nonlocal status,last_heartbeat,next_attempt,last_status,cpu,rate
-        if stop.is_set() or g!=generation:
+        if stop.is_set() or g!=generation or (phase=="local_ready" and (not power_on() or (session_stop and session_stop.is_set()))):
             return
         status, cpu, rate = phase, usage, fps
         if phase=="local_ready":
