@@ -1055,6 +1055,42 @@ def watchdog_worker():
             time.sleep(5)
 
 
+def reflex_diagnostics_markup():
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    attrs = {}
+    if token:
+        try:
+            req = Request("http://supervisor/core/api/states/sensor.horus_reflex_motion_diagnostics", headers={"Authorization":"Bearer "+token})
+            with urlopen(req, timeout=4) as response:
+                attrs = json.loads(response.read(100000)).get("attributes", {})
+        except Exception:
+            pass
+    result = '<div class="module"><h2>REFLEX motion diagnostics</h2><p>Test the existing nursery background path; no physical motion or phone notification.</p>'
+    if attrs.get("source") == "reflex_timing_v1":
+        result += form_button("/reflex-test-motion", "Test Heru Motion")
+        for key, label in (("latest_test","Latest test"),("latest_real","Latest real motion")):
+            row = attrs.get(key)
+            if isinstance(row, dict):
+                result += '<h3>'+label+'</h3><pre style="white-space:pre-wrap">'+html.escape(json.dumps(row, indent=2))+'</pre>'
+        result += action_link("operational", "Refresh timing results")
+    else:
+        result += '<p>Timing service not installed or unavailable.</p>'
+    return result+'</div>'
+
+def reflex_test_motion():
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        raise BridgeError("Core authorization unavailable")
+    req = Request("http://supervisor/core/api/services/horus_nanit_motion/test_motion?return_response", method="POST", data=b"{}", headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+    try:
+        with urlopen(req, timeout=10) as response:
+            result = json.loads(response.read(100000)).get("service_response", {})
+        if not result.get("event_id"):
+            raise ValueError("Missing event ID")
+        return result
+    except Exception as exc:
+        raise BridgeError("Test motion not confirmed by Core") from exc
+
 def refresh_kiosk_after_apply():
     """Owner-tested full webpage navigation; never exit Fully Kiosk or reboot."""
     token = os.environ.get("SUPERVISOR_TOKEN")
@@ -1865,6 +1901,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/operational":
             content = '<div class="actions">' + action_link("gallery", "Install Living Gallery artwork", secondary=True) + "</div>"
             content += ('<div class="module"><h2>Schlage fast reporting trial</h2><p>Request a shared account refresh every 10 seconds. Native polling stays enabled. No lock or unlock commands. If cloud reporting fails, disable this trial.</p><div class="actions">' + form_button("/schlage-enable", "Approve &amp; Enable 10-second polling".replace("&amp;", "&")) + form_button("/schlage-disable", "Disable fast polling", danger=True) + "</div></div>")
+            content += reflex_diagnostics_markup()
             with WATCHDOG_STATE_LOCK:
                 wd = dict(WATCHDOG_STATUS)
             content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Two-second health checks; sustained camera failure escalates to the same kiosk refresh as Apply. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
@@ -2017,7 +2054,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
+        if route.path not in ("/reflex-test-motion", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -2030,7 +2067,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise BridgeError("Approval form expired. Reopen the manager.")
             with LOCK:
                 require_current_advanced_action(route.path)
-                if route.path == "/sync":
+                if route.path == "/reflex-test-motion":
+                    result = reflex_test_motion()
+                    title = "REFLEX test published"
+                    message = "<p>Correlation ID: "+html.escape(str(result["event_id"]))+". Display timing is pending until kiosk acknowledgement.</p>"+action_link("operational","View timing results")
+                elif route.path == "/sync":
                     result = sync_to_github()
                     title = "Dashboard synced"
                     message = ("<p>Current dashboard safely copied to the private GitHub repository. "
