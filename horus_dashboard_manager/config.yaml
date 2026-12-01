@@ -1,5 +1,5 @@
 name: Horus DBM
-version: 0.3.48
+version: 0.3.49
 slug: horus_dashboard_manager
 description: Approval-gated GitHub sync and rollback for Fuller Family only
 url: https://github.com/hyhouse0001-lab/horus-dashboard-manager-lite
@@ -16,6 +16,8 @@ panel_admin: true
 ingress_port: 8099
 panel_title: Horus DBM
 panel_icon: mdi:view-dashboard
-options: {}
+options:
+  nanit_ownership_guard: false
 schema:
+  nanit_ownership_guard: bool
   github_token: password?

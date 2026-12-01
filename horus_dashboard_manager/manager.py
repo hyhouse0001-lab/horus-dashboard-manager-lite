@@ -26,6 +26,7 @@ import asset_manager as assets
 import asset_bridge
 import gallery_import
 import gallery_curator
+import nanit_ownership_guard
 import gallery_observations
 import gallery_upgrade
 import ambient_upgrade
@@ -2272,6 +2273,7 @@ if __name__ == "__main__":
     install_quiet_exit_once()
     install_doorbell_once()
     gallery_curator.start()
+    nanit_ownership_guard.start()
     gallery_observations.start()
     threading.Thread(target=watchdog_worker,name='horus-kiosk-watchdog',daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8099), Handler).serve_forever()

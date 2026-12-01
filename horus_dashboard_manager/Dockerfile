@@ -32,6 +32,7 @@ COPY asset_manager.py /asset_manager.py
 COPY asset_bridge.py /asset_bridge.py
 COPY gallery_import.py /gallery_import.py
 COPY gallery_curator.py /gallery_curator.py
+COPY nanit_ownership_guard.py /nanit_ownership_guard.py
 COPY gallery_observations.py /gallery_observations.py
 COPY gallery_upgrade.py /gallery_upgrade.py
 COPY ambient_upgrade.py /ambient_upgrade.py
