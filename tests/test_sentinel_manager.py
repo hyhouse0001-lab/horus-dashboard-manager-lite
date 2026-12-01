@@ -23,6 +23,19 @@ class Wiring(unittest.TestCase):
         with patch.object(manager, "sentinel_phase", return_value="unverified"), patch.object(manager, "reflex_suite_phase", return_value="new"):
             self.assertIs(manager.current_advanced_release(), manager.REFLEX_SUITE_ADVANCED_RELEASE)
 
+    def test_partial_sentinel_state_stays_visible_without_actions(self):
+        with patch.object(manager, "sentinel_phase", return_value="recovery_required"), \
+                patch.object(manager, "sentinel_started", return_value=True):
+            self.assertIs(manager.current_advanced_release(), manager.SENTINEL_ADVANCED_RELEASE)
+            card = manager.sentinel_card()
+        self.assertIn("recovery required", card)
+        self.assertIn("Do not restart", card)
+        self.assertNotIn("<form", card)
+        with patch.object(manager, "sentinel_phase", return_value="recovery_required"), \
+                patch.object(manager, "sentinel_started", return_value=False), \
+                patch.object(manager, "reflex_suite_phase", return_value="installed"):
+            self.assertIs(manager.current_advanced_release(), manager.REFLEX_SUITE_ADVANCED_RELEASE)
+
     def test_form_actions_are_allow_listed(self):
         self.assertIn("sentinel-apply", manager.form_button("/sentinel-apply", "Approve & Apply"))
         self.assertIn("sentinel-rollback", manager.form_button("/sentinel-rollback", "Restore", danger=True))

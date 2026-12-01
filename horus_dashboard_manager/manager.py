@@ -1763,7 +1763,22 @@ def sentinel_phase():
     except Exception:
         return "unverified"
 
+def sentinel_started():
+    """A SENTINEL snapshot exists: a partial or damaged SENTINEL state must stay visible (review M2)."""
+    try:
+        return sentinel_install.BACKUP.exists() or sentinel_install.illuminated.BACKUP.exists()
+    except Exception:
+        return False
+
+def sentinel_recovery_card():
+    return ('<section class="card"><h3>Project SENTINEL — recovery required</h3><p>The installed files do not match either the '
+            'pinned REFLEX suite predecessor or the pinned SENTINEL candidate, and a SENTINEL snapshot exists. No action is offered '
+            'automatically. Do not restart Home Assistant. Compare the files with the snapshots in /data/horus-sentinel.before and '
+            '/data/horus-sentinel-illuminated.before and restore them by hand following the handoff\'s rollback procedure.</p></section>')
+
 def sentinel_card():
+    if sentinel_phase() == "recovery_required":
+        return sentinel_recovery_card()
     return ('<section class="card"><h3>Project SENTINEL — camera health &amp; battery-aware recovery</h3><p>Blink camera health classification, '
             'battery-conscious streaming (Saver, recommended default; On and Off retained), targeted single-camera recovery before any shared reload, '
             'per-camera circuit breakers and a reload budget, bounded ILLUMINATED startup with an honest degraded release, gallery artwork quarantine '
@@ -1775,7 +1790,7 @@ SENTINEL_ADVANCED_RELEASE = {"id":"sentinel@"+sentinel_install.REF,"actions":("/
 
 def current_advanced_release():
     # The completed REFLEX suite is not shown once its successor is staged.
-    if sentinel_phase() in ("new","installed"):
+    if sentinel_phase() in ("new","installed") or (sentinel_phase() == "recovery_required" and sentinel_started()):
         return SENTINEL_ADVANCED_RELEASE
     if reflex_suite_phase() in ("new","installed"):
         return REFLEX_SUITE_ADVANCED_RELEASE

@@ -19,21 +19,29 @@ import reflex_suite_install as prev
 import asset_manager as assets
 import sentinel_illuminated as illuminated
 
-REF = "500444dedc2af7d64407f4f23123bb82dcd4f234"
+REF = "1139a053d65bae5a4febb59d31d60ecb4c76e224"
 RELEASE = "0.3.57"
 BACKUP = Path("/data/horus-sentinel.before")
 PAYLOAD = Path(__file__).with_name("sentinel_payload")
 NANIT = prev.NANIT
 NANIT_FILES = ("__init__.py", "manifest.json", "reflex.py", "timing.py", "services.yaml")
 BLINK_CHANGED = {
-    "__init__.py": ("da0bddaaced5ba57365c9e3f4ced978ce0f4385e", 89087),
+    "__init__.py": ("b77f74a3244c99f14e0734438c36d8b700df43b0", 91317),
     "manifest.json": ("acff20630d0005da5146a84943589a85c82dec66", 299),
-    "services.yaml": ("4098a4160b3edc2ad08c29e8e79b0e62bab814c9", 2766),
-    "health.py": ("9dc630e37a6a4cff2976dc6fd736f2b07e26af42", 28701),
+    "services.yaml": ("dbfe66eabd1f1db76ed648f6fedd6619d6f7c6e6", 2835),
+    "health.py": ("cbcac378eb7397ddf8a2ef33b3646b5c7ec12b9f", 31438),
 }
 BLINK_NEW = {**prev.BLINK_NEW, **BLINK_CHANGED}
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 388833,
-    "sha256": "d53981243510bae887aa1369d4836590cfb8d1313cccbb16645376543735fcdb", "register": True}]}
+# Exact Nanit 1.2.1 payload, pinned independently of the bundled files (review M3).
+NANIT_PINS = {
+    "__init__.py": ("db5f07e4c5fc8558b8a04df7b8a6bfe17b90ed46", 8687),
+    "manifest.json": ("362f0975b7388ee1378ac9ee8f16c78e928b84b1", 316),
+    "reflex.py": ("b8c6d933a5146fe32cc265b4a3fa90f2635dea33", 10823),
+    "services.yaml": ("a320245fff5318160d8c8190f0aab7aa1631e079", 1265),
+    "timing.py": ("968d6098b3d28beda5b69911e5c55649d54887d7", 5869),
+}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 389615,
+    "sha256": "295a471da097abae301f752f14ef03391c281a974510d939ff2e2dad4f7a6f7c", "register": True}]}
 PRIOR = prev.ASSET["files"][0]["sha256"]
 PRIOR_RESOURCE = {"url": "/local/horus/horus-security-kiosk.js?v=" + PRIOR[:16], "type": "module"}
 OPERATION = "sentinel_candidate"
@@ -42,6 +50,8 @@ SERVICES = ("test_motion", "clock_probe", "report_timing", "timing_history")
 
 def candidate():
     data = reflex.read_set(PAYLOAD, NANIT_FILES)
+    if reflex.pins(data) != NANIT_PINS:
+        raise ValueError("Bundled Nanit payload does not match its pins")
     prev.verify(data, NANIT, "1.2.1")
     # The only native change: describe exactly the services the observer registers.
     text = data["services.yaml"].decode("utf-8")
@@ -197,10 +207,21 @@ def apply(fetch, resource, lock, validate, root=Path("/homeassistant"), backup=B
             cfg, _, targets, _ = layout(root, backup)
             journal = approve_frontend(fetch, resource, lock,
                                        lambda: prev.matches(targets, successor()) and illuminated.installed(root) == "new")
-        except Exception:
+        except Exception as exc:
+            # Every undo step runs even if an earlier one fails; never report a clean state falsely.
+            problems = []
             if branded:
-                illuminated.unstage(root, branding_backup)
-            rollback_native(root, backup)
+                try:
+                    illuminated.unstage(root, branding_backup)
+                except Exception as undo:
+                    problems.append("ILLUMINATED restore failed: %s" % undo)
+            try:
+                rollback_native(root, backup)
+            except Exception as undo:
+                problems.append("native restore failed: %s" % undo)
+            if problems:
+                raise ValueError("SENTINEL apply failed and automatic undo was incomplete (%s). "
+                                 "Recovery required; do not restart Home Assistant." % "; ".join(problems)) from exc
             raise
         return journal
 
@@ -211,11 +232,25 @@ def rollback_all(resource, lock, root=Path("/homeassistant"), backup=BACKUP, bra
             raise ValueError("SENTINEL installation or rollback snapshot is not verified")
         journal = frontend_backup(resource)
         assets.check_restore(journal, resource)
-        illuminated.unstage(root, branding_backup)
-        rollback_native(root, backup)
+        # Frontend first: the kiosk must never run against a newer backend than it understands.
+        done, problems = [], []
         try:
             assets.restore(journal, resource)
             frontend_preflight(resource)
+            done.append("frontend")
         except Exception as exc:
-            raise ValueError("Native predecessor restored; frontend recovery required before restart") from exc
+            problems.append("frontend: %s" % exc)
+        try:
+            rollback_native(root, backup)
+            done.append("native")
+        except Exception as exc:
+            problems.append("native: %s" % exc)
+        try:
+            illuminated.unstage(root, branding_backup)
+            done.append("ILLUMINATED")
+        except Exception as exc:
+            problems.append("ILLUMINATED: %s" % exc)
+        if problems:
+            raise ValueError("SENTINEL rollback incomplete (restored: %s; failed: %s). Recovery required; "
+                             "do not restart Home Assistant." % (", ".join(done) or "none", "; ".join(problems)))
         return "Native, ILLUMINATED 1.0.8 and frontend REFLEX suite predecessors restored; Core validation and restart required."

@@ -60,11 +60,66 @@ class Payload(unittest.TestCase):
                 s.apply(None, None, RLock(), Mock())
             stage.assert_not_called()
         with patch.object(s, "phase", return_value="new"), patch.object(s, "stage"), \
+                patch.object(s.illuminated, "stage") as brand, patch.object(s.illuminated, "unstage") as unbrand, \
                 patch.object(s, "rollback_native") as rollback, patch.object(s, "approve_frontend") as frontend:
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "configuration invalid"):
                 s.apply(None, None, RLock(), Mock(side_effect=ValueError("configuration invalid")))
+            brand.assert_called_once()
+            unbrand.assert_called_once()
             rollback.assert_called_once()
             frontend.assert_not_called()
+
+    def test_apply_undo_runs_every_step_and_reports_incomplete_recovery(self):
+        with patch.object(s, "phase", return_value="new"), patch.object(s, "stage"), \
+                patch.object(s.illuminated, "stage"), \
+                patch.object(s.illuminated, "unstage", side_effect=OSError("disk")), \
+                patch.object(s, "rollback_native") as rollback, patch.object(s, "approve_frontend"):
+            with self.assertRaisesRegex(ValueError, "Recovery required; do not restart"):
+                s.apply(None, None, RLock(), Mock(side_effect=ValueError("configuration invalid")))
+            rollback.assert_called_once()          # native undo still ran after the branding undo failed
+
+    def test_apply_branding_failure_restores_native_only(self):
+        with patch.object(s, "phase", return_value="new"), patch.object(s, "stage"), \
+                patch.object(s.illuminated, "stage", side_effect=ValueError("pin mismatch")), \
+                patch.object(s.illuminated, "unstage") as unbrand, \
+                patch.object(s, "rollback_native") as rollback, patch.object(s, "approve_frontend") as frontend:
+            with self.assertRaisesRegex(ValueError, "pin mismatch"):
+                s.apply(None, None, RLock(), Mock())
+            unbrand.assert_not_called()
+            rollback.assert_called_once()
+            frontend.assert_not_called()
+
+    def test_rollback_restores_frontend_first_and_reports_partial_failure(self):
+        order = []
+        with patch.object(s, "phase", return_value="installed"), patch.object(s, "frontend_backup", return_value={}), \
+                patch.object(s.assets, "check_restore"), \
+                patch.object(s.assets, "restore", side_effect=lambda *a: order.append("frontend")), \
+                patch.object(s, "frontend_preflight"), \
+                patch.object(s, "rollback_native", side_effect=lambda *a: order.append("native")), \
+                patch.object(s.illuminated, "unstage", side_effect=lambda *a: order.append("branding")):
+            self.assertIn("restored", s.rollback_all(None, RLock()))
+        self.assertEqual(order, ["frontend", "native", "branding"])
+        with patch.object(s, "phase", return_value="installed"), patch.object(s, "frontend_backup", return_value={}), \
+                patch.object(s.assets, "check_restore"), patch.object(s.assets, "restore", side_effect=OSError("x")), \
+                patch.object(s, "rollback_native") as native, patch.object(s.illuminated, "unstage") as brand:
+            with self.assertRaisesRegex(ValueError, r"restored: native, ILLUMINATED; failed: frontend"):
+                s.rollback_all(None, RLock())
+            native.assert_called_once(); brand.assert_called_once()
+
+    def test_phase_requires_matching_branding_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(s, "layout", return_value=(None, None, {}, pathlib.Path(tmp) / "b")), \
+                    patch.object(s, "predecessor", return_value={}), patch.object(s, "successor", return_value={}), \
+                    patch.object(s, "frontend_backup", return_value=None), patch.object(s, "frontend_preflight"), \
+                    patch.object(s.prev, "matches", return_value=True):
+                with patch.object(s.illuminated, "installed", return_value="old"):
+                    self.assertEqual(s.phase(None, branding_backup=pathlib.Path(tmp) / "none"), "new")
+                with patch.object(s.illuminated, "installed", return_value="new"):
+                    self.assertEqual(s.phase(None, branding_backup=pathlib.Path(tmp) / "none"), "recovery_required")
+
+    def test_nanit_payload_matches_hard_pins(self):
+        self.assertEqual(s.reflex.pins(s.reflex.read_set(s.PAYLOAD, s.NANIT_FILES)), s.NANIT_PINS)
+        self.assertEqual(s.NANIT_PINS["services.yaml"], ("a320245fff5318160d8c8190f0aab7aa1631e079", 1265))
 
 
 @unittest.skipUnless(HOME_OS and pathlib.Path(HOME_OS, ".git").exists(), "HORUS_HOME_OS checkout not available")

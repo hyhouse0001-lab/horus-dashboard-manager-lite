@@ -10,12 +10,12 @@ from pathlib import Path
 import illuminated_install as old
 import illuminated_mystery as previous
 
-REF = "2b7d2e131bd028d6f047397e6b98f09c79b4f973"
+REF = "9622c579056e9b12a4db5040b542aab5b4d213c5"
 BACKUP = Path("/data/horus-sentinel-illuminated.before")
 CHANGED = {
     "const.py": ("d52b66b25e8b74c503c689a909bd6c47457a861a", 1807),
     "manifest.json": ("e96859187a83fb7af20c3aa56f73927edb7dc59d", 415),
-    "frontend/horus-engine.js": ("9a66e6593432b204c04fa3ed5c17af9f48c64733", 67434),
+    "frontend/horus-engine.js": ("3cb9d6031e971313c6393ccd3d7342118b95b97b", 67716),
 }
 NEW = {**previous.NEW, **CHANGED}
 
