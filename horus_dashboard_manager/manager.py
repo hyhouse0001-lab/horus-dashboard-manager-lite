@@ -48,6 +48,7 @@ import manual_gallery_upgrade
 import nanit_motion_install
 import reflex_install
 import reflex_suite_install
+import sentinel_install
 import gallery_ingest_install
 import sports_record_upgrade
 import nanit_watchdog_frontend
@@ -1078,6 +1079,39 @@ def reflex_diagnostics_markup():
         result += '<p>Timing service not installed or unavailable.</p>'
     return result+'</div>'
 
+def sentinel_health_markup():
+    """Read-only SENTINEL camera health (no service calls, no camera wake-ups)."""
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    data = {}
+    if token:
+        try:
+            req = Request("http://supervisor/core/api/states/sensor.horus_blink_camera_health", headers={"Authorization":"Bearer "+token})
+            with urlopen(req, timeout=4) as response:
+                data = json.loads(response.read(400000))
+        except Exception:
+            data = {}
+    attrs = data.get("attributes", {}) if isinstance(data, dict) else {}
+    result = '<div class="module"><h2>Camera health (SENTINEL)</h2>'
+    cams = attrs.get("cameras")
+    if not isinstance(cams, dict):
+        return result + '<p>Camera health service not installed or unavailable.</p></div>'
+    budget = attrs.get("reload_budget") or {}
+    result += ('<p>Overall: <strong>' + html.escape(str(data.get("state"))) + '</strong> | Automatic reloads: '
+               + html.escape(str(budget.get("hour"))) + '/' + html.escape(str(budget.get("hour_limit"))) + ' this hour, '
+               + html.escape(str(budget.get("day"))) + '/' + html.escape(str(budget.get("day_limit"))) + ' today | Vendor throttle: '
+               + ("active" if attrs.get("api_throttled_until") else "none") + '</p><table class="health"><tr><th>Camera</th><th>Health</th><th>Live</th><th>Circuit</th><th>Last verified playback</th><th>Stream errors (5 min)</th></tr>')
+    for camera in sorted(cams):
+        row = cams[camera] if isinstance(cams[camera], dict) else {}
+        verified = row.get("last_verified_playback")
+        verified = time.strftime("%H:%M:%S", time.localtime(verified)) if isinstance(verified, (int, float)) else "not verified"
+        result += ('<tr><td>' + html.escape(camera.split(".", 1)[-1]) + '</td><td>' + html.escape(str(row.get("state")).replace("_", " ")) + '</td><td>'
+                   + ("paused" if row.get("suspend_playback") else "allowed") + '</td><td>' + html.escape(str(row.get("circuit"))) + '</td><td>'
+                   + html.escape(verified) + '</td><td>' + html.escape(str(row.get("recent_stream_errors"))) + '</td></tr>')
+    result += '</table>'
+    if attrs.get("suppressed_duplicate_logs"):
+        result += '<p class="muted">Duplicate errors collapsed: ' + html.escape(json.dumps(attrs["suppressed_duplicate_logs"])) + '</p>'
+    return result + '</div>'
+
 def reflex_test_motion():
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
@@ -1509,7 +1543,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/reflex-test-motion", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback"):
+    if action not in ("/sentinel-apply", "/sentinel-rollback", "/reflex-test-motion", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1713,7 +1747,25 @@ def reflex_suite_card():
 
 REFLEX_SUITE_ADVANCED_RELEASE = {"id":"reflex-suite@"+reflex_suite_install.REF,"actions":("/reflex-suite-apply",),"render":reflex_suite_card,"applied":lambda:reflex_suite_phase()=="installed"}
 
+def sentinel_phase():
+    try:
+        return sentinel_install.phase(asset_bridge.resource)
+    except Exception:
+        return "unverified"
+
+def sentinel_card():
+    return ('<section class="card"><h3>Project SENTINEL — camera health &amp; battery-aware recovery</h3><p>Blink camera health classification, '
+            'battery-aware pausing of dead or offline cameras, per-camera circuit breakers, an automatic reload budget, gallery artwork quarantine '
+            'and the missing Nanit motion services description. Reolink and Nanit relay untouched. Core configuration validation and one Core restart are '
+            'included in Approve &amp; Apply. Ensure alternate nursery monitoring before approval.</p><div class="actions">'
+            + form_button("/sentinel-apply", "Approve & Apply") + '</div></section>')
+
+SENTINEL_ADVANCED_RELEASE = {"id":"sentinel@"+sentinel_install.REF,"actions":("/sentinel-apply",),"render":sentinel_card,"applied":lambda:sentinel_phase()=="installed"}
+
 def current_advanced_release():
+    # The completed REFLEX suite is not shown once its successor is staged.
+    if sentinel_phase() in ("new","installed"):
+        return SENTINEL_ADVANCED_RELEASE
     if reflex_suite_phase() in ("new","installed"):
         return REFLEX_SUITE_ADVANCED_RELEASE
     # Only one visible release. AUREUS must be verified before this independent successor.
@@ -1930,8 +1982,11 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/operational":
             content = '<div class="actions">' + action_link("gallery", "Install Living Gallery artwork", secondary=True) + "</div>"
             content += ('<div class="module"><h2>Schlage fast reporting trial</h2><p>Request a shared account refresh every 10 seconds. Native polling stays enabled. No lock or unlock commands. If cloud reporting fails, disable this trial.</p><div class="actions">' + form_button("/schlage-enable", "Approve &amp; Enable 10-second polling".replace("&amp;", "&")) + form_button("/schlage-disable", "Disable fast polling", danger=True) + "</div></div>")
+            content += sentinel_health_markup()
             content += reflex_diagnostics_markup()
-            if reflex_suite_phase() == "installed":
+            if sentinel_phase() == "installed":
+                content += '<div class="module"><h2>SENTINEL rollback</h2><p>Restores the pinned REFLEX suite native components and frontend, then validates and restarts Core.</p>' + form_button("/sentinel-rollback", "Restore REFLEX suite predecessor", danger=True) + "</div>"
+            elif reflex_suite_phase() == "installed":
                 content += '<div class="module"><h2>Combined REFLEX rollback</h2><p>Restores pinned native and frontend predecessors, then validates and restarts Core.</p>' + form_button("/reflex-suite-rollback", "Restore combined predecessor", danger=True) + "</div>"
             with WATCHDOG_STATE_LOCK:
                 wd = dict(WATCHDOG_STATUS)
@@ -2085,7 +2140,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-test-motion", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
+        if route.path not in ("/sentinel-apply", "/sentinel-rollback", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-test-motion", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -2098,7 +2153,21 @@ class Handler(BaseHTTPRequestHandler):
                 raise BridgeError("Approval form expired. Reopen the manager.")
             with LOCK:
                 require_current_advanced_action(route.path)
-                if route.path == "/reflex-suite-apply":
+                if route.path == "/sentinel-apply":
+                    try:
+                        sentinel_install.apply(github_request,asset_bridge.resource,LOCK,validate_reflex_suite_config)
+                    except (ValueError,OSError) as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "Project SENTINEL applied"
+                    message = "<p>"+html.escape(validate_and_restart_eye())+"</p><p>After Core returns, verify sensor.horus_blink_camera_health and the camera acceptance checks.</p>"
+                elif route.path == "/sentinel-rollback":
+                    try:
+                        status=sentinel_install.rollback_all(asset_bridge.resource,LOCK)
+                    except (ValueError,OSError) as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title="REFLEX suite predecessor restored"
+                    message="<p>"+html.escape(status+" "+validate_and_restart_eye())+"</p>"
+                elif route.path == "/reflex-suite-apply":
                     try:
                         reflex_suite_install.apply(github_request,asset_bridge.resource,LOCK,validate_reflex_suite_config)
                     except (ValueError,OSError) as exc:

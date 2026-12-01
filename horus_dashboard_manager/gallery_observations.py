@@ -81,8 +81,32 @@ def prune(active):
         assets.atomic(PATH,json.dumps(rows,sort_keys=True).encode(),0o600)
     return len(drop)
 
+def backoff(failures):
+    """Reconnect delay: 10 s doubling to five minutes."""
+    return min(300, 10 * 2 ** max(0, min(5, failures - 1)))
+
+class Reporter:
+    """First failure and state transitions are logged; repeats are counted and summarised."""
+    def __init__(self, window=600, clock=time.monotonic):
+        self.window, self.clock, self.rows = window, clock, {}
+    def report(self, key, message, *args):
+        now = self.clock()
+        row = self.rows.get(key)
+        if row is None or now - row[0] >= self.window:
+            suppressed = row[1] if row else 0
+            self.rows[key] = [now, 0]
+            LOG.warning(message + (" (%d similar suppressed)" % suppressed if suppressed else ""), *args)
+            return True
+        row[1] += 1
+        return False
+    def clear(self, key, message):
+        if self.rows.pop(key, None) is not None:
+            LOG.info(message)
+
 def worker():
     from websockets.sync.client import connect
+    reporter = Reporter()
+    failures = 0
     while True:
         try:
             token=os.environ.get("SUPERVISOR_TOKEN")
@@ -93,16 +117,19 @@ def worker():
                 if json.loads(ws.recv(timeout=8)).get("type")!="auth_ok": raise ValueError("auth failed")
                 ws.send(json.dumps({"id":1,"type":"subscribe_events","event_type":EVENT}))
                 if not json.loads(ws.recv(timeout=8)).get("success"): raise ValueError("subscription failed")
+                failures = 0
+                reporter.clear("listener", "Gallery observation listener reconnected")
                 while True:
                     try: message=json.loads(ws.recv(timeout=30))
                     except TimeoutError: continue
                     event=message.get("event",{})
                     if event.get("event_type")==EVENT:
                         try: record(event.get("data",{}))
-                        except (ValueError,TypeError,OSError,KeyError): LOG.warning("Gallery observation not recorded")
+                        except (ValueError,TypeError,OSError,KeyError): reporter.report("record", "Gallery observation not recorded")
         except Exception as exc:
-            LOG.warning("Gallery observation listener unavailable: %s",type(exc).__name__)
-            time.sleep(10)
+            failures += 1
+            reporter.report("listener", "Gallery observation listener unavailable: %s", type(exc).__name__)
+            time.sleep(backoff(failures))
 
 def start():
     threading.Thread(target=worker,name="horus-gallery-observations",daemon=True).start()

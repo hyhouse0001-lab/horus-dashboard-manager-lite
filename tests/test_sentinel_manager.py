@@ -1,0 +1,57 @@
+"""Project SENTINEL DBM wiring: single Advanced slot, completed REFLEX hidden, read-only diagnostics."""
+import io
+import json
+import os
+import pathlib
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "horus_dashboard_manager"))
+import manager
+
+
+class Wiring(unittest.TestCase):
+    def test_sentinel_replaces_completed_reflex_in_advanced_slot(self):
+        with patch.object(manager, "sentinel_phase", return_value="new"), patch.object(manager, "reflex_suite_phase", return_value="installed"):
+            release = manager.current_advanced_release()
+        self.assertIs(release, manager.SENTINEL_ADVANCED_RELEASE)
+        self.assertEqual(release["actions"], ("/sentinel-apply",))
+        self.assertIn("Core restart", release["render"]())
+
+    def test_reflex_suite_shown_until_its_successor_is_verified(self):
+        with patch.object(manager, "sentinel_phase", return_value="unverified"), patch.object(manager, "reflex_suite_phase", return_value="new"):
+            self.assertIs(manager.current_advanced_release(), manager.REFLEX_SUITE_ADVANCED_RELEASE)
+
+    def test_form_actions_are_allow_listed(self):
+        self.assertIn("sentinel-apply", manager.form_button("/sentinel-apply", "Approve & Apply"))
+        self.assertIn("sentinel-rollback", manager.form_button("/sentinel-rollback", "Restore", danger=True))
+
+    def test_health_markup_reads_state_only(self):
+        payload = {"state": "attention", "attributes": {
+            "cameras": {"camera.back_of_house_back_door_live": {"state": "suspected_battery_depletion", "suspend_playback": True,
+                                                                "circuit": "closed", "last_verified_playback": None,
+                                                                "recent_stream_errors": 0}},
+            "reload_budget": {"hour": 1, "hour_limit": 3, "day": 2, "day_limit": 10},
+            "suppressed_duplicate_logs": {"camera.back_of_house_back_door_live": 12}}}
+        class Response(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        seen = []
+        def fake(req, timeout):
+            seen.append((req.get_method(), req.full_url))
+            return Response(json.dumps(payload).encode())
+        with patch.dict(os.environ, {"SUPERVISOR_TOKEN": "t"}), patch.object(manager, "urlopen", side_effect=fake):
+            html = manager.sentinel_health_markup()
+        self.assertEqual(seen, [("GET", "http://supervisor/core/api/states/sensor.horus_blink_camera_health")])
+        self.assertIn("suspected battery depletion", html)
+        self.assertIn("paused", html)
+        self.assertIn("1/3 this hour", html)
+
+    def test_health_markup_unavailable(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIn("not installed or unavailable", manager.sentinel_health_markup())
+
+
+if __name__ == "__main__":
+    unittest.main()

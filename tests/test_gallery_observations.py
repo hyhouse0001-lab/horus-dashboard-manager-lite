@@ -62,3 +62,26 @@ class ExposureTests(unittest.TestCase):
             self.assertEqual(g.read()[key]["displays"],2)
             self.assertFalse(g.record(dict(ev,exposure="/local/horus/curated-gallery/aic-2.jpg@1")),"exposure must belong to the key")
             self.assertEqual(g.prune(set()),1);self.assertEqual(g.read(),{})
+
+
+class SentinelListenerLogging(unittest.TestCase):
+    """Project SENTINEL: reconnect backoff and deduplicated listener warnings."""
+    def test_backoff_bounded(self):
+        import gallery_observations as g
+        self.assertEqual([g.backoff(n) for n in (1, 2, 3, 6, 50)], [10, 20, 40, 300, 300])
+
+    def test_reporter_dedupes_and_summarises(self):
+        import gallery_observations as g
+        now = [0.0]
+        r = g.Reporter(window=600, clock=lambda: now[0])
+        with self.assertLogs("horus-gallery-observations", level="INFO") as logs:
+            self.assertTrue(r.report("listener", "Gallery observation listener unavailable: %s", "OSError"))
+            for _ in range(30):
+                now[0] += 10
+                self.assertFalse(r.report("listener", "Gallery observation listener unavailable: %s", "OSError"))
+            now[0] = 700
+            self.assertTrue(r.report("listener", "Gallery observation listener unavailable: %s", "OSError"))
+            r.clear("listener", "Gallery observation listener reconnected")
+        self.assertEqual(len(logs.output), 3)
+        self.assertIn("30 similar suppressed", logs.output[1])
+        self.assertIn("reconnected", logs.output[2])
