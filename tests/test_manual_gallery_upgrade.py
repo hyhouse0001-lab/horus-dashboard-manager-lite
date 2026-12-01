@@ -100,10 +100,15 @@ class ManualGallerySelectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             p=pathlib.Path(folder)/"receipts.json"
             p.write_text('{"'+u.RELEASE_ID+'":{"verified_at":"prior"}}')
-            with patch.object(manager,"ADVANCED_RECEIPTS_PATH",str(p)), patch.object(manager,"current_advanced_release",return_value=manager.MANUAL_GALLERY_ADVANCED_RELEASE), patch.object(u,"applied",return_value=False), patch.object(manager.nanit_watchdog_frontend,"applied",return_value=False):
+            with patch.object(manager,"ADVANCED_RECEIPTS_PATH",str(p)), patch.object(manager,"current_advanced_release",return_value=manager.MANUAL_GALLERY_ADVANCED_RELEASE), patch.object(u,"applied",return_value=False), patch.object(manager.nanit_watchdog_frontend,"applied",return_value=False), patch.object(manager.gallery_ready_upgrade,"applied",return_value=False):
                 self.assertEqual(manager.advanced_release_state(),"pending")
 
     def test_verified_native_successor_preserves_manual_gallery(self):
         with patch.object(u,"effective",return_value=("waiting",None)), patch.object(u,"applied",return_value=False), patch.object(manager.nanit_watchdog_frontend,"applied",return_value=True):
+            self.assertEqual(manager.manual_gallery_phase(),"installed")
+            self.assertTrue(manager.manual_gallery_applied())
+
+    def test_gallery_readiness_successor_preserves_manual_gallery(self):
+        with patch.object(u,"effective",return_value=("waiting",None)), patch.object(u,"applied",return_value=False), patch.object(manager.nanit_watchdog_frontend,"applied",return_value=False), patch.object(manager.gallery_ready_upgrade,"applied",return_value=True):
             self.assertEqual(manager.manual_gallery_phase(),"installed")
             self.assertTrue(manager.manual_gallery_applied())

@@ -87,6 +87,8 @@ def approve(fetch, resource, refresh, lock, prerequisite):
             except Exception:
                 raise ValueError("Sports install interrupted; use Recover assets or inspect journal") from exc
             raise ValueError("Sports did not verify; exact Sports predecessor restored") from exc
+    if refresh is None:
+        return "Sports standings and larger tipoff verified; kiosk refresh deferred."
     try:
         refreshed = bool(refresh())
     except Exception:
