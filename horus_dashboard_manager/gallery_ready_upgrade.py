@@ -6,9 +6,9 @@ No duplicate deployment journal, camera stream, or Home Assistant restart.
 from pathlib import Path
 import asset_manager as assets
 
-ASSET = {"ref": "062c715e239c09b564d59a3bc9fd9d0318fa4e7d", "files": [{
-    "path": "horus-security-kiosk.js", "size": 366086,
-    "sha256": "dba28b5283d18e2d06c69d3fdd542e5a1ad8849e93a37d6aee320b1d74c36a25", "register": True}]}
+ASSET = {"ref": "5db8094abed02b63bda34b29477be52524563744", "files": [{
+    "path": "horus-security-kiosk.js", "size": 366025,
+    "sha256": "f2b64fe445c542b573109649e2c2a035e0cc0d0962dab0c401100725c55389e4", "register": True}]}
 PRIOR = "43611ffd461d71966640fe7bebc0f7fe486f9864f1232ad2e4765c3132ae46e9"
 PRIOR_RESOURCE = {"url": "/local/horus/horus-security-kiosk.js?v=" + PRIOR[:16], "type": "module"}
 OPERATION = "gallery_ready_upgrade"
