@@ -25,6 +25,8 @@ COPY nanit_motion_install.py /nanit_motion_install.py
 COPY nanit_motion_payload/ /nanit_motion_payload/
 COPY reflex_install.py /reflex_install.py
 COPY reflex_payload/ /reflex_payload/
+COPY reflex_suite_install.py /reflex_suite_install.py
+COPY reflex_suite_payload/ /reflex_suite_payload/
 COPY gallery_ingest_install.py /gallery_ingest_install.py
 COPY gallery_ingest_payload/ /gallery_ingest_payload/
 COPY sports_record_upgrade.py /sports_record_upgrade.py
@@ -55,4 +57,5 @@ COPY ambient_upgrade.py /ambient_upgrade.py
 COPY run.sh /run.sh
 RUN chmod 0755 /run.sh
 RUN /opt/horus-venv/bin/python -c "import sys; sys.path.insert(0, '/'); import manager; assert callable(manager.nanit_latency_upgrade.stage); assert callable(manager.illuminated_install.stage); assert callable(manager.illuminated_progress.stage); assert callable(manager.illuminated_title_gate.stage); assert callable(manager.illuminated_eye_only.stage); assert callable(manager.illuminated_renderer_guard.stage); assert callable(manager.illuminated_standby_tv.stage); assert callable(manager.illuminated_readiness.stage); assert callable(manager.illuminated_continuous.stage); assert callable(manager.illuminated_early_progress.stage); assert callable(manager.illuminated_mystery.stage); assert callable(manager.playback_recovery_install.stage); assert callable(manager.playback_dot_install.stage); assert callable(manager.reolink_isolation_install.stage); assert callable(manager.camera_reliability_workflow.approve); assert callable(manager.gallery_upgrade.apply); assert callable(manager.manual_gallery.install); assert callable(manager.gallery_observations.start); assert callable(manager.ambient_upgrade.approve); assert callable(manager.camera_continuity_workflow.approve); assert callable(manager.frontend_efficiency_upgrade.approve); assert callable(manager.gallery_image_recovery.approve); assert callable(manager.guardian_camera_upgrade.approve); assert callable(manager.guardian_camera_upgrade.rollback); assert callable(manager.manual_gallery_upgrade.approve); assert callable(manager.nanit_motion_install.stage); assert callable(manager.reflex_install.stage); assert callable(manager.gallery_ingest_install.stage); assert callable(manager.sports_record_upgrade.approve); assert callable(manager.nanit_watchdog_install.stage); assert callable(manager.nanit_watchdog_frontend.approve); assert callable(manager.gallery_ready_upgrade.approve); assert callable(manager.final_enhancements.stage); assert callable(manager.nanit_ownership_guard.start)"
+RUN /opt/horus-venv/bin/python -c "import sys; sys.path.insert(0, '/'); import reflex_suite_install as suite; assert callable(suite.stage) and callable(suite.rollback_native); suite.candidate()"
 CMD ["/run.sh"]
