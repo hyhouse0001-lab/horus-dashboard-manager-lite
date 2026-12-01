@@ -60,6 +60,12 @@ MAX_IMAGE=4_000_000
 MAX_WORKS=120
 PER_ARTIST=4
 INTERVAL=86400
+# Owner rule: no curated work is shown more than MAX_VIEWS times. After its last allowed showing it is
+# retired (file + catalog entry removed), remembered so it is never fetched again, and the next scan
+# replaces it. The kiosk applies the same cap between scans (horus-security-kiosk galleryEligible).
+MAX_VIEWS=3
+RETIRED=Path("/data/horus-gallery-retired.json")
+MAX_RETIRED=20000
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         return None
@@ -162,14 +168,56 @@ def save_status(status):
         if STATUS.is_symlink(): raise ValueError("unsafe status path")
         assets.atomic(STATUS,json.dumps(status,ensure_ascii=False).encode(),0o600)
 
+def read_retired():
+    try:
+        if RETIRED.is_symlink(): raise ValueError("unsafe retired path")
+        if not RETIRED.exists() or RETIRED.stat().st_size>4_000_000: return {"ids":[],"works":[]}
+        data=json.loads(RETIRED.read_text())
+        return {"ids":[str(x) for x in data.get("ids",[])][-MAX_RETIRED:],"works":[str(x) for x in data.get("works",[])][-MAX_RETIRED:]}
+    except (OSError,ValueError,TypeError,AttributeError):
+        return {"ids":[],"works":[]}
+
+def save_retired(retired):
+    if RETIRED.is_symlink(): raise ValueError("unsafe retired path")
+    assets.atomic(RETIRED,json.dumps({"schema":1,"ids":retired["ids"][-MAX_RETIRED:],"works":retired["works"][-MAX_RETIRED:]}).encode(),0o600)
+
+def retire_overshown(rows,ledger,retired):
+    """Split rows into (kept, retired_rows) using the household display ledger. Pure apart from deletes."""
+    keep,gone=[],[]
+    for r in rows:
+        shown=((ledger or {}).get(r.get("image"),{}) or {}).get("displays",0)
+        (gone if isinstance(shown,int) and shown>=MAX_VIEWS else keep).append(r)
+    for r in gone:
+        retired["ids"].append(r["id"]);retired["works"].append(normalize(r["artist"])+"|"+normalize(r["title"]))
+    return keep,gone
+
 def refresh():
     rows=existing()
     prior=read_status()
-    status={"phase":"running","last_started":now(),"last_completed":prior.get("last_completed"),"cached":len(rows),"added":0,"artists":{},"errors":0}
+    status={"phase":"running","last_started":now(),"last_completed":prior.get("last_completed"),"cached":len(rows),"added":0,"retired":0,"artists":{},"errors":0}
     save_status(status)
+    retired=read_retired()
+    try:
+        import gallery_observations
+        ledger=gallery_observations.read()
+    except Exception as exc:
+        ledger={};LOG.warning("Gallery display ledger unavailable; nothing retired this scan: %s",type(exc).__name__)
+    rows,gone=retire_overshown(rows,ledger,retired)
+    if gone:
+        save_retired(retired)
+        publish(rows)
+        for r in gone:
+            try: path(r["id"]+".jpg").unlink(missing_ok=True)
+            except (ValueError,OSError): LOG.warning("Retired gallery file not removed: %s",r["id"])
+        try:
+            import gallery_observations
+            gallery_observations.forget([r["image"] for r in gone])
+        except Exception as exc: LOG.warning("Gallery ledger prune deferred: %s",type(exc).__name__)
+        status["retired"]=len(gone)
+        LOG.warning("Gallery retired %d works shown %d times",len(gone),MAX_VIEWS)
     LOG.warning("Autonomous gallery scan started: %d verified cached works",len(rows))
-    ids={r["id"] for r in rows}
-    seen={(normalize(r["artist"]),normalize(r["title"])) for r in rows}
+    ids={r["id"] for r in rows}|set(retired["ids"])
+    seen={(normalize(r["artist"]),normalize(r["title"])) for r in rows}|{tuple(w.split("|",1)) for w in retired["works"] if "|" in w}
     counts={}
     for r in rows: counts[normalize(r["artist"])]=counts.get(normalize(r["artist"]),0)+1
     # Source preference: high relevance from the 40-person roster; no random unrelated artists.
@@ -207,6 +255,9 @@ def refresh():
             finally:
                 detail["cached"]=counts.get(key,0);status["cached"]=len(rows);save_status(status)
     publish(rows)
+    # When every roster artist has run out of unseen open-access works the catalog shrinks; the kiosk then
+    # falls back to its least-shown pieces rather than a blank wall, and status says so.
+    status["pool_low"]=len(rows)<MAX_WORKS//4
     status.update(phase="completed_with_errors" if status["errors"] else "completed",last_completed=now(),cached=len(rows))
     save_status(status)
     LOG.warning("Autonomous gallery refresh completed: %d cached, %d added, %d source errors",len(rows),status["added"],status["errors"])

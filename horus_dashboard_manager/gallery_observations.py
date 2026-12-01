@@ -47,6 +47,18 @@ def record(data):
         assets.atomic(PATH,json.dumps(rows,sort_keys=True).encode(),0o600)
     return True
 
+def forget(keys):
+    """Drop retired works from the ledger so its 250-key bound never blocks their replacements."""
+    keys=set(keys)
+    with LOCK:
+        rows=read()
+        if not keys.intersection(rows): return 0
+        n=0
+        for k in list(rows):
+            if k in keys: del rows[k];n+=1
+        assets.atomic(PATH,json.dumps(rows,sort_keys=True).encode(),0o600)
+    return n
+
 def worker():
     from websockets.sync.client import connect
     while True:
