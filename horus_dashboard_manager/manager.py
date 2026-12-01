@@ -37,6 +37,7 @@ import playback_recovery_install
 import playback_dot_install
 import reolink_isolation_install
 import camera_reliability_workflow
+import camera_continuity_workflow
 import illuminated_install
 import illuminated_progress
 import illuminated_title_gate
@@ -1442,7 +1443,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1462,7 +1463,27 @@ def action_link(path, label, secondary=False):
 # See docs/advanced-release-archive.md for the publication and recovery contract.
 # A release supplies id, actions (tuple), render (callable), and applied
 # (read-only callable: True only on verified application, False if pending).
-ACTIVE_ADVANCED_RELEASE = None
+def camera_continuity_applied():
+    row = camera_continuity_workflow.status()
+    if row["phase"] != "installed":
+        return False
+    if not camera_continuity_workflow.version_ready("1.2.5"):
+        return None
+    assets.verify(camera_continuity_workflow.ASSET, asset_bridge.resource)
+    return True
+
+def camera_continuity_card():
+    phase = camera_continuity_workflow.status()["phase"]
+    content = ('<h3>Continuous Camera Intelligence</h3><p>Eight Blink thumbnails, persistent Reolink and Heru preload; existing recovery timing preserved. Motion switching remains disabled pending physical event qualification. Heru source IP verification is separate.</p><p>Transaction: ' + html.escape(phase) + '</p>')
+    if phase == "new":
+        content += form_button("/camera-continuity-apply", "Approve & Apply")
+    if phase in ("restart_requested", "rollback_requested"):
+        content += form_button("/camera-continuity-resume", "Resume verification")
+    if phase in ("installed", "staging_blocked", "activation_blocked", "restart_requested", "preparing"):
+        content += form_button("/camera-continuity-rollback", "Restore prior version", danger=True)
+    return '<section class="card">' + content + '</section>'
+
+ACTIVE_ADVANCED_RELEASE = {"id":"continuous-camera-125", "actions":("/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback"), "render":camera_continuity_card, "applied":camera_continuity_applied}
 ADVANCED_RECEIPTS_PATH = "/data/horus_advanced_release_receipts.json"
 ARCHIVED_ADVANCED_ACTIONS = frozenset((
     "/ambient-intelligence-apply",
@@ -1763,7 +1784,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -1902,6 +1923,16 @@ class Handler(BaseHTTPRequestHandler):
                     message = "<p>"+html.escape(status)+"</p>"
                     if route.path=="/gallery-upgrade-rollback":
                         message += "<p>Kiosk refresh accepted.</p>" if refresh_kiosk_after_apply() else "<p>Kiosk refresh unconfirmed.</p>"
+                elif route.path in ("/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback"):
+                    action = {"/camera-continuity-apply":camera_continuity_workflow.approve,
+                              "/camera-continuity-resume":camera_continuity_workflow.resume,
+                              "/camera-continuity-rollback":camera_continuity_workflow.rollback}[route.path]
+                    try:
+                        status = action(github_request, asset_bridge.resource, refresh_kiosk_after_apply, LOCK)
+                    except ValueError as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "Continuous Camera Intelligence"
+                    message = "<p>" + html.escape(status) + "</p><p>Check Advanced for the transaction result. Physical playback and motion tests are separate.</p>"
                 elif route.path in ("/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback"):
                     action = {"/camera-reliability-apply":camera_reliability_workflow.approve,
                               "/camera-reliability-resume":camera_reliability_workflow.resume,
