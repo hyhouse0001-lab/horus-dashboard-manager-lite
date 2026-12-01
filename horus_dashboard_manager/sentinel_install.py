@@ -17,7 +17,7 @@ import reflex_install as reflex
 import reflex_suite_install as prev
 import asset_manager as assets
 
-REF = "8bf9c94455d380215b1890d2c83cafe5ae6e64a7"
+REF = "fa9e101c6f7a7747f1bd7881f8a821feeb8078d8"
 RELEASE = "0.3.57"
 BACKUP = Path("/data/horus-sentinel.before")
 PAYLOAD = Path(__file__).with_name("sentinel_payload")
@@ -27,7 +27,7 @@ BLINK_CHANGED = {
     "__init__.py": ("54a4efac65086bcfe1c0021256368698f5765f5b", 85779),
     "manifest.json": ("acff20630d0005da5146a84943589a85c82dec66", 299),
     "services.yaml": ("91f90cd7d9140a558f4c1b0cafad244e3205aa49", 2617),
-    "health.py": ("bc2b5fd5e65a965c00cf12cb006b405d19f84089", 25497),
+    "health.py": ("5bef67f552d1099478d817cedad320cfd0f3cef6", 26329),
 }
 BLINK_NEW = {**prev.BLINK_NEW, **BLINK_CHANGED}
 ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 385030,
