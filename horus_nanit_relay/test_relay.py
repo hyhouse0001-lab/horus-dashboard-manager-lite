@@ -151,5 +151,102 @@ class EnrollmentPageTests(unittest.TestCase):
             self.assertEqual(json.loads((Path(folder)/"session.json").read_text())["authToken"], "fake-access")
             self.assertEqual((Path(folder)/"session.json").stat().st_mode & 0o777, 0o600)
 
-if __name__=="__main__":
+class SupervisorTests(unittest.TestCase):
+    """v0.1.8: a child exit restarts only that child, with bounded backoff, never a storm."""
+    def setUp(self):
+        from run import Supervisor
+        self.now = [0.0]
+        self.events = []
+        self.spawned = []
+        class Proc:
+            def __init__(p, name): p.name, p.returncode = name, None
+            def poll(p): return p.returncode
+            def terminate(p): p.returncode = -15
+            def kill(p): p.returncode = -9
+        def spawn(args, env=None):
+            proc = Proc(args[0]); self.spawned.append(proc); return proc
+        self.sup = Supervisor({"nanit": (["nanit"], {"X": "1"}), "go2rtc": (["go2rtc"], None)}, spawn=spawn,
+                              clock=lambda: self.now[0], log=lambda e, **f: self.events.append((e, f)))
+        self.sup.start_all()
+
+    def kill(self, name, code=1):
+        self.sup.procs[name].returncode = code
+
+    def test_only_failed_child_restarts_after_backoff(self):
+        self.now[0] = 30; self.kill("nanit"); self.sup.tick()
+        self.assertEqual(self.events[-1][0], "child_exited")
+        self.assertEqual(self.events[-1][1]["restart_in_s"], 5)
+        self.now[0] = 34; self.sup.tick(); self.assertEqual(len(self.spawned), 2)
+        self.now[0] = 35; self.sup.tick(); self.assertEqual(len(self.spawned), 3)
+        self.assertEqual(self.spawned[-1].name, "nanit")
+        self.assertIsNone(self.sup.procs["go2rtc"].returncode)
+
+    def test_backoff_grows_and_caps(self):
+        steps = []
+        for _ in range(9):
+            self.kill("nanit"); self.sup.tick(); steps.append(self.events[-1][1]["restart_in_s"])
+            self.now[0] = self.sup.due["nanit"]; self.sup.tick(); self.now[0] += 1
+        self.assertEqual(steps[:6], [5, 15, 30, 60, 120, 300])
+        self.assertTrue(all(s <= 300 for s in steps))
+
+    def test_stable_run_resets_backoff(self):
+        self.kill("nanit"); self.sup.tick(); self.now[0] = self.sup.due["nanit"]; self.sup.tick()
+        self.now[0] += 600
+        self.kill("nanit"); self.sup.tick()
+        self.assertEqual(self.events[-1][1]["restart_in_s"], 5)
+
+    def test_rolling_hour_cap_resumes_after_six_hour_outage(self):
+        for _ in range(12):
+            self.kill("go2rtc"); self.sup.tick()
+            self.now[0] = self.sup.due["go2rtc"]; self.sup.tick()
+        self.kill("go2rtc"); self.sup.tick()
+        self.assertEqual(len(self.sup.history["go2rtc"]), 12)
+        due = self.sup.due["go2rtc"]
+        self.now[0] = due - .1; self.sup.tick()
+        self.assertIsNotNone(self.sup.procs["go2rtc"].returncode)
+        self.now[0] = due; self.sup.tick()
+        self.assertIsNone(self.sup.procs["go2rtc"].returncode)
+        for _ in range(21600):
+            self.kill("go2rtc"); self.sup.tick()
+            self.now[0] += 1
+            self.sup.tick()
+            self.assertLessEqual(len(self.sup.history["go2rtc"]), 12)
+        if "go2rtc" in self.sup.due:
+            self.now[0] = self.sup.due["go2rtc"]; self.sup.tick()
+        self.assertIsNone(self.sup.procs["go2rtc"].returncode)
+
+    def test_live_but_silent_output_escalates_one_child(self):
+        self.now[0] = 60; self.sup.note_probe(False); self.sup.tick()
+        self.now[0] = 120; self.sup.note_probe(False); self.sup.tick()
+        self.assertEqual(self.events[-1][0], "media_silence_recovery")
+        self.assertEqual(self.events[-1][1]["child"], "go2rtc")
+        self.assertIsNone(self.sup.procs["nanit"].returncode)
+        self.sup.tick()
+        self.now[0] = self.sup.due["go2rtc"]; self.sup.tick()
+        self.now[0] = 180; self.sup.note_probe(False); self.sup.tick()
+        self.now[0] = 240; self.sup.note_probe(False); self.sup.tick()
+        self.assertEqual(self.events[-1][1]["child"], "nanit")
+        self.assertIsNone(self.sup.procs["go2rtc"].returncode)
+
+    def test_fresh_video_cancels_silence_recovery(self):
+        self.now[0] = 60; self.sup.note_probe(False); self.sup.tick()
+        self.now[0] = 120; self.sup.note_probe(True); self.sup.tick()
+        self.now[0] = 180; self.sup.note_probe(False); self.sup.tick()
+        self.assertEqual(len(self.spawned), 2)
+        self.assertFalse(self.sup.terminating)
+
+    def test_diag_lines_are_json_and_credential_free(self):
+        from run import diag
+        import io, contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            diag("child_exited", child="nanit", code=1, secret=None)
+        line = buf.getvalue().strip()
+        self.assertTrue(line.startswith("HORUS_NANIT "))
+        row = json.loads(line[len("HORUS_NANIT "):])
+        self.assertEqual(row["event"], "child_exited")
+        self.assertNotIn("secret", row)
+
+
+if __name__ == '__main__':
     unittest.main()
