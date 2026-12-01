@@ -153,7 +153,7 @@ class AureusUpgradeTests(unittest.TestCase):
         self.assertEqual(release["actions"], ("/aureus-apply",))
         for action in ("/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback"):
             self.assertNotIn(action, manager.ARCHIVED_ADVANCED_ACTIONS)
-        self.assertTrue(release["id"].startswith("aureus-frontend-1.0.3@"))
+        self.assertTrue(release["id"].startswith("aureus-frontend-1.0.4@"))
         self.assertNotIn("/aureus-apply", manager.ARCHIVED_ADVANCED_ACTIONS)
         with patch.object(manager, "aureus_prerequisite", return_value=True):
             self.assertIn("No Home Assistant restart", release["render"]())
