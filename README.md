@@ -1,5 +1,7 @@
 # HORUS Dashboard Manager Lite
 
+**Engineering standard (permanent):** every DBM, add-on or installer change must pass the [Integration & Redundancy Assessment](docs/ENGINEERING_STANDARD.md) before implementation (KEEP / COMPLEMENT / CONSOLIDATE / CORRECT / RETIRE).
+
 A narrowly scoped Home Assistant add-on for **Fuller Family Test** only. Version **0.2.4** supports authenticated live read, private GitHub snapshot sync, reviewable proposed changes, user-approved Lovelace writes, local backup, verification, and rollback.
 
 **No dashboard code copy/paste required.** The user does a one-time, narrowly scoped GitHub token setup in the add-on configuration and explicitly approves deployments in the Web UI.
