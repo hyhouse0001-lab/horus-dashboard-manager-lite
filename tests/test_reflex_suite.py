@@ -87,4 +87,19 @@ class Installer(unittest.TestCase):
         from threading import RLock
         with self.assertRaises(ValueError):suite.approve_frontend(None,None,RLock(),lambda:False)
 
+    def test_approval_does_not_run_before_predecessor_verified(self):
+        from threading import RLock
+        from unittest.mock import Mock
+        with patch.object(suite,"phase",return_value="recovery_required"), patch.object(suite,"stage") as stage:
+            with self.assertRaises(ValueError):suite.apply(None,None,RLock(),Mock())
+            stage.assert_not_called()
+
+    def test_config_failure_rolls_back_native_before_frontend(self):
+        from threading import RLock
+        from unittest.mock import Mock
+        with patch.object(suite,"phase",return_value="new"), patch.object(suite,"stage"), patch.object(suite,"rollback_native") as rollback, patch.object(suite,"approve_frontend") as frontend:
+            with self.assertRaises(ValueError):suite.apply(None,None,RLock(),Mock(side_effect=ValueError("configuration invalid")))
+            rollback.assert_called_once()
+            frontend.assert_not_called()
+
 if __name__=="__main__":unittest.main()
