@@ -15,11 +15,11 @@ import asset_manager as assets
 
 STATE = Path("/data/horus-aureus-frontend.json")
 SOURCE_BRANCH = "feat/aureus-security-20261201"
-ASSET = {"ref": "489c52093894ec40c8c830731302eefcf23faeaf", "files": [{"path": "horus-security-kiosk.js", "size": 352432,
-         "sha256": "7a1fcfd631e1238138ea1d8511c59985c5a98f2fab4944986853211e0edb6b85", "register": True}]}
+ASSET = {"ref": "952154b9633f319983282f4650b7c255c7a5fae4", "files": [{"path": "horus-security-kiosk.js", "size": 351788,
+         "sha256": "53177104525ed0f16f576be123acc1aaed32173de8e0f28c49a7053c23886e5c", "register": True}]}
 PRIOR = "edbae3cced719f1fac7c9977dd6105ea6b6d6be97bdd823da9db007ca4bbcd00"  # Continuous Camera 1.2.5
 PRIOR_RESOURCE = {"url": "/local/horus/horus-security-kiosk.js?v=" + PRIOR[:16], "type": "module"}
-RELEASE_ID = "aureus-frontend-1.0.4@" + ASSET["ref"]
+RELEASE_ID = "aureus-frontend-1.0.5@" + ASSET["ref"]
 
 
 def status():
