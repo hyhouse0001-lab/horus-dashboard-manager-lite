@@ -19,21 +19,21 @@ import reflex_suite_install as prev
 import asset_manager as assets
 import sentinel_illuminated as illuminated
 
-REF = "fa9e101c6f7a7747f1bd7881f8a821feeb8078d8"
+REF = "500444dedc2af7d64407f4f23123bb82dcd4f234"
 RELEASE = "0.3.57"
 BACKUP = Path("/data/horus-sentinel.before")
 PAYLOAD = Path(__file__).with_name("sentinel_payload")
 NANIT = prev.NANIT
 NANIT_FILES = ("__init__.py", "manifest.json", "reflex.py", "timing.py", "services.yaml")
 BLINK_CHANGED = {
-    "__init__.py": ("54a4efac65086bcfe1c0021256368698f5765f5b", 85779),
+    "__init__.py": ("da0bddaaced5ba57365c9e3f4ced978ce0f4385e", 89087),
     "manifest.json": ("acff20630d0005da5146a84943589a85c82dec66", 299),
-    "services.yaml": ("91f90cd7d9140a558f4c1b0cafad244e3205aa49", 2617),
-    "health.py": ("5bef67f552d1099478d817cedad320cfd0f3cef6", 26329),
+    "services.yaml": ("4098a4160b3edc2ad08c29e8e79b0e62bab814c9", 2766),
+    "health.py": ("9dc630e37a6a4cff2976dc6fd736f2b07e26af42", 28701),
 }
 BLINK_NEW = {**prev.BLINK_NEW, **BLINK_CHANGED}
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 385030,
-    "sha256": "949a59dd92a7b81ac846fee094e07cec589045da4232565e96c5a120d74b18ba", "register": True}]}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 388833,
+    "sha256": "d53981243510bae887aa1369d4836590cfb8d1313cccbb16645376543735fcdb", "register": True}]}
 PRIOR = prev.ASSET["files"][0]["sha256"]
 PRIOR_RESOURCE = {"url": "/local/horus/horus-security-kiosk.js?v=" + PRIOR[:16], "type": "module"}
 OPERATION = "sentinel_candidate"

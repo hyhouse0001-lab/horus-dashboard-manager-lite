@@ -1765,7 +1765,8 @@ def sentinel_phase():
 
 def sentinel_card():
     return ('<section class="card"><h3>Project SENTINEL — camera health &amp; battery-aware recovery</h3><p>Blink camera health classification, '
-            'battery-aware pausing of dead or offline cameras, per-camera circuit breakers, an automatic reload budget, gallery artwork quarantine '
+            'battery-conscious streaming (Saver, recommended default; On and Off retained), targeted single-camera recovery before any shared reload, '
+            'per-camera circuit breakers and a reload budget, bounded ILLUMINATED startup with an honest degraded release, gallery artwork quarantine '
             'and the missing Nanit motion services description. Reolink and Nanit relay untouched. Core configuration validation and one Core restart are '
             'included in Approve &amp; Apply. Ensure alternate nursery monitoring before approval.</p><div class="actions">'
             + form_button("/sentinel-apply", "Approve & Apply") + '</div></section>')
