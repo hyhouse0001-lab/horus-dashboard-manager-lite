@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import asset_manager as assets
 import asset_bridge
 import gallery_import
+import manual_gallery
 import gallery_curator
 import nanit_ownership_guard
 import gallery_observations
@@ -1862,6 +1863,8 @@ class Handler(BaseHTTPRequestHandler):
                     observations = {"status":"ledger unavailable"}
                 diagnostics = "<h2>Artwork display history</h2><p>Counts are observed kiosk displays since this upgrade, not historical totals.</p><pre>" + html.escape(json.dumps(observations,ensure_ascii=False,indent=2)) + "</pre>"
                 diagnostics += "<h2>Gallery health</h2><pre>" + html.escape("\n".join(originals)) + "</pre><h2>Autonomous curator</h2><pre>" + html.escape(json.dumps(curator,ensure_ascii=False,indent=2)) + "</pre>"
+                manual_count=len(manual_gallery.read_catalog())
+                diagnostics += '<h2>The Fuller Collection</h2><p>Additional owner-approved works: '+str(manual_count)+'. Upload a private prepared artwork ZIP to append works; autonomous mode is off by default. The original five works remain separate.</p><form method="post" action="manual-gallery-import" enctype="multipart/form-data"><input type="hidden" name="csrf" value="'+html.escape(CSRF,quote=True)+'"><input required type="file" name="artwork" accept=".zip"><button type="submit">Add approved artwork</button></form>'
                 self.show(200, "Private Living Gallery", "<p>Verified artwork: " + str(verified) + " / 5. Upload the approved Collection 001 ZIP. Images stay on your HA Green.</p>" + diagnostics + '<form method="post" action="gallery-import" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '"><input required type="file" name="artwork" accept=".zip"><button type="submit">Install Collection 001</button></form><div class="actions">' + action_link("./", "Back") + "</div>")
             except assets.AssetError as exc:
                 self.show(409, "Gallery unavailable", "<p>" + html.escape(str(exc)) + "</p>")
@@ -1934,6 +1937,20 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return
         route = urlsplit(self.path)
+        if route.path == "/manual-gallery-import" and not route.query and not route.fragment:
+            try:
+                size = int(self.headers.get("Content-Length","0"))
+                if not 1 <= size <= manual_gallery.MAX_BYTES + 8192:
+                    raise assets.AssetError("Invalid artwork upload size")
+                self.connection.settimeout(30)
+                raw = gallery_import.parse_form(self.headers.get("Content-Type",""),self.rfile.read(size),CSRF)
+                with LOCK:
+                    count=manual_gallery.install(raw)
+                self.show(200,"Private artwork added","<p>Verified "+str(count)+" submitted works in the local catalog. Existing originals are preserved.</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
+            except Exception as exc:
+                detail=str(exc) if isinstance(exc,assets.AssetError) else "Private artwork import failed"
+                self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
+            return
         if route.path == "/gallery-import" and not route.query and not route.fragment:
             try:
                 size = int(self.headers.get("Content-Length","0"))
@@ -2358,7 +2375,14 @@ if __name__ == "__main__":
         LOG.warning("HORUS Dad iPad battery migration not verified: %s", type(exc).__name__)
     install_quiet_exit_once()
     install_doorbell_once()
-    gallery_curator.start()
+    # Owner prefers private manual collection. Preserve curator files and allow explicit future opt-in.
+    try:
+        with open("/data/options.json", encoding="utf-8") as handle:
+            autonomous = json.load(handle).get("gallery_autonomous_enabled") is True
+    except (OSError, ValueError, AttributeError):
+        autonomous = False
+    if autonomous:
+        gallery_curator.start()
     nanit_ownership_guard.start()
     gallery_observations.start()
     threading.Thread(target=watchdog_worker,name='horus-kiosk-watchdog',daemon=True).start()
