@@ -66,9 +66,19 @@ class ScopeTests(unittest.TestCase):
             request.assert_not_called()
 
     def test_advanced_empty_after_dedicated_dbm_update(self):
-        self.assertEqual(manager.advanced_install_cards(), [])
-        self.assertIn("No pending updates", manager.advanced_install_markup())
-        self.assertNotIn("ILLUMINATED", manager.advanced_install_markup())
+        with patch.object(manager, "ACTIVE_ADVANCED_RELEASE", None):
+            self.assertEqual(manager.advanced_install_cards(), [])
+            self.assertIn("No pending updates", manager.advanced_install_markup())
+            self.assertNotIn("ILLUMINATED", manager.advanced_install_markup())
+
+    def test_continuity_card_is_only_pending_release(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(manager, "ADVANCED_RECEIPTS_PATH", str(pathlib.Path(folder) / "receipts.json")), patch.object(manager.camera_continuity_workflow, "status", return_value={"phase":"new"}):
+                cards = manager.advanced_install_cards()
+                self.assertEqual(len(cards), 1)
+                self.assertIn("Continuous Camera Intelligence", cards[0])
+                self.assertIn("Approve &amp; Apply", cards[0])
+                self.assertNotIn("ILLUMINATED", cards[0])
 
     def test_single_release_disappears_only_after_verified_completion(self):
         applied = Mock(return_value=False)
@@ -263,7 +273,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.44", manifest)
+        self.assertIn("version: 0.3.45", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
@@ -281,7 +291,7 @@ class ScopeTests(unittest.TestCase):
         handler.allowed = Mock(return_value=True)
         handler.show = Mock()
         handler.path = "/"
-        with patch.object(manager, "github_token", return_value="test"), patch.object(manager, "state_read", return_value={}), patch.object(manager.assets, "pending", return_value=False):
+        with patch.object(manager, "github_token", return_value="test"), patch.object(manager, "state_read", return_value={}), patch.object(manager.assets, "pending", return_value=False), patch.object(manager, "ACTIVE_ADVANCED_RELEASE", None):
             handler.do_GET()
         status, title, markup = handler.show.call_args.args
         self.assertEqual(status, 200)
