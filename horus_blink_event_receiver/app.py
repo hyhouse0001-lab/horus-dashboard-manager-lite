@@ -83,12 +83,51 @@ def deliver(event, now=None, request=ha_request):
     request("/services/script/turn_on", {"entity_id": SCRIPT})
     return True
 
+# Observation only: no camera controls, no streaming calls, and no polling.
+MOTION_CAMERAS = {
+    "front door bell": "doorbell",
+    "back door": "backdoor",
+    "side of house": "side",
+    "driveway 1": "driveway1",
+    "driveway 2": "driveway2",
+    "cellar doors": "cellar",
+    "back of house": "backhouse",
+    "front of house": "fronthouse",
+}
+
+def deliver_motion(event, now=None, request=ha_request):
+    now = time.time() if now is None else now
+    if not isinstance(event, dict) or event.get("schema_version") != 1 or event.get("source") != "blink_live_events":
+        return False
+    if event.get("classification") != "camera_motion" or event.get("event_type") not in ("pir", "cv_motion", "cam2sm_motion"):
+        return False
+    name = event.get("camera_name")
+    key = MOTION_CAMERAS.get(name.strip().casefold()) if isinstance(name, str) else None
+    identifier = event.get("event_id")
+    received = epoch(event.get("received_at"))
+    if not key or not isinstance(identifier, str) or len(identifier) != 64 or any(c not in "0123456789abcdef" for c in identifier):
+        return False
+    if received is None or not -1 <= now - received <= MAX_AGE:
+        return False
+    occurred = epoch(event.get("created_at")) or epoch(event.get("provider_timestamp"))
+    # Missing or old provider time is observable but will not trigger the dashboard.
+    request("/events/horus_blink_motion_observed", {
+        "key": key, "source": "blink_live_events", "event_id": identifier,
+        "received_at": datetime.fromtimestamp(received, timezone.utc).isoformat(),
+        "occurred_at": datetime.fromtimestamp(occurred, timezone.utc).isoformat() if occurred is not None else None,
+    })
+    return True
+
 class DirectDelivery:
     """Upstream worker calls this instead of a network webhook. No external listener."""
     def __init__(self, url, timeout_seconds=5):
         if url != DUMMY:
             raise ValueError("Only fixed internal bridge is allowed")
     def send(self, event):
+        if isinstance(event, dict) and event.get("classification") == "camera_motion":
+            if deliver_motion(event):
+                print("HORUS Blink motion observation delivered", flush=True)
+            return
         if deliver(event):
             print("HORUS front doorbell press delivered to existing script", flush=True)
 

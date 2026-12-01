@@ -1,7 +1,7 @@
 name: HORUS Blink Event Receiver
-version: 0.1.0
+version: 0.1.1
 slug: horus_blink_event_receiver
-description: Independent Blink doorbell press backup for the existing kiosk camera overlay
+description: Independent Blink doorbell press backup and passive motion observation pilot
 url: https://github.com/hyhouse0001-lab/horus-dashboard-manager-lite
 arch:
   - aarch64

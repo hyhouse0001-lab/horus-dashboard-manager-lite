@@ -38,3 +38,26 @@ class ReceiverTests(unittest.TestCase):
     def test_no_other_webhook(self):
         with self.assertRaises(ValueError):
             app.DirectDelivery("https://example.com/api/webhook/anything")
+
+    def test_motion_observes_without_camera_or_script_calls(self):
+        request = Mock()
+        for camera, key in app.MOTION_CAMERAS.items():
+            request.reset_mock()
+            self.assertTrue(app.deliver_motion(event(classification="camera_motion", event_type="pir",
+                camera_name=camera, created_at=stamp(NOW-1)), NOW, request))
+            request.assert_called_once()
+            path, payload = request.call_args.args
+            self.assertEqual(path, "/events/horus_blink_motion_observed")
+            self.assertEqual(payload["key"], key)
+            self.assertEqual(payload["occurred_at"], stamp(NOW-1))
+    def test_motion_unknown_and_stale_rejected(self):
+        for extra in ({"camera_name":"unknown"}, {"received_at":stamp(NOW-31)}, {"event_id":"bad"}, {"event_type":"button_press"}):
+            args = dict(classification="camera_motion", event_type="pir", camera_name="Front of House")
+            args.update(extra)
+            request=Mock()
+            self.assertFalse(app.deliver_motion(event(**args), NOW, request))
+            request.assert_not_called()
+    def test_motion_without_timestamp_is_observation_only(self):
+        request=Mock()
+        self.assertTrue(app.deliver_motion(event(classification="camera_motion",event_type="pir",camera_name="Front of House"),NOW,request))
+        self.assertIsNone(request.call_args.args[1]["occurred_at"])
