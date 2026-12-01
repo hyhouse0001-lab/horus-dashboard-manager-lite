@@ -49,6 +49,7 @@ import nanit_motion_install
 import gallery_ingest_install
 import sports_record_upgrade
 import nanit_watchdog_frontend
+import gallery_ready_upgrade
 import nanit_watchdog_install
 import final_enhancements
 import illuminated_install
@@ -1456,7 +1457,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1624,7 +1625,7 @@ GUARDIAN_ADVANCED_RELEASE = {"id": guardian_camera_upgrade.RELEASE_ID, "actions"
 def manual_gallery_phase():
     try:
         phase = manual_gallery_upgrade.effective(asset_bridge.resource)[0]
-        if phase == "waiting" and nanit_watchdog_frontend.applied(asset_bridge.resource):
+        if phase == "waiting" and (nanit_watchdog_frontend.applied(asset_bridge.resource) or gallery_ready_upgrade.applied(asset_bridge.resource)):
             return "installed"
         return phase
     except Exception:
@@ -1644,7 +1645,7 @@ def manual_gallery_card():
             + form_button("/manual-gallery-apply", "Approve & Apply") + '</div></section>')
 
 def manual_gallery_applied():
-    return manual_gallery_upgrade.applied(asset_bridge.resource) or nanit_watchdog_frontend.applied(asset_bridge.resource)
+    return (manual_gallery_upgrade.applied(asset_bridge.resource) or nanit_watchdog_frontend.applied(asset_bridge.resource) or gallery_ready_upgrade.applied(asset_bridge.resource))
 
 MANUAL_GALLERY_ADVANCED_RELEASE = {"id":manual_gallery_upgrade.RELEASE_ID,"actions":("/manual-gallery-apply",),"render":manual_gallery_card,"applied":manual_gallery_applied}
 
@@ -1872,11 +1873,11 @@ class Handler(BaseHTTPRequestHandler):
                         + form_button("/nanit-motion-stage", "Stage motion observer") + form_button("/nanit-motion-rollback", "Restore observer configuration", danger=True) + '</div></div>')
             content += ('<div class="module"><h2>Private Gallery direct import</h2><p>One-time administrator-only transfer service. Stage once and validate/restart Core together with pending native changes. Manual upload remains a fallback.</p><div class="actions">'
                         + form_button("/gallery-ingest-stage", "Stage direct artwork import") + form_button("/gallery-ingest-rollback", "Disable direct artwork import", danger=True) + '</div></div>')
-            content += ('<div class="module"><h2>Final enhancements — Gallery, Nanit &amp; Sports</h2><p>Apply the verified Sports record fallback and +10px upcoming game times; stage both native services for a single Core restart. No restart is requested by this action. If a predecessor does not match, stop and review.</p><div class="actions">'
-                        + form_button("/final-enhancements-stage", "Approve & Stage final enhancements") + form_button("/sports-record-rollback", "Restore Sports frontend", danger=True) + '</div></div>')
+            content += ('<div class="module"><h2>Final enhancements — Gallery, Nanit &amp; Sports</h2><p>Apply the exact Sports correction, routine-independent nursery sound alerts and decoded artwork readiness; retain staged motion and import services for one Core restart. No restart is requested by this action. If a predecessor does not match, stop and review.</p><div class="actions">'
+                        + form_button("/final-enhancements-stage", "Approve & Stage final enhancements") + form_button("/sports-record-rollback", "Restore Sports frontend", danger=True) + form_button("/gallery-ready-rollback", "Restore previous Gallery and nursery alert frontend", danger=True) + '</div></div>')
             content += ('<div class="module"><h2>Native Nanit playback watchdog</h2><p>Detect sustained visible playback stalls; verify the existing local relay and reload only Heru’s Generic Camera. No restart until staging is verified.</p><div class="actions">'
                         + form_button("/nanit-watchdog-stage", "Approve & Stage native Nanit watchdog") + form_button("/nanit-watchdog-rollback", "Restore previous Nanit watchdog", danger=True) + '</div></div>')
-            if manual_gallery_phase() == "installed" and not nanit_watchdog_frontend.applied(asset_bridge.resource):
+            if manual_gallery_phase() == "installed" and not (nanit_watchdog_frontend.applied(asset_bridge.resource) or gallery_ready_upgrade.applied(asset_bridge.resource)):
                 content += ('<div class="module"><h2>Manual Gallery rollback</h2><p>Restore exact GUARDIAN frontend; private artwork files remain.</p><div class="actions">'
                             + form_button("/manual-gallery-rollback", "Restore GUARDIAN frontend", danger=True) + '</div></div>')
             elif guardian_phase() == "installed":
@@ -2014,7 +2015,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -2155,7 +2156,7 @@ class Handler(BaseHTTPRequestHandler):
                         message += "<p>Kiosk refresh accepted.</p>" if refresh_kiosk_after_apply() else "<p>Kiosk refresh unconfirmed.</p>"
                 elif route.path == "/nanit-watchdog-stage":
                     try:
-                        status = nanit_watchdog_frontend.approve(github_request, asset_bridge.resource, refresh_kiosk_after_apply, LOCK, lambda: True)
+                        status = "Nanit reporting retained by verified Gallery readiness successor." if gallery_ready_upgrade.applied(asset_bridge.resource) else nanit_watchdog_frontend.approve(github_request, asset_bridge.resource, refresh_kiosk_after_apply, LOCK, lambda: True)
                         status += " " + nanit_watchdog_install.stage()
                     except (ValueError, OSError) as exc:
                         raise BridgeError(str(exc)) from exc
@@ -2170,10 +2171,24 @@ class Handler(BaseHTTPRequestHandler):
                         raise BridgeError(str(exc)) from exc
                     title = "Nanit watchdog rollback"
                     message = "<p>" + html.escape(status) + "</p>"
+                elif route.path == "/gallery-ready-rollback":
+                    try:
+                        status = gallery_ready_upgrade.rollback(asset_bridge.resource)
+                        refresh_kiosk_after_apply()
+                    except (ValueError, OSError) as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "Gallery readiness rollback"
+                    message = "<p>" + html.escape(status) + "</p>"
                 elif route.path == "/final-enhancements-stage":
                     try:
+                        # Exact frontend and journal prerequisite before touching Sports.
+                        if gallery_ready_upgrade.effective(asset_bridge.resource)[0] not in ("new","installed"):
+                            raise ValueError("Verify the staged native Nanit watchdog frontend before final enhancements")
                         status = final_enhancements.stage(
-                            lambda: sports_record_upgrade.approve(github_request, asset_bridge.resource, refresh_kiosk_after_apply, LOCK, lambda: True))
+                            lambda: sports_record_upgrade.approve(github_request, asset_bridge.resource, None, LOCK, lambda: True))
+                        status += " " + gallery_ready_upgrade.approve(github_request, asset_bridge.resource, None, LOCK,
+                            lambda: nanit_watchdog_frontend.applied(asset_bridge.resource))
+                        status += " Kiosk refresh " + ("accepted." if refresh_kiosk_after_apply() else "unconfirmed.")
                     except (ValueError, OSError) as exc:
                         raise BridgeError(str(exc)) from exc
                     title = "Final enhancements staged"

@@ -7,22 +7,21 @@ from pathlib import Path
 import re
 import asset_manager as assets
 
-ASSET = {"ref": "8ff84c47366104db2c9c0b65c28f1cf0b27faff8", "files": [{
-    "path": "horus-sports-data.js", "size": 16859,
-    "sha256": "d13be005a4c5cd7c1614f2be6c1820e27b15f37f2c15abc66b12e0eb546fd3d9", "register": True}]}
-PRIOR = "a96e72521cc864f436e33b74a7d03a099d3660399a3ee856cb7c10cb368b1185"
+ASSET = {"ref": "6d01d9c25089e4e87a0d17c4a58ce63726621076", "files": [{
+    "path": "horus-sports-data.js", "size": 22486,
+    "sha256": "dc44ff0a39a5042530425e3589a2186b88e091788fda3eb01ca733fd92cc729f", "register": True}]}
+PRIOR = "92adb006c016a05818948d90ddfe15aa5b8cb2258f46389340ee4143ff090d5b"
 PRIOR_RESOURCE = {"url": "/local/horus/horus-sports-data.js?v=" + PRIOR[:16], "type": "module"}
-ALTERNATE_PRIOR = "64f35759646c3af97cfa542a3a0cab1923a310c08509e156bbe9e63370b92a0e"
 OPERATION = "sports_record_upgrade"
 RELEASE_ID = "sports-record-1.0.0@" + ASSET["ref"]
 
 def predecessor(entry):
-    # Only the two known pinned sports sources. Preserve actual resource identity.
+    # Only the exact verified deployed Instant Controls predecessor. Preserve actual resource identity.
     h=entry.get("before")
     old=entry.get("old") or {}
     # Exact known bytes are mandatory. The existing cache-buster need not
     # encode the content digest: the asset journal restores its exact URL.
-    return h in (PRIOR,ALTERNATE_PRIOR) and old.get("type")=="module" and bool(re.fullmatch(r"/local/horus/horus-sports-data\.js(?:\?v=[A-Za-z0-9._-]{1,100})?",old.get("url","")))
+    return h == PRIOR and old.get("type")=="module" and bool(re.fullmatch(r"/local/horus/horus-sports-data\.js(?:\?v=[A-Za-z0-9._-]{1,100})?",old.get("url","")))
 
 def _installed_backup():
     matches = []
@@ -88,6 +87,8 @@ def approve(fetch, resource, refresh, lock, prerequisite):
             except Exception:
                 raise ValueError("Sports install interrupted; use Recover assets or inspect journal") from exc
             raise ValueError("Sports did not verify; exact Sports predecessor restored") from exc
+    if refresh is None:
+        return "Sports standings and larger tipoff verified; kiosk refresh deferred."
     try:
         refreshed = bool(refresh())
     except Exception:
