@@ -40,16 +40,16 @@ func horusRecover(done <-chan struct{}, request horusRequest, fresh horusFresh, 
     if err != nil {
         delay := timing.retry
         if err.Error() == horusLimit {
-            log.Warn().Msg("HORUS relay: camera connection limit; no STOP sent to other sessions")
+            log.Warn().Str("horus_event", "start_limit").Msg("HORUS relay: camera connection limit; no STOP sent to other sessions")
             delay = timing.limit
         } else if err.Error() == "Request timeout" {
-            log.Warn().Msg("HORUS relay: START acknowledgement timed out; ownership unknown; no STOP sent")
+            log.Warn().Str("horus_event", "start_timeout").Msg("HORUS relay: START acknowledgement timed out; ownership unknown; no STOP sent")
         } else {
-            log.Warn().Msg("HORUS relay: START rejected; no STOP sent")
+            log.Warn().Str("horus_event", "start_rejected").Str("reason", err.Error()).Msg("HORUS relay: START rejected; no STOP sent")
         }
         return horusWait(done, delay) && horusActive(done)
     }
-    log.Warn().Msg("HORUS relay: START acknowledged; awaiting incoming media")
+    log.Warn().Str("horus_event", "start_acked").Msg("HORUS relay: START acknowledged; awaiting incoming media")
     deadline := time.Now().Add(timing.startup)
     for horusActive(done) {
         video, _ := fresh()
@@ -59,16 +59,24 @@ func horusRecover(done <-chan struct{}, request horusRequest, fresh horusFresh, 
     var audioMissing time.Time
     nextReport := time.Now()
     wasDegraded := false
+    sawVideo := false
     for horusActive(done) {
         video, audio := fresh()
         if !video {
-            log.Warn().Msg("HORUS relay: video missing or stalled")
+            if !sawVideo {
+                // Acknowledged but never received: the camera may be pushing to another
+                // receiver (e.g. a second Home Assistant integration holding the push target).
+                log.Warn().Str("horus_event", "start_acked_no_media").Msg("HORUS relay: START acknowledged but no media arrived; push may be held by another receiver")
+            } else {
+                log.Warn().Str("horus_event", "media_stalled").Msg("HORUS relay: video missing or stalled")
+            }
             break
         }
+        sawVideo = true
         if audio {
             audioMissing = time.Time{}
             if wasDegraded || !time.Now().Before(nextReport) {
-                log.Warn().Msg("HORUS relay: fresh incoming audio and video packets verified")
+                log.Warn().Str("horus_event", "media_verified").Msg("HORUS relay: fresh incoming audio and video packets verified")
                 nextReport = time.Now().Add(timing.report)
             }
             wasDegraded = false
@@ -76,10 +84,10 @@ func horusRecover(done <-chan struct{}, request horusRequest, fresh horusFresh, 
             if audioMissing.IsZero() {
                 audioMissing = time.Now()
                 wasDegraded = true
-                log.Warn().Msg("HORUS relay: video fresh; audio degraded; preserving video during grace period")
+                log.Warn().Str("horus_event", "audio_degraded").Msg("HORUS relay: video fresh; audio degraded; preserving video during grace period")
             }
             if time.Since(audioMissing) >= timing.audioGrace {
-                log.Warn().Msg("HORUS relay: persistent audio loss; attempting owned-session recovery")
+                log.Warn().Str("horus_event", "audio_lost").Msg("HORUS relay: persistent audio loss; attempting owned-session recovery")
                 break
             }
         }
@@ -88,9 +96,9 @@ func horusRecover(done <-chan struct{}, request horusRequest, fresh horusFresh, 
     if !horusActive(done) { return false }
     // START was acknowledged on this same generation. No STOP after cancellation.
     if err := request(client.Streaming_STOPPED); err != nil {
-        log.Warn().Msg("HORUS relay: own-session STOP not acknowledged; invalidating control generation")
+        log.Warn().Str("horus_event", "own_stop_unacked").Msg("HORUS relay: own-session STOP not acknowledged; invalidating control generation")
     } else {
-        log.Warn().Msg("HORUS relay: own-session STOP acknowledged; renewing control generation")
+        log.Warn().Str("horus_event", "own_stop_acked").Msg("HORUS relay: own-session STOP acknowledged; renewing control generation")
     }
     return horusWait(done, timing.retry) && horusActive(done)
 }
@@ -112,7 +120,7 @@ func runHORUSStream(done <-chan struct{}, target string, conn *client.WebsocketC
     fresh := func() (bool,bool) { return rtmpserver.HORUSMediaFresh(uid, 15*time.Second) }
     timing := horusTiming{time.Second, 30*time.Second, 5*time.Second, time.Minute, time.Minute, 90*time.Second}
     if horusRecover(done, request, fresh, timing) && horusActive(done) {
-        log.Warn().Msg("HORUS relay: requesting fresh control WebSocket")
+        log.Warn().Str("horus_event", "control_renew").Msg("HORUS relay: requesting fresh control WebSocket")
         conn.HORUSReconnect()
     }
 }

@@ -153,3 +153,65 @@ class EnrollmentPageTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+
+class SupervisorTests(unittest.TestCase):
+    """v0.1.8: a child exit restarts only that child, with bounded backoff, never a storm."""
+    def setUp(self):
+        from run import Supervisor
+        self.now = [0.0]
+        self.events = []
+        self.spawned = []
+        class Proc:
+            def __init__(p, name): p.name, p.returncode = name, None
+            def poll(p): return p.returncode
+        def spawn(args, env=None):
+            proc = Proc(args[0]); self.spawned.append(proc); return proc
+        self.sup = Supervisor({"nanit": (["nanit"], {"X": "1"}), "go2rtc": (["go2rtc"], None)}, spawn=spawn,
+                              clock=lambda: self.now[0], log=lambda e, **f: self.events.append((e, f)))
+        self.sup.start_all()
+
+    def kill(self, name, code=1):
+        self.sup.procs[name].returncode = code
+
+    def test_only_failed_child_restarts_after_backoff(self):
+        self.now[0] = 30; self.kill("nanit"); self.sup.tick()
+        self.assertEqual(self.events[-1][0], "child_exited")
+        self.assertEqual(self.events[-1][1]["restart_in_s"], 15)   # second step: ran < stable window
+        self.now[0] = 44; self.sup.tick(); self.assertEqual(len(self.spawned), 2)
+        self.now[0] = 45; self.sup.tick(); self.assertEqual(len(self.spawned), 3)
+        self.assertEqual(self.spawned[-1].name, "nanit")
+        self.assertIsNone(self.sup.procs["go2rtc"].returncode)
+
+    def test_backoff_grows_and_caps(self):
+        steps = []
+        for _ in range(9):
+            self.kill("nanit"); self.sup.tick(); steps.append(self.events[-1][1]["restart_in_s"])
+            self.now[0] = self.sup.due["nanit"]; self.sup.tick(); self.now[0] += 1
+        self.assertEqual(steps[:6], [15, 30, 60, 120, 300, 300])
+        self.assertTrue(all(s <= 300 for s in steps))
+
+    def test_stable_run_resets_backoff(self):
+        self.kill("nanit"); self.sup.tick(); self.now[0] = self.sup.due["nanit"]; self.sup.tick()
+        self.now[0] += 600
+        self.kill("nanit"); self.sup.tick()
+        self.assertEqual(self.events[-1][1]["restart_in_s"], 5)
+
+    def test_more_than_hourly_budget_holds_longest_step(self):
+        for _ in range(13):
+            self.kill("go2rtc"); self.sup.tick(); self.now[0] = self.sup.due["go2rtc"]; self.sup.tick()
+        self.kill("go2rtc"); self.sup.tick()
+        self.assertEqual(self.events[-1][1]["restart_in_s"], 300)
+        self.assertGreater(self.events[-1][1]["restarts_last_hour"], 12)
+
+    def test_diag_lines_are_json_and_credential_free(self):
+        from run import diag
+        import io, contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            diag("child_exited", child="nanit", code=1, secret=None)
+        line = buf.getvalue().strip()
+        self.assertTrue(line.startswith("HORUS_NANIT "))
+        row = json.loads(line[len("HORUS_NANIT "):])
+        self.assertEqual(row["event"], "child_exited")
+        self.assertNotIn("secret", row)
