@@ -38,13 +38,14 @@ def analyze_packets(report):
                             and any(video and p.get("stream_index") == video.get("index") for p in report.get("packets", []))),
     }
 
-def monitor_output(stop, password):
+def monitor_output(stop, password, note_video=None):
     # Probe the same RTSP endpoint as the test player, not a second camera session.
     # Wait for publisher startup. Never print the URL, password, stderr or packet payload.
     if stop.wait(15):
         return
     while not stop.is_set():
         p = None
+        video_ok = False
         try:
             start = time.monotonic()
             url = "rtsp://heru_trial:" + password + "@127.0.0.1:8554/nanit"
@@ -61,6 +62,8 @@ def monitor_output(stop, password):
                     if p.returncode == 0:
                         result = analyze_packets(json.loads(output))
                         result["wall_sample_s"] = round(time.monotonic()-start, 1)
+                        # Missing audio is degraded, not a video outage.
+                        video_ok = result["video_codec"] == "h264" and result["video_packets"] > 0
                         print("HORUS outgoing RTSP sample: " + json.dumps(result), flush=True)
                     else:
                         print("HORUS outgoing RTSP sample: probe failed", flush=True)
@@ -76,5 +79,7 @@ def monitor_output(stop, password):
             if p is not None and p.poll() is None:
                 p.kill()
                 p.communicate()
+        if note_video is not None and not stop.is_set():
+            note_video(video_ok)
         if stop.wait(45):
             return
