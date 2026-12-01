@@ -66,6 +66,8 @@ CYCLE=900              # reserve check / retirement cadence (15 min)
 # transaction (catalog entry removed, file moved to quarantine, permanent history entry written) and
 # never fetched again. The kiosk enforces the same cap and shows an interlude rather than a 4th showing.
 MAX_VIEWS=3
+# Owner deferred the strict cap. Keep experimental retirement code inactive; discovery is independent.
+STRICT_VIEW_CAP=False
 SHOW_MS=10*60*1000     # one showing on the kiosk (ambient_rotate_minutes)
 PROTECT_MS=2*SHOW_MS   # never retire a work displayed this recently (it may be on the wall now)
 SHOWINGS_PER_DAY=144   # 24 h / 10 min
@@ -357,8 +359,9 @@ def shown_map(ledger):
 
 # ---------------------------------------------------------------- replenishment
 def replenish(rows,ledger,hist,status,progress,now_s):
-    eligible=lambda: [r for r in rows if shown(ledger,r["image"])<MAX_VIEWS]
-    if len(eligible())>=RESERVE_LOW and not status.get("full_scan_due"): return rows
+    eligible=lambda: [r for r in rows if not STRICT_VIEW_CAP or shown(ledger,r["image"])<MAX_VIEWS]
+    target=RESERVE_FILL if STRICT_VIEW_CAP else MAX_WORKS
+    if len(eligible()) >= (RESERVE_LOW if STRICT_VIEW_CAP else target) and not status.get("full_scan_due"): return rows
     ids={r["id"] for r in rows}|set(hist["works"])
     keys={work_key(r["artist"],r["title"],r.get("year")) for r in rows}|{h.get("key") for h in hist["works"].values() if h.get("key")}
     hashes={r.get("sha256") for r in rows}|{(h.get("row") or {}).get("sha256") for h in hist["works"].values()}
@@ -368,7 +371,7 @@ def replenish(rows,ledger,hist,status,progress,now_s):
     for artist in ARTISTS:
         akey=normalize(artist)
         for src in SOURCES:
-            if len(eligible())>=RESERVE_FILL or len(rows)>=MAX_WORKS or pages>=PAGE_BUDGET: break
+            if len(eligible())>=target or len(rows)>=MAX_WORKS or pages>=PAGE_BUDGET: break
             if counts.get(akey,0)>=PER_ARTIST: break
             name=src.__name__;ck=name+"|"+akey
             if progress["cooldown"].get(name,0)>now_s: continue
@@ -415,16 +418,24 @@ def cycle(full=False,now_s=None):
     status={"phase":"running","last_started":now(),"last_completed":prior.get("last_completed"),"last_full_scan":prior.get("last_full_scan"),"added":0,"retired":0,"duplicates":0,"errors":0,"artists":{},"rate_limited":{},"full_scan_due":full}
     save_status(status)
     try:
-        recover()
-        hist=read_retired()
-        if hist.get("restored_from_backup"): status["retired_history"]="restored_from_backup"
-        ledger=_ledger()
+        if STRICT_VIEW_CAP:
+            recover()
+            hist=read_retired()
+            if hist.get("restored_from_backup"): status["retired_history"]="restored_from_backup"
+            ledger=_ledger()
+        else:
+            # No cap enforcement, deletion, quarantine cleanup or dependency on display counts.
+            # Do not silently discard an older interrupted retirement journal.
+            if _safe(JOURNAL).exists():
+                raise LedgerUnreadable("pending retirement journal requires inspection")
+            hist={"schema":2,"works":{}}
+            ledger={}
     except LedgerUnreadable as exc:
         # Fail closed: no retirement and no fetching (could otherwise re-fetch a retired work).
         status.update(phase="blocked",blocked=str(exc),last_completed=prior.get("last_completed"));save_status(status)
         LOG.warning("Gallery curator blocked: %s",exc);return status
     rows=existing()
-    gone=select_retirements(rows,ledger,now_ms)
+    gone=select_retirements(rows,ledger,now_ms) if STRICT_VIEW_CAP else []
     if gone:
         rows=retire(rows,gone,ledger);status["retired"]=len(gone)
         LOG.warning("Gallery retired %d works after %d showings",len(gone),MAX_VIEWS)
@@ -432,13 +443,16 @@ def cycle(full=False,now_s=None):
     progress=read_progress()
     rows=replenish(rows,ledger,hist,status,progress,now_s)
     publish(rows,shown_map(ledger))
-    try:
-        import gallery_observations
-        gallery_observations.prune({r["image"] for r in rows})
-    except Exception: pass
-    prune_quarantine()
-    eligible=sum(1 for r in rows if shown(ledger,r["image"])<MAX_VIEWS)
-    status.update(cached=len(rows),eligible=eligible,reserve_days=round(eligible*MAX_VIEWS/SHOWINGS_PER_DAY,1),
+    if STRICT_VIEW_CAP:
+        try:
+            import gallery_observations
+            gallery_observations.prune({r["image"] for r in rows})
+        except Exception: pass
+        prune_quarantine()
+    eligible=sum(1 for r in rows if not STRICT_VIEW_CAP or shown(ledger,r["image"])<MAX_VIEWS)
+    status.update(cached=len(rows),eligible=eligible,
+                  reserve_days=round(eligible*MAX_VIEWS/SHOWINGS_PER_DAY,1) if STRICT_VIEW_CAP else None,
+                  view_cap_enabled=STRICT_VIEW_CAP, catalog_full=len(rows)>=MAX_WORKS,
                   pool_low=eligible<RESERVE_LOW,exhausted_sources=len(progress["exhausted"]),
                   phase="completed_with_errors" if status["errors"] else "completed",last_completed=now())
     if full: status["last_full_scan"]=now()
