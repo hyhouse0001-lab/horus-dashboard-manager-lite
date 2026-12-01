@@ -53,5 +53,28 @@ class Wiring(unittest.TestCase):
             self.assertIn("not installed or unavailable", manager.sentinel_health_markup())
 
 
+class WatchdogLifecycle(unittest.TestCase):
+    def test_bounded_backoff(self):
+        self.assertEqual([manager.watchdog_backoff(n) for n in (1, 2, 3, 4, 5, 50)], [5, 10, 20, 40, 60, 60])
+
+    def test_reconnect_failures_deduplicated_then_restoration_logged(self):
+        calls, attempts = [], []
+        def fake_connect(*a, **k):
+            attempts.append(1)
+            if len(attempts) > 25:
+                raise KeyboardInterrupt
+            raise ConnectionRefusedError()
+        import types
+        websockets = types.ModuleType("websockets"); sync = types.ModuleType("websockets.sync"); client = types.ModuleType("websockets.sync.client")
+        client.connect = fake_connect
+        with patch.dict(sys.modules, {"websockets": websockets, "websockets.sync": sync, "websockets.sync.client": client}), \
+                patch.dict(os.environ, {"SUPERVISOR_TOKEN": "t"}), patch.object(manager.time, "sleep", side_effect=lambda s: calls.append(s)), \
+                self.assertLogs(manager.LOG, level="WARNING") as logs:
+            with self.assertRaises(KeyboardInterrupt):
+                manager.watchdog_worker()
+        self.assertEqual(calls[:6], [5, 10, 20, 40, 60, 60])
+        self.assertEqual(len([l for l in logs.output if "Kiosk watchdog connection unavailable" in l]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

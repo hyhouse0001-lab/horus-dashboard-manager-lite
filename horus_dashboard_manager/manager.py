@@ -1002,8 +1002,15 @@ def watchdog_guard():
     return True
 
 
+def watchdog_backoff(failures):
+    """Kiosk watchdog reconnect delay: 5 s doubling to 60 s (prompt, but bounded during Core restarts)."""
+    return min(60, 5 * 2 ** max(0, min(4, failures - 1)))
+
+
 def watchdog_worker():
     from websockets.sync.client import connect
+    reporter = gallery_observations.Reporter(log=LOG)
+    failures = 0
     while True:
         try:
             token = os.environ.get("SUPERVISOR_TOKEN")
@@ -1019,6 +1026,8 @@ def watchdog_worker():
                 if not json.loads(ws.recv(timeout=8)).get("success"):
                     raise BridgeError("Watchdog subscription failed")
                 monitor = KioskWatchdog()
+                failures = 0
+                reporter.clear("watchdog", "Kiosk watchdog connection restored")
                 with WATCHDOG_STATE_LOCK:
                     WATCHDOG_STATUS.update(connected=True,phase="waiting",last_heartbeat=None)
                 next_check = time.monotonic()
@@ -1053,8 +1062,9 @@ def watchdog_worker():
         except Exception as exc:
             with WATCHDOG_STATE_LOCK:
                 WATCHDOG_STATUS.update(connected=False,phase="disconnected",last_heartbeat=None)
-            LOG.warning("Kiosk watchdog connection unavailable: %s",type(exc).__name__)
-            time.sleep(5)
+            failures += 1
+            reporter.report("watchdog", "Kiosk watchdog connection unavailable: %s", type(exc).__name__)
+            time.sleep(watchdog_backoff(failures))
 
 
 def reflex_diagnostics_markup():

@@ -87,21 +87,21 @@ def backoff(failures):
 
 class Reporter:
     """First failure and state transitions are logged; repeats are counted and summarised."""
-    def __init__(self, window=600, clock=time.monotonic):
-        self.window, self.clock, self.rows = window, clock, {}
+    def __init__(self, window=600, clock=time.monotonic, log=None):
+        self.window, self.clock, self.rows, self.log = window, clock, {}, log or LOG
     def report(self, key, message, *args):
         now = self.clock()
         row = self.rows.get(key)
         if row is None or now - row[0] >= self.window:
             suppressed = row[1] if row else 0
             self.rows[key] = [now, 0]
-            LOG.warning(message + (" (%d similar suppressed)" % suppressed if suppressed else ""), *args)
+            self.log.warning(message + (" (%d similar suppressed)" % suppressed if suppressed else ""), *args)
             return True
         row[1] += 1
         return False
     def clear(self, key, message):
         if self.rows.pop(key, None) is not None:
-            LOG.info(message)
+            self.log.info(message)
 
 def worker():
     from websockets.sync.client import connect
