@@ -60,7 +60,7 @@ def main():
 
     # Recycle the actual upstream attempt, not merely its ready-handler child.
     p = "pkg/client/websocket_conn.go"
-    replace_once(p, "socket *gowebsocket.Socket", "socket *gowebsocket.Socket\n\tHORUSReconnect func()")
+    replace_once(p, "\tsocket *gowebsocket.Socket\n", "\tsocket *gowebsocket.Socket\n\tHORUSReconnect func()\n")
     # A response can arrive after timeout; do not close a channel a sender still owns.
     replace_once(p, """			select {
 			case <-resC:
