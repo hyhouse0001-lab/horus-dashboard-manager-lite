@@ -86,10 +86,10 @@ def deliver(event, now=None, request=ha_request):
 # Observation only: no camera controls, no streaming calls, and no polling.
 MOTION_CAMERAS = {
     "front door bell": "doorbell",
-    "back door": "backdoor",
+    "back door": "back",
     "side of house": "side",
-    "driveway 1": "driveway1",
-    "driveway 2": "driveway2",
+    "driveway 1": "drivel",
+    "driveway 2": "driver",
     "cellar doors": "cellar",
     "back of house": "backhouse",
     "front of house": "fronthouse",
