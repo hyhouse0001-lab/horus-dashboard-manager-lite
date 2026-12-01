@@ -1485,19 +1485,33 @@ def camera_continuity_card():
     return '<section class="card">' + content + '</section>'
 
 # Project AUREUS (DBM 0.3.46). It follows Continuous Camera Intelligence 1.2.5 and never
-# displaces an unfinished camera transaction: until camera_continuity_applied() is True the
-# card shows the existing Continuous Camera controls (whose routes stay live, not archived)
-# and offers no AUREUS action.
+# displaces an unfinished camera transaction. The prerequisite is the Continuous Camera
+# *transaction* (journal installed + native 1.2.5 running), not its frontend fingerprint,
+# because AUREUS itself replaces that fingerprint. AUREUS checks the exact prior asset on apply.
 def aureus_prerequisite():
     try:
-        return camera_continuity_applied() is True
+        return (camera_continuity_workflow.status()["phase"] == "installed"
+                and camera_continuity_workflow.version_ready("1.2.5") is True)
     except Exception:
         return False
 
+def aureus_phase():
+    try:
+        return aureus_upgrade.effective(asset_bridge.resource)[0]
+    except Exception:
+        return None
+
 def aureus_card():
-    if not aureus_prerequisite():
+    try:
+        stored = aureus_upgrade.status()["phase"]
+    except Exception:
+        stored = None
+    if stored in ("new", "rolled_back", None) and not aureus_prerequisite():
         return (camera_continuity_card() + '<section class="card"><h3>Next: Project AUREUS · Security &amp; visual precision</h3>'
                 '<p>Waiting for Continuous Camera Intelligence to finish and verify. No AUREUS change can be applied until then.</p></section>')
+    if aureus_phase() == "recovering":
+        return ('<section class="card"><h3>Project AUREUS</h3><p>An asset transaction is unfinished. Use <b>Recover assets</b> on the main page, '
+                'then reopen. Nothing will be applied until recovery completes.</p></section>')
     return ('<section class="card"><h3>Project AUREUS · Security &amp; visual precision</h3>'
             '<p>Renames Ring security to <b>Security</b> and reorganizes it (Ring Alarm, Doors, Sensors, and consolidated camera '
             '<b>Lights</b> and <b>Sirens</b> shown only for cameras Home Assistant verifies — currently the Reolink front camera). '
@@ -1507,7 +1521,9 @@ def aureus_card():
             '<div class="actions">' + form_button("/aureus-apply", "Approve & Apply") + '</div></section>')
 
 def aureus_applied():
-    if not aureus_prerequisite():
+    # Waiting on Continuous Camera: decided from AUREUS's own journal, never from the
+    # Continuous Camera frontend fingerprint (which AUREUS replaces once installed).
+    if aureus_upgrade.status()["phase"] in ("new", "rolled_back") and not aureus_prerequisite():
         return False
     return aureus_upgrade.applied(asset_bridge.resource)
 
@@ -1706,11 +1722,7 @@ class Handler(BaseHTTPRequestHandler):
                 wd = dict(WATCHDOG_STATUS)
             content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Two-second health checks; sustained camera failure escalates to the same kiosk refresh as Apply. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
             content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
-            try:
-                aureus_phase = aureus_upgrade.status()["phase"]
-            except (ValueError, OSError):
-                aureus_phase = "unavailable"
-            if aureus_phase == "installed":
+            if aureus_phase() == "installed":
                 content += ('<div class="module"><h2>Project AUREUS rollback</h2><p>Restore the previous Continuous Camera frontend from the verified asset backup. '
                             'Frontend only; no Home Assistant restart. The kiosk browser is refreshed once.</p><div class="actions">'
                             + form_button("/aureus-rollback", "Restore previous Security page", danger=True) + '</div></div>')

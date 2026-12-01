@@ -76,10 +76,48 @@ class AureusUpgradeTests(unittest.TestCase):
         self.assertEqual(u.status()["phase"], "new")
         self.refresh.assert_not_called()
 
-    def test_repeat_approval_blocked(self):
+    def test_repeat_approval_is_idempotent_and_never_reinstalls(self):
         u.approve(self.fetch, self.resource, self.refresh, self.lock)
-        with self.assertRaisesRegex(ValueError, "Existing AUREUS transaction"):
+        calls = self.fetch.call_count
+        self.assertIn("already installed", u.approve(self.fetch, self.resource, self.refresh, self.lock))
+        self.assertEqual(self.fetch.call_count, calls)
+        self.refresh.assert_called_once()
+
+    def test_interrupted_after_journal_completion_is_reported_installed_and_rollback_works(self):
+        backup = a.install(u.ASSET, a.digest(a.canonical(a.plan(u.ASSET, self.resource))), self.fetch, self.resource, {"operation": "aureus_frontend"})
+        a.finish(backup)
+        u.save({"phase": "preparing"})            # crash before the final state write
+        self.assertEqual(u.effective(self.resource), ("installed", backup))
+        self.assertIs(u.applied(self.resource), True)
+        self.assertIn("already installed", u.approve(self.fetch, self.resource, self.refresh, self.lock))
+        self.assertEqual(u.status()["phase"], "installed")
+        self.assertIn("restored", u.rollback(self.resource))
+        self.assertEqual(a.read("horus-security-kiosk.js"), self.prior)
+
+    def test_interrupted_with_pending_journal_reports_recovering_and_refuses(self):
+        name = a.secrets.token_hex(16)
+        a.save(name, {"status": "pending", "entries": [], "context": {}})
+        u.save({"phase": "preparing"})
+        self.assertEqual(u.effective(self.resource)[0], "recovering")
+        with self.assertRaises(ValueError):
+            u.applied(self.resource)
+        with self.assertRaisesRegex(ValueError, "Recover assets"):
             u.approve(self.fetch, self.resource, self.refresh, self.lock)
+
+    def test_interrupted_before_any_write_returns_to_new(self):
+        u.save({"phase": "preparing"})
+        self.assertEqual(u.effective(self.resource)[0], "new")
+        self.assertIs(u.applied(self.resource), False)
+        self.assertIn("verified", u.approve(self.fetch, self.resource, self.refresh, self.lock))
+
+    def test_failure_after_install_restores_prior(self):
+        with patch.object(a, "finish", side_effect=OSError("disk")):
+            with self.assertRaisesRegex(ValueError, "previous Continuous Camera asset restored"):
+                u.approve(self.fetch, self.resource, self.refresh, self.lock)
+        self.assertEqual(a.read("horus-security-kiosk.js"), self.prior)
+        self.assertEqual(self.rows[0]["url"], u.PRIOR_RESOURCE["url"])
+        self.assertEqual(u.status()["phase"], "new")
+        self.refresh.assert_not_called()
 
     def test_rollback_restores_prior_asset_and_resource(self):
         u.approve(self.fetch, self.resource, self.refresh, self.lock)
@@ -115,7 +153,7 @@ class AureusUpgradeTests(unittest.TestCase):
         self.assertEqual(release["actions"], ("/aureus-apply",))
         for action in ("/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback"):
             self.assertNotIn(action, manager.ARCHIVED_ADVANCED_ACTIONS)
-        self.assertTrue(release["id"].startswith("aureus-frontend-1.0.1@"))
+        self.assertTrue(release["id"].startswith("aureus-frontend-1.0.2@"))
         self.assertNotIn("/aureus-apply", manager.ARCHIVED_ADVANCED_ACTIONS)
         with patch.object(manager, "aureus_prerequisite", return_value=True):
             self.assertIn("No Home Assistant restart", release["render"]())
@@ -134,23 +172,41 @@ class AureusUpgradeTests(unittest.TestCase):
 class AureusAdvancedSlotTests(unittest.TestCase):
     def test_pending_release_shows_one_card_then_disappears_after_verified_receipt(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(manager, "ADVANCED_RECEIPTS_PATH", str(pathlib.Path(folder) / "r.json")):
-            with patch.object(u, "applied", return_value=False), patch.object(manager, "aureus_prerequisite", return_value=True):
+            with patch.object(u, "applied", return_value=False), patch.object(u, "effective", return_value=("new", None)), patch.object(manager, "aureus_prerequisite", return_value=True):
                 markup = manager.advanced_install_markup()
                 self.assertEqual(markup.count("<form"), 1)
                 self.assertIn('action="aureus-apply"', markup)
                 manager.require_current_advanced_action("/aureus-apply")
-            with patch.object(u, "applied", return_value=True), patch.object(manager, "aureus_prerequisite", return_value=True):
+            with patch.object(u, "applied", return_value=True), patch.object(u, "effective", return_value=("installed", "b")), patch.object(manager, "aureus_prerequisite", return_value=True):
                 self.assertIn("No pending updates", manager.advanced_install_markup())
-            with patch.object(u, "applied", return_value=False), patch.object(manager, "aureus_prerequisite", return_value=True):
+            with patch.object(u, "applied", return_value=False), patch.object(u, "effective", return_value=("new", None)), patch.object(manager, "aureus_prerequisite", return_value=True):
                 self.assertIn("No pending updates", manager.advanced_install_markup())
                 with self.assertRaises(manager.BridgeError):
                     manager.require_current_advanced_action("/aureus-apply")
 
     def test_uncertain_state_never_offers_approval(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(manager, "ADVANCED_RECEIPTS_PATH", str(pathlib.Path(folder) / "r.json")):
-            with patch.object(u, "applied", side_effect=ValueError("inspect")), patch.object(manager, "aureus_prerequisite", return_value=True):
+            with patch.object(u, "effective", side_effect=ValueError("inspect")), patch.object(manager, "aureus_prerequisite", return_value=True):
                 self.assertIn("status unavailable", manager.advanced_install_markup())
                 self.assertNotIn("<form", manager.advanced_install_markup())
+
+
+class AureusLifecycleTests(unittest.TestCase):
+    def test_installed_aureus_does_not_depend_on_original_continuity_fingerprint(self):
+        # After AUREUS replaces the Continuous Camera asset, the old fingerprint no longer verifies.
+        with patch.object(u, "status", return_value={"phase": "installed"}), patch.object(u, "effective", return_value=("installed", "b")), patch.object(u, "applied", return_value=True), \
+             patch.object(manager, "camera_continuity_applied", side_effect=AssertionError("must not be consulted")), \
+             patch.object(manager, "aureus_prerequisite", return_value=False):
+            self.assertIs(manager.aureus_applied(), True)
+            self.assertNotIn("camera-continuity", manager.aureus_card())
+
+    def test_prerequisite_uses_continuity_transaction_not_asset_fingerprint(self):
+        with patch.object(manager.camera_continuity_workflow, "status", return_value={"phase": "installed"}), \
+             patch.object(manager.camera_continuity_workflow, "version_ready", return_value=True), \
+             patch.object(manager.assets, "verify", side_effect=AssertionError("fingerprint must not be required")):
+            self.assertIs(manager.aureus_prerequisite(), True)
+        with patch.object(manager.camera_continuity_workflow, "status", return_value={"phase": "restart_requested"}):
+            self.assertIs(manager.aureus_prerequisite(), False)
 
 
 class AureusPinTests(unittest.TestCase):

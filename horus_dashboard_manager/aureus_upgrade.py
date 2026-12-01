@@ -15,11 +15,11 @@ import asset_manager as assets
 
 STATE = Path("/data/horus-aureus-frontend.json")
 SOURCE_BRANCH = "feat/aureus-security-20261201"
-ASSET = {"ref": "b1605fa350c4bd746d41ece02a294fb540626fd8", "files": [{"path": "horus-security-kiosk.js", "size": 350391,
-         "sha256": "722fb010e9ab55cb5894365b9b0c88bf9576d05050b1bea6f067e693ccef2de8", "register": True}]}
+ASSET = {"ref": "e4f0d4331ce612005b84833da4c12a9b4ee9a335", "files": [{"path": "horus-security-kiosk.js", "size": 351175,
+         "sha256": "650bb9641f09477445e5671ee84d22f7e8dea9e3914aec87ab10310c887a0359", "register": True}]}
 PRIOR = "edbae3cced719f1fac7c9977dd6105ea6b6d6be97bdd823da9db007ca4bbcd00"  # Continuous Camera 1.2.5
 PRIOR_RESOURCE = {"url": "/local/horus/horus-security-kiosk.js?v=" + PRIOR[:16], "type": "module"}
-RELEASE_ID = "aureus-frontend-1.0.1@" + ASSET["ref"]
+RELEASE_ID = "aureus-frontend-1.0.2@" + ASSET["ref"]
 
 
 def status():
@@ -37,25 +37,86 @@ def save(row):
     assets.atomic(STATE, assets.canonical(row), 0o600)
 
 
+def _journal():
+    """Latest asset-journal record written for this exact AUREUS asset, or (None, None)."""
+    best = (None, None, -1.0)
+    for path in assets.JOURNALS.glob("*.json"):
+        try:
+            record = assets.load(path.stem)
+            item = record["entries"][0]["item"]
+            if (record.get("context", {}).get("operation") == "aureus_frontend"
+                    and item["path"] == ASSET["files"][0]["path"] and item["sha256"] == ASSET["files"][0]["sha256"]):
+                mtime = path.stat().st_mtime
+                if mtime > best[2]:
+                    best = (path.stem, record, mtime)
+        except (OSError, ValueError, KeyError, IndexError, TypeError, assets.AssetError):
+            continue
+    return best[0], best[1]
+
+
+def _live(resource):
+    entry = assets.plan(ASSET, resource)[0]
+    if entry["before"] == ASSET["files"][0]["sha256"] and assets.same(entry["old"], entry["new"]):
+        return "aureus"
+    if entry["before"] == PRIOR and assets.same(entry["old"], PRIOR_RESOURCE):
+        return "prior"
+    return "other"
+
+
+def effective(resource):
+    """Read-only reconciliation of the stored phase with the live asset and asset journal.
+
+    Returns (phase, backup) where phase is "installed", "new", "rolled_back" or "recovering".
+    Raises ValueError when the live state matches neither the candidate nor the exact prior.
+    Never writes: an interrupted transaction is reported, not repaired, here.
+    """
+    row = status()
+    phase = row["phase"]
+    if assets.pending():
+        return "recovering", row.get("asset_backup")
+    live = _live(resource)
+    if phase == "installed":
+        if live != "aureus":
+            raise ValueError("AUREUS recorded as installed but the live asset differs; inspect")
+        return "installed", row.get("asset_backup")
+    if phase in ("preparing", "activation_blocked"):
+        if live == "aureus":
+            name, record = _journal()
+            if name and record.get("status") == "installed":
+                return "installed", row.get("asset_backup") or name
+            raise ValueError("AUREUS asset present without a completed journal; inspect")
+        if live == "prior":
+            return "new", None
+        raise ValueError("Interrupted AUREUS transaction left an unexpected asset; inspect")
+    if phase in ("new", "rolled_back") and live == "prior":
+        return phase, row.get("asset_backup")
+    if phase in ("new", "rolled_back"):
+        raise ValueError("Expected the exact Continuous Camera frontend; no changes made")
+    raise ValueError("AUREUS state requires inspection")
+
+
 def applied(resource):
     """True only with a verified install; False only for the exact known prior state; otherwise raise."""
-    phase = status()["phase"]
+    phase, _ = effective(resource)
     if phase == "installed":
         assets.verify(ASSET, resource)
         return True
     if phase in ("new", "rolled_back"):
-        entry = assets.plan(ASSET, resource)[0]
-        if entry["before"] == PRIOR and assets.same(entry["old"], PRIOR_RESOURCE):
-            return False
-    raise ValueError("AUREUS state requires inspection")
+        return False
+    raise ValueError("AUREUS asset transaction is recovering; use Recover assets, then reopen")
 
 
 def approve(fetch, resource, refresh, lock, prerequisite=lambda: True):
     with lock:
+        phase, backup = effective(resource)
+        if phase == "installed":
+            # Completed before an interruption; persist the outcome, never reinstall.
+            save({"phase": "installed", "asset_backup": backup, "verified_at": time.time(), "recovered": True})
+            return "AUREUS frontend was already installed and verified; status recorded. No changes made."
+        if phase == "recovering":
+            raise ValueError("Unfinished asset journal; run Recover assets first; no changes made")
         if prerequisite() is not True:
             raise ValueError("Continuous Camera Intelligence must be verified complete before AUREUS; no changes made")
-        if status()["phase"] not in ("new", "rolled_back") or assets.pending():
-            raise ValueError("Existing AUREUS transaction or unfinished asset journal; inspect status")
         plan = assets.plan(ASSET, resource)
         if plan[0]["before"] != PRIOR or not assets.same(plan[0]["old"], PRIOR_RESOURCE):
             raise ValueError("Expected the exact Continuous Camera frontend; no changes made")
@@ -65,12 +126,24 @@ def approve(fetch, resource, refresh, lock, prerequisite=lambda: True):
             raise ValueError(str(exc)) from exc
         save({"phase": "preparing", "started_at": time.time()})
         try:
+            # install() restores the previous asset itself if its own write/verify fails.
             backup = assets.install(ASSET, assets.digest(assets.canonical(plan)), fetch, resource, {"operation": "aureus_frontend"})
+        except Exception as exc:
+            save({"phase": "new", "last_error": type(exc).__name__})
+            raise ValueError("AUREUS install did not verify; previous asset kept") from exc
+        save({"phase": "preparing", "started_at": time.time(), "asset_backup": backup})
+        try:
             assets.finish(backup)
             assets.verify(ASSET, resource)
         except Exception as exc:
-            save({"phase": "activation_blocked", "error": type(exc).__name__})
-            raise ValueError("AUREUS install did not verify; previous asset restored by the asset journal") from exc
+            try:
+                assets.restore(backup, resource)
+                save({"phase": "new", "last_error": type(exc).__name__})
+                message = "AUREUS did not verify after install; previous Continuous Camera asset restored"
+            except Exception:
+                save({"phase": "activation_blocked", "asset_backup": backup, "error": type(exc).__name__})
+                message = "AUREUS did not verify and automatic restore failed; use Recover assets or Restore previous Security page"
+            raise ValueError(message) from exc
         row = {"phase": "installed", "asset_backup": backup, "verified_at": time.time()}
         save(row)
     try:
@@ -84,13 +157,13 @@ def approve(fetch, resource, refresh, lock, prerequisite=lambda: True):
 
 
 def rollback(resource):
-    row = status()
-    if row["phase"] != "installed" or not row.get("asset_backup") or assets.pending():
+    phase, backup = effective(resource)
+    if phase != "installed" or not backup:
         raise ValueError("No safe AUREUS rollback; inspect current asset journal")
     try:
-        assets.check_restore(row["asset_backup"], resource)
-        assets.restore(row["asset_backup"], resource)
+        assets.check_restore(backup, resource)
+        assets.restore(backup, resource)
     except assets.AssetError as exc:
         raise ValueError(str(exc)) from exc
-    save({"phase": "rolled_back", "asset_backup": row["asset_backup"], "rolled_back_at": time.time()})
+    save({"phase": "rolled_back", "asset_backup": backup, "rolled_back_at": time.time()})
     return "Previous Continuous Camera frontend restored."
