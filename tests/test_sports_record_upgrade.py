@@ -87,15 +87,14 @@ class SportsTransactionTests(unittest.TestCase):
             u.applied(self.resource)
 
 
-    def test_alternate_verified_predecessor(self):
-        other=b"alternate sports"
-        with patch.object(u,"ALTERNATE_PRIOR",a.digest(other)):
-            a.atomic(a.path("horus-sports-data.js"),other)
-            self.rows[0]["url"]="/local/horus/horus-sports-data.js?v="+a.digest(other)[:16]
+    def test_different_older_asset_not_accepted(self):
+        other=b"older sports"
+        a.atomic(a.path("horus-sports-data.js"),other)
+        self.rows[0]["url"]="/local/horus/horus-sports-data.js?v="+a.digest(other)[:16]
+        with self.assertRaisesRegex(ValueError,"Sports predecessor mismatch"):
             self.apply()
-            self.assertTrue(u.applied(self.resource))
-            u.rollback(self.resource)
-            self.assertEqual(a.read("horus-sports-data.js"),other)
+        self.fetch.assert_not_called()
+        self.assertEqual(a.read("horus-sports-data.js"),other)
 
     def test_known_bytes_legacy_cache_version_and_exact_restore(self):
         self.rows[0]["url"]="/local/horus/horus-sports-data.js?v=1.0.0"
