@@ -30,22 +30,56 @@ def read():
     return data
 
 def record(data):
-    key, outcome, at = data.get("key"),data.get("outcome"),data.get("at")
-    if data.get("version")!=1 or not valid_key(key) or outcome not in ("displayed","failed") or type(at) is not int or abs(time.time()*1000-at)>300000:
+    """Count one showing per exposure. Version 2 events carry an exposure id (artwork key + the time
+    that showing began) and are queued by the kiosk until acknowledged, so the same showing may arrive
+    more than once (kiosk refresh, reconnect, retry): duplicates are acknowledged without counting."""
+    key, outcome, at, version = data.get("key"),data.get("outcome"),data.get("at"),data.get("version")
+    exposure=data.get("exposure")
+    if version not in (1,2) or not valid_key(key) or outcome not in ("displayed","failed") or type(at) is not int:
         return False
+    nowms=time.time()*1000
+    if at>nowms+300000 or nowms-at>(7*86400000 if version==2 else 300000): return False
+    if version==2 and not (isinstance(exposure,str) and exposure.startswith(key+"@") and len(exposure)<=280): return False
     with LOCK:
         rows=read()
         if key not in rows and len(rows)>=250: return False
         row=rows.get(key,{"displays":0,"failures":0})
-        if at<=row.get("last_observed",0): return False
-        row["last_observed"]=at
+        if version==2:
+            seen=row.setdefault("exposures",[])
+            if outcome=="displayed" and exposure in seen: return True
+        elif at<=row.get("last_observed",0): return False
+        row["last_observed"]=max(at,row.get("last_observed",0))
         if outcome=="displayed":
-            row["displays"]+=1;row["last_displayed"]=at;row["retry_pending"]=False
+            row["displays"]+=1;row["last_displayed"]=max(at,row.get("last_displayed",0));row["retry_pending"]=False
+            if version==2: row["exposures"]=(row["exposures"]+[exposure])[-6:]
         else:
             row["failures"]+=1;row["last_failure"]=at;row["retry_pending"]=True
         rows[key]=row
         assets.atomic(PATH,json.dumps(rows,sort_keys=True).encode(),0o600)
     return True
+
+def forget(keys):
+    """Drop retired works from the ledger so its 250-key bound never blocks their replacements."""
+    keys=set(keys)
+    with LOCK:
+        rows=read()
+        if not keys.intersection(rows): return 0
+        n=0
+        for k in list(rows):
+            if k in keys: del rows[k];n+=1
+        assets.atomic(PATH,json.dumps(rows,sort_keys=True).encode(),0o600)
+    return n
+
+def prune(active):
+    """Drop rows for curated works no longer in the catalog (retired history keeps their counts).
+    Originals are never pruned."""
+    with LOCK:
+        rows=read()
+        drop=[k for k in rows if k.startswith("/local/horus/curated-gallery/") and k not in active]
+        if not drop: return 0
+        for k in drop: del rows[k]
+        assets.atomic(PATH,json.dumps(rows,sort_keys=True).encode(),0o600)
+    return len(drop)
 
 def worker():
     from websockets.sync.client import connect
