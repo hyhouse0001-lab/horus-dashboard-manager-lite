@@ -4,6 +4,7 @@ The existing asset_manager journal is the sole durable transaction record.
 No duplicate deployment journal, camera stream, or Home Assistant restart.
 """
 from pathlib import Path
+import re
 import asset_manager as assets
 
 ASSET = {"ref": "8ff84c47366104db2c9c0b65c28f1cf0b27faff8", "files": [{
@@ -18,7 +19,10 @@ RELEASE_ID = "sports-record-1.0.0@" + ASSET["ref"]
 def predecessor(entry):
     # Only the two known pinned sports sources. Preserve actual resource identity.
     h=entry.get("before")
-    return h in (PRIOR,ALTERNATE_PRIOR) and assets.same(entry.get("old"),{"url":"/local/horus/horus-sports-data.js?v="+h[:16],"type":"module"})
+    old=entry.get("old") or {}
+    # Exact known bytes are mandatory. The existing cache-buster need not
+    # encode the content digest: the asset journal restores its exact URL.
+    return h in (PRIOR,ALTERNATE_PRIOR) and old.get("type")=="module" and bool(re.fullmatch(r"/local/horus/horus-sports-data\.js(?:\?v=[A-Za-z0-9._-]{1,100})?",old.get("url","")))
 
 def _installed_backup():
     matches = []
@@ -61,7 +65,12 @@ def approve(fetch, resource, refresh, lock, prerequisite):
         if phase == "installed":
             return "Sports standings and larger tipoff already verified; no changes made."
         if phase != "new" or prerequisite() is not True:
-            raise ValueError("Verify the exact Sports predecessor before applying Sports")
+            entry=assets.plan(ASSET,resource)[0]
+            old=entry.get("old") or {}
+            url=old.get("url","unregistered")
+            # Only local asset identity is surfaced; no private URLs/tokens.
+            if not re.fullmatch(r"/local/horus/horus-sports-data\.js(?:\?v=[A-Za-z0-9._-]{1,100})?",url): url="unrecognized registration"
+            raise ValueError("Sports predecessor mismatch. Installed SHA256="+str(entry["before"])+"; resource="+url+"; type="+str(old.get("type","none"))+". No files changed.")
         plan = assets.plan(ASSET, resource)
         if not predecessor(plan[0]):
             raise ValueError("Predecessor changed; no changes made")
