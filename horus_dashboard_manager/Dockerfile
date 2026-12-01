@@ -16,6 +16,7 @@ COPY camera_reliability_install.py /camera_reliability_install.py
 COPY camera_reliability_workflow.py /camera_reliability_workflow.py
 COPY camera_continuity_install.py /camera_continuity_install.py
 COPY camera_continuity_workflow.py /camera_continuity_workflow.py
+COPY aureus_upgrade.py /aureus_upgrade.py
 COPY illuminated_install.py /illuminated_install.py
 COPY illuminated_progress.py /illuminated_progress.py
 COPY illuminated_title_gate.py /illuminated_title_gate.py
