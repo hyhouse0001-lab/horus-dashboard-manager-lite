@@ -1515,7 +1515,8 @@ def aureus_card():
     return ('<section class="card"><h3>Project AUREUS · Security &amp; visual precision</h3>'
             '<p>Renames Ring security to <b>Security</b> and reorganizes it (Ring Alarm, Doors, Sensors, and consolidated camera '
             '<b>Lights</b> and <b>Sirens</b> shown only for cameras Home Assistant verifies — currently the Reolink front camera). '
-            'Aligns comparable controls and cards on Home and page headers across kiosk, iPhone and iPad. Keeps every Continuous Camera '
+            'Aligns comparable controls and cards on Home and page headers across kiosk, iPhone and iPad. Restores the full-screen Gallery: '
+            'cameras keep streaming in the background but are no longer shown on the Gallery. Keeps every Continuous Camera '
             'behaviour. Frontend only: one pinned module (sha256 ' + aureus_upgrade.ASSET["files"][0]["sha256"][:16] + ', source '
             + aureus_upgrade.ASSET["ref"][:12] + '). <b>No Home Assistant restart.</b> The kiosk browser is refreshed once after verification.</p>'
             '<div class="actions">' + form_button("/aureus-apply", "Approve & Apply") + '</div></section>')
