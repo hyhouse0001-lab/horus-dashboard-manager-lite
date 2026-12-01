@@ -150,3 +150,65 @@ def approve_frontend(fetch, resource, lock, prerequisite):
             assets.restore(backup, resource)
             raise
         return backup
+
+
+def frontend_backup(resource):
+    if assets.pending():
+        raise ValueError("Recover unfinished asset transaction first")
+    entry = assets.plan(ASSET, resource)[0]
+    if entry["before"] != ASSET["files"][0]["sha256"] or not assets.same(entry["old"], entry["new"]):
+        return None
+    found = []
+    for path in assets.JOURNALS.glob("*.json"):
+        record = assets.load(path.stem)
+        if record.get("context", {}).get("operation") != OPERATION or record.get("status") != "installed":
+            continue
+        entries = record.get("entries", [])
+        if len(entries) == 1 and entries[0].get("item") == ASSET["files"][0] and entries[0].get("before") == PRIOR and assets.same(entries[0].get("old"), PRIOR_RESOURCE):
+            found.append((path.stat().st_mtime_ns,path.stem))
+    if not found:
+        raise ValueError("Missing verified combined frontend journal")
+    assets.verify(ASSET, resource)
+    return max(found)[1]
+
+def phase(resource, root=Path("/homeassistant"), backup=BACKUP):
+    cfg, _, targets, backup = layout(root, backup)
+    before, after = predecessor(), successor()
+    installed = frontend_backup(resource)
+    snapshots = {name:backup/name for name in targets}
+    if installed and matches(targets,after) and matches(snapshots,before):
+        return "installed"
+    if not installed and not backup.exists() and matches(targets,before):
+        frontend_preflight(resource)
+        return "new"
+    return "recovery_required"
+
+def apply(fetch, resource, lock, validate, root=Path("/homeassistant"), backup=BACKUP):
+    """One owner-approved transaction; no restart until both components and frontend verify."""
+    with lock:
+        if phase(resource,root,backup) != "new":
+            raise ValueError("Combined candidate prerequisites not verified")
+        stage(fetch,resource,root,backup)
+        try:
+            validate()
+            cfg, _, targets, _ = layout(root,backup)
+            journal = approve_frontend(fetch,resource,lock,lambda:matches(targets,successor()))
+        except Exception:
+            rollback_native(root,backup)
+            # Keep the exact backup for review; never silently retry a failed transaction.
+            raise
+        return journal
+
+def rollback_all(resource, lock, root=Path("/homeassistant"), backup=BACKUP):
+    with lock:
+        if phase(resource,root,backup) != "installed":
+            raise ValueError("Combined installation or rollback snapshot is not verified")
+        journal = frontend_backup(resource)
+        assets.check_restore(journal,resource)
+        rollback_native(root,backup)
+        try:
+            assets.restore(journal,resource)
+            frontend_preflight(resource)
+        except Exception as exc:
+            raise ValueError("Native predecessor restored; frontend recovery required before restart") from exc
+        return "Native and frontend predecessors restored; Core validation and restart required."
