@@ -17,7 +17,7 @@ import reflex_install as reflex
 import reflex_suite_install as prev
 import asset_manager as assets
 
-REF = "4db08683aa305b45be5ee4c94b77ea97d723dffa"
+REF = "8bf9c94455d380215b1890d2c83cafe5ae6e64a7"
 RELEASE = "0.3.57"
 BACKUP = Path("/data/horus-sentinel.before")
 PAYLOAD = Path(__file__).with_name("sentinel_payload")
