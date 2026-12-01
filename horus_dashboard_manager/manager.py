@@ -1623,7 +1623,10 @@ GUARDIAN_ADVANCED_RELEASE = {"id": guardian_camera_upgrade.RELEASE_ID, "actions"
 
 def manual_gallery_phase():
     try:
-        return manual_gallery_upgrade.effective(asset_bridge.resource)[0]
+        phase = manual_gallery_upgrade.effective(asset_bridge.resource)[0]
+        if phase == "waiting" and nanit_watchdog_frontend.applied(asset_bridge.resource):
+            return "installed"
+        return phase
     except Exception:
         return None
 
@@ -1641,7 +1644,7 @@ def manual_gallery_card():
             + form_button("/manual-gallery-apply", "Approve & Apply") + '</div></section>')
 
 def manual_gallery_applied():
-    return nanit_watchdog_frontend.applied(asset_bridge.resource) or manual_gallery_upgrade.applied(asset_bridge.resource)
+    return manual_gallery_upgrade.applied(asset_bridge.resource) or nanit_watchdog_frontend.applied(asset_bridge.resource)
 
 MANUAL_GALLERY_ADVANCED_RELEASE = {"id":manual_gallery_upgrade.RELEASE_ID,"actions":("/manual-gallery-apply",),"render":manual_gallery_card,"applied":manual_gallery_applied}
 
