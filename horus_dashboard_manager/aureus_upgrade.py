@@ -14,8 +14,8 @@ import asset_manager as assets
 
 STATE = Path("/data/horus-aureus-frontend.json")
 SOURCE_BRANCH = "feat/aureus-security-20261201"
-ASSET = {"ref": "97f43092e3227cde0e48282aaa8292964e679edf", "files": [{"path": "horus-security-kiosk.js", "size": 347061,
-         "sha256": "8131c98c98add4a07c5b70c6ac844ea645e6408718fd6e1c92b7eceb1edb7c99", "register": True}]}
+ASSET = {"ref": "8c22bb0ee57b4ff2de90872a5c29f1fb686828f9", "files": [{"path": "horus-security-kiosk.js", "size": 347125,
+         "sha256": "9e729f87b85d2cccd081306580e16a9bf3e77bb6a1c41e5ba7519c0d8112fa36", "register": True}]}
 PRIOR = "c9ac02a99413389faed0db6251e37d7c295f255aae89052b05daa85e1e700dfa"
 PRIOR_RESOURCE = {"url": "/local/horus/horus-security-kiosk.js?v=" + PRIOR[:16], "type": "module"}
 RELEASE_ID = "aureus-frontend-1.0.0@" + ASSET["ref"]
