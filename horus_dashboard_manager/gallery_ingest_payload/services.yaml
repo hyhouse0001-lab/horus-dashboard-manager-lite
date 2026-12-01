@@ -1,0 +1,29 @@
+transfer:
+  name: Transfer approved artwork
+  description: Administrator-only private bounded Gallery ZIP transfer.
+  fields:
+    operation:
+      required: true
+      selector:
+        select:
+          options: [begin, append, commit, cancel]
+    sha256:
+      required: true
+      selector:
+        text:
+    size:
+      selector:
+        number:
+          min: 1
+          max: 12000000
+          mode: box
+    index:
+      selector:
+        number:
+          min: 0
+          max: 124
+          mode: box
+    payload:
+      selector:
+        text:
+          multiline: true

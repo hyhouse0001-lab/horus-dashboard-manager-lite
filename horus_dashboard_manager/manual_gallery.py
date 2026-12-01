@@ -1,5 +1,8 @@
 """Owner-uploaded private Gallery: bounded content-addressed WebP, no generic extraction."""
 import io
+import fcntl
+import os
+import stat
 import json
 import re
 import struct
@@ -104,6 +107,20 @@ def validate(raw):
         raise assets.AssetError("Invalid private artwork archive") from None
 
 def install(raw):
+    path=ROOT.parent/".gallery-import.lock"
+    if not ROOT.parent.is_dir() or any(x.is_symlink() for x in (path,*path.parents)):
+        raise assets.AssetError("Unsafe collection lock path")
+    fd=os.open(path,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+    try:
+        st=os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1:
+            raise assets.AssetError("Unsafe collection lock")
+        fcntl.flock(fd,fcntl.LOCK_EX)
+        return _install(raw)
+    finally:
+        os.close(fd)
+
+def _install(raw):
     rows,images=validate(raw)
     existing=read_catalog()
     known={x["sha256"]:x for x in existing}

@@ -1,0 +1,9 @@
+{
+  "domain": "horus_gallery_ingest",
+  "name": "HORUS Gallery Import",
+  "version": "1.0.0",
+  "documentation": "https://github.com/hyhouse0001-lab/horus-dashboard-manager-lite",
+  "codeowners": [],
+  "requirements": [],
+  "iot_class": "local_push"
+}
