@@ -57,3 +57,8 @@ Revision 5 (owner-approved Gallery refinements): iPhone placard and clock form o
 
 
 Revision 6 (owner scope revision): AUREUS 1.0.5 retains approved Gallery geometry, invisible persistent cameras, Security and uniformity, permits repeat artwork, and reads up to 160 curated works. Strict count enforcement is deferred. Final draft asset `952154b9633f319983282f4650b7c255c7a5fae4`, SHA-256 `53177104525ed0f16f576be123acc1aaed32173de8e0f28c49a7053c23886e5c`, 351,788 bytes. PRIOR is unchanged. No deployment until integrated regression and exact rebuild checks pass. Earlier revisions above are historical, not current pins.
+
+
+## DBM 0.3.47 — repeat-friendly Gallery discovery (draft)
+
+Retains AUREUS 1.0.5. Curator pages through the approved museum sources, backs off on rate limits, checks image integrity and deduplicates works. Strict count-based retirement is disabled; no existing art is removed. Up to 160 curated works, four per artist. New additions stop at capacity or exhausted sources; continuous rotation at capacity is deferred. No HA Core restart required for the curator changes. Final package validation and owner approval required.
