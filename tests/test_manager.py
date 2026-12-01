@@ -66,6 +66,10 @@ class ScopeTests(unittest.TestCase):
             request.assert_not_called()
 
     def test_advanced_empty_after_dedicated_dbm_update(self):
+        with patch.object(manager, "ACTIVE_ADVANCED_RELEASE", None):
+            self._assert_empty_advanced()
+
+    def _assert_empty_advanced(self):
         self.assertEqual(manager.advanced_install_cards(), [])
         self.assertIn("No pending updates", manager.advanced_install_markup())
         self.assertNotIn("ILLUMINATED", manager.advanced_install_markup())
@@ -263,7 +267,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.44", manifest)
+        self.assertIn("version: 0.3.45", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
@@ -281,7 +285,7 @@ class ScopeTests(unittest.TestCase):
         handler.allowed = Mock(return_value=True)
         handler.show = Mock()
         handler.path = "/"
-        with patch.object(manager, "github_token", return_value="test"), patch.object(manager, "state_read", return_value={}), patch.object(manager.assets, "pending", return_value=False):
+        with patch.object(manager, "github_token", return_value="test"), patch.object(manager, "state_read", return_value={}), patch.object(manager.assets, "pending", return_value=False), patch.object(manager, "ACTIVE_ADVANCED_RELEASE", None):
             handler.do_GET()
         status, title, markup = handler.show.call_args.args
         self.assertEqual(status, 200)

@@ -29,6 +29,7 @@ import gallery_curator
 import gallery_observations
 import gallery_upgrade
 import ambient_upgrade
+import aureus_upgrade
 import nanit_install
 import nanit_latency_upgrade
 import blink_recovery_install
@@ -1442,7 +1443,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable"):
+    if action not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/aureus-apply", "/aureus-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1462,7 +1463,26 @@ def action_link(path, label, secondary=False):
 # See docs/advanced-release-archive.md for the publication and recovery contract.
 # A release supplies id, actions (tuple), render (callable), and applied
 # (read-only callable: True only on verified application, False if pending).
-ACTIVE_ADVANCED_RELEASE = None
+def _aureus_card():
+    return ('<section class="card"><h3>Project AUREUS · Security &amp; visual precision</h3>'
+            '<p>Renames Ring security to <b>Security</b> and reorganizes it (Ring Alarm, Doors, Sensors, consolidated camera '
+            '<b>Lights</b> and <b>Sirens</b> shown only for cameras Home Assistant verifies). Aligns comparable controls and cards '
+            'on Home and page headers across kiosk, iPhone and iPad. Frontend only: one pinned module '
+            '(sha256 ' + aureus_upgrade.ASSET["files"][0]["sha256"][:16] + ', source ' + aureus_upgrade.ASSET["ref"][:12] + '). '
+            '<b>No Home Assistant restart.</b> The kiosk browser is refreshed once after verification.</p>'
+            '<div class="actions">' + form_button("/aureus-apply", "Approve & Apply") + '</div></section>')
+
+
+def _aureus_applied():
+    return aureus_upgrade.applied(asset_bridge.resource)
+
+
+ACTIVE_ADVANCED_RELEASE = {
+    "id": aureus_upgrade.RELEASE_ID,
+    "actions": ("/aureus-apply",),
+    "render": _aureus_card,
+    "applied": _aureus_applied,
+}
 ADVANCED_RECEIPTS_PATH = "/data/horus_advanced_release_receipts.json"
 ARCHIVED_ADVANCED_ACTIONS = frozenset((
     "/ambient-intelligence-apply",
@@ -1657,6 +1677,14 @@ class Handler(BaseHTTPRequestHandler):
                 wd = dict(WATCHDOG_STATUS)
             content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Two-second health checks; sustained camera failure escalates to the same kiosk refresh as Apply. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
             content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
+            try:
+                aureus_phase = aureus_upgrade.status()["phase"]
+            except (ValueError, OSError):
+                aureus_phase = "unavailable"
+            if aureus_phase == "installed":
+                content += ('<div class="module"><h2>Project AUREUS rollback</h2><p>Restore the previous Living Gallery &amp; Ambient Security frontend from the verified asset backup. '
+                            'Frontend only; no Home Assistant restart. The kiosk browser is refreshed once.</p><div class="actions">'
+                            + form_button("/aureus-rollback", "Restore previous Security page", danger=True) + '</div></div>')
             content += '<div class="actions">' + action_link("./", "Back to Dashboard Manager", secondary=True) + "</div>"
             self.show(200, "Operational Controls", content)
         elif url.path == "/gallery":
@@ -1763,7 +1791,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable") or route.query:
+        if route.path not in ("/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/aureus-apply", "/aureus-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -1892,6 +1920,16 @@ class Handler(BaseHTTPRequestHandler):
                         raise BridgeError(str(exc)) from exc
                     title="Living Gallery & Ambient Security Intelligence"
                     message="<p>"+html.escape(status)+"</p>"
+                elif route.path in ("/aureus-apply", "/aureus-rollback"):
+                    try:
+                        status = (aureus_upgrade.approve(github_request, asset_bridge.resource, refresh_kiosk_after_apply, LOCK)
+                                  if route.path == "/aureus-apply" else aureus_upgrade.rollback(asset_bridge.resource))
+                        if route.path == "/aureus-rollback":
+                            status += " Kiosk refresh accepted." if refresh_kiosk_after_apply() else " Kiosk refresh unconfirmed."
+                    except ValueError as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "Project AUREUS"
+                    message = "<p>" + html.escape(status) + "</p>"
                 elif route.path in ("/gallery-upgrade-apply", "/gallery-upgrade-rollback"):
                     try:
                         status = (gallery_upgrade.apply(github_request,asset_bridge.resource,refresh_kiosk_after_apply,LOCK)
