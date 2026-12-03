@@ -26,6 +26,7 @@ import asset_manager as assets
 import asset_bridge
 import gallery_import
 import manual_gallery
+import gallery_drive_sync
 import gallery_curator
 import nanit_ownership_guard
 import gallery_observations
@@ -1985,6 +1986,7 @@ class Handler(BaseHTTPRequestHandler):
                 diagnostics += "<h2>Gallery health</h2><pre>" + html.escape("\n".join(originals)) + "</pre><h2>Autonomous curator</h2><pre>" + html.escape(json.dumps(curator,ensure_ascii=False,indent=2)) + "</pre>"
                 manual_count=len(manual_gallery.read_catalog())
                 diagnostics += '<h2>The Fuller Collection</h2><p>Additional owner-approved works: '+str(manual_count)+'. Upload a private prepared artwork ZIP to append works; autonomous mode is off by default. The original five works remain separate.</p><form method="post" action="manual-gallery-import" enctype="multipart/form-data"><input type="hidden" name="csrf" value="'+html.escape(CSRF,quote=True)+'"><input required type="file" name="artwork" accept=".zip"><button type="submit">Add approved artwork</button></form>'
+                diagnostics += gallery_drive_sync.panel(CSRF)
                 self.show(200, "Private Living Gallery", "<p>Verified artwork: " + str(verified) + " / 5. Upload the approved Collection 001 ZIP. Images stay on your HA Green.</p>" + diagnostics + '<form method="post" action="gallery-import" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '"><input required type="file" name="artwork" accept=".zip"><button type="submit">Install Collection 001</button></form><div class="actions">' + action_link("./", "Back") + "</div>")
             except assets.AssetError as exc:
                 self.show(409, "Gallery unavailable", "<p>" + html.escape(str(exc)) + "</p>")
@@ -2057,6 +2059,20 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return
         route = urlsplit(self.path)
+        if route.path == "/gallery-drive-sync" and not route.query and not route.fragment:
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 1 <= size <= 4096:
+                    raise BridgeError("Invalid request length")
+                self.connection.settimeout(10)
+                data = parse_qs(self.rfile.read(size).decode("utf-8"), keep_blank_values=True)
+                if set(data) != {"csrf"} or len(data["csrf"]) != 1 or not hmac.compare_digest(CSRF,data["csrf"][0]):
+                    raise BridgeError("Approval form expired")
+                gallery_drive_sync.request_sync()
+                self.show(202,"Gallery sync requested","<p>Sync queued; reopen Private Living Gallery for the result. Existing artwork remains available.</p>"+action_link("gallery","Back"))
+            except (ValueError,OSError,BridgeError):
+                self.show(409,"Gallery sync unavailable","<p>Enable and configure read-only Drive sync in DBM options first.</p>"+action_link("gallery","Back"))
+            return
         if route.path == "/manual-gallery-import" and not route.query and not route.fragment:
             try:
                 size = int(self.headers.get("Content-Length","0"))
@@ -2602,5 +2618,6 @@ if __name__ == "__main__":
         gallery_curator.start()
     nanit_ownership_guard.start()
     gallery_observations.start()
+    gallery_drive_sync.start()
     threading.Thread(target=watchdog_worker,name='horus-kiosk-watchdog',daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8099), Handler).serve_forever()

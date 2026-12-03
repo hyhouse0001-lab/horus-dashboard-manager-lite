@@ -19,7 +19,13 @@ panel_icon: mdi:view-dashboard
 options:
   nanit_ownership_guard: false
   gallery_autonomous_enabled: false
+  gallery_drive_enabled: false
 schema:
   nanit_ownership_guard: bool
   gallery_autonomous_enabled: bool
+  gallery_drive_enabled: bool
+  gallery_drive_folder_id: str?
+  gallery_drive_client_id: str?
+  gallery_drive_client_secret: password?
+  gallery_drive_refresh_token: password?
   github_token: password?

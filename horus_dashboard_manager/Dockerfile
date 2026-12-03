@@ -1,6 +1,6 @@
 # Home Assistant Green is aarch64. Pin the official base image by immutable digest.
 FROM ghcr.io/home-assistant/aarch64-base@sha256:5100b3a2e4741440e7bd587c124920fa3bf02287c4de3cb48aacef7049530ee1
-RUN apk add --no-cache python3 py3-pip && python3 -m venv /opt/horus-venv
+RUN apk add --no-cache python3 py3-pip py3-pillow && python3 -m venv --system-site-packages /opt/horus-venv
 COPY requirements-runtime.txt /requirements-runtime.txt
 RUN /opt/horus-venv/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes -r /requirements-runtime.txt
 COPY manager.py /manager.py
@@ -49,6 +49,7 @@ COPY asset_manager.py /asset_manager.py
 COPY asset_bridge.py /asset_bridge.py
 COPY gallery_import.py /gallery_import.py
 COPY manual_gallery.py /manual_gallery.py
+COPY gallery_drive_sync.py /gallery_drive_sync.py
 COPY gallery_curator.py /gallery_curator.py
 COPY nanit_ownership_guard.py /nanit_ownership_guard.py
 COPY gallery_observations.py /gallery_observations.py
@@ -58,4 +59,5 @@ COPY run.sh /run.sh
 RUN chmod 0755 /run.sh
 RUN /opt/horus-venv/bin/python -c "import sys; sys.path.insert(0, '/'); import manager; assert callable(manager.nanit_latency_upgrade.stage); assert callable(manager.illuminated_install.stage); assert callable(manager.illuminated_progress.stage); assert callable(manager.illuminated_title_gate.stage); assert callable(manager.illuminated_eye_only.stage); assert callable(manager.illuminated_renderer_guard.stage); assert callable(manager.illuminated_standby_tv.stage); assert callable(manager.illuminated_readiness.stage); assert callable(manager.illuminated_continuous.stage); assert callable(manager.illuminated_early_progress.stage); assert callable(manager.illuminated_mystery.stage); assert callable(manager.playback_recovery_install.stage); assert callable(manager.playback_dot_install.stage); assert callable(manager.reolink_isolation_install.stage); assert callable(manager.camera_reliability_workflow.approve); assert callable(manager.gallery_upgrade.apply); assert callable(manager.manual_gallery.install); assert callable(manager.gallery_observations.start); assert callable(manager.ambient_upgrade.approve); assert callable(manager.camera_continuity_workflow.approve); assert callable(manager.frontend_efficiency_upgrade.approve); assert callable(manager.gallery_image_recovery.approve); assert callable(manager.guardian_camera_upgrade.approve); assert callable(manager.guardian_camera_upgrade.rollback); assert callable(manager.manual_gallery_upgrade.approve); assert callable(manager.nanit_motion_install.stage); assert callable(manager.reflex_install.stage); assert callable(manager.gallery_ingest_install.stage); assert callable(manager.sports_record_upgrade.approve); assert callable(manager.nanit_watchdog_install.stage); assert callable(manager.nanit_watchdog_frontend.approve); assert callable(manager.gallery_ready_upgrade.approve); assert callable(manager.final_enhancements.stage); assert callable(manager.nanit_ownership_guard.start)"
 RUN /opt/horus-venv/bin/python -c "import sys; sys.path.insert(0, '/'); import reflex_suite_install as suite; assert callable(suite.stage) and callable(suite.rollback_native); suite.candidate()"
+RUN /opt/horus-venv/bin/python -c "import sys; sys.path.insert(0, '/'); import gallery_drive_sync; gallery_drive_sync.encoder_smoke_test()"
 CMD ["/run.sh"]
