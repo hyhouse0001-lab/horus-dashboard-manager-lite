@@ -1118,6 +1118,21 @@ def sentinel_health_markup():
                    + ("paused" if row.get("suspend_playback") else "allowed") + '</td><td>' + html.escape(str(row.get("circuit"))) + '</td><td>'
                    + html.escape(verified) + '</td><td>' + html.escape(str(row.get("recent_stream_errors"))) + '</td></tr>')
     result += '</table>'
+    motion = {}
+    if token:
+        try:
+            req = Request("http://supervisor/core/api/states/sensor.horus_blink_motion", headers={"Authorization":"Bearer "+token})
+            with urlopen(req, timeout=4) as response:
+                motion = json.loads(response.read(200000))
+        except Exception:
+            motion = {}
+    mattrs = motion.get("attributes", {}) if isinstance(motion, dict) else {}
+    if isinstance(mattrs.get("cameras"), dict):
+        counts = mattrs.get("counts") if isinstance(mattrs.get("counts"), dict) else {}
+        result += ('<p>Standby motion: mode <strong>' + html.escape(str(mattrs.get("mode"))) + '</strong> | active: '
+                   + html.escape(", ".join(sorted(mattrs["cameras"])) or "none") + ' | accepted ' + html.escape(str(counts.get("accepted", 0)))
+                   + ', duplicates ' + html.escape(str(counts.get("duplicate", 0))) + ', stale ' + html.escape(str(counts.get("stale", 0)))
+                   + ', released ' + html.escape(str(counts.get("cleared", 0))) + '</p>')
     if attrs.get("suppressed_duplicate_logs"):
         result += '<p class="muted">Duplicate errors collapsed: ' + html.escape(json.dumps(attrs["suppressed_duplicate_logs"])) + '</p>'
     return result + '</div>'
@@ -1779,11 +1794,13 @@ def sentinel_recovery_card():
 def sentinel_card():
     if sentinel_phase() == "recovery_required":
         return sentinel_recovery_card()
-    return ('<section class="card"><h3>Project SENTINEL — camera health &amp; battery-aware recovery</h3><p>Blink camera health classification, '
-            'battery-conscious streaming (Saver, recommended default; On and Off retained), targeted single-camera recovery before any shared reload, '
-            'per-camera circuit breakers and a reload budget, bounded ILLUMINATED startup with an honest degraded release, gallery artwork quarantine '
-            'and the missing Nanit motion services description. Reolink and Nanit relay untouched. Core configuration validation and one Core restart are '
-            'included in Approve &amp; Apply. Ensure alternate nursery monitoring before approval.</p><div class="actions">'
+    return ('<section class="card"><h3>Project SENTINEL — Standby cameras, motion backdrop &amp; battery-aware recovery</h3><p>Blink Live Cameras '
+            'Off / Standby / On with Standby as the default (On shown but disabled), last known stills with orange/white/red indicators and the existing '
+            'offline drop-off, one shared Blink motion record that promotes only the moving camera to the Home backdrop (newest motion across Heru, Blink '
+            'and Reolink wins; released when motion ends), an independent Reolink front playback watchdog, Blink camera health classification, targeted '
+            'single-camera recovery, per-camera circuit breakers and a reload budget, bounded ILLUMINATED startup with quieter optional warnings, gallery '
+            'artwork quarantine and the missing Nanit motion services description. Nanit relay untouched. Core configuration validation and one Core restart '
+            'are included in Approve &amp; Apply. Ensure alternate nursery monitoring before approval.</p><div class="actions">'
             + form_button("/sentinel-apply", "Approve & Apply") + '</div></section>')
 
 SENTINEL_ADVANCED_RELEASE = {"id":"sentinel@"+sentinel_install.REF,"actions":("/sentinel-apply",),"render":sentinel_card,"applied":lambda:sentinel_phase()=="installed"}
@@ -2570,8 +2587,11 @@ class Handler(BaseHTTPRequestHandler):
             LOG.info("%s succeeded (Fuller Family Test only)", route.path)
             self.show(200, title, message + '<div class="actions">' + action_link("./", "Dashboard Manager", secondary=True) + '</div>')
         except Exception as exc:
-            LOG.warning("Action %s failed: %s", route.path, type(exc).__name__)
             detail = str(exc) if isinstance(exc, (BridgeError, assets.AssetError)) else "Unexpected operation failure; inspect add-on logs"
+            # SENTINEL ledger (HTTP 409 staging conflicts): the guarded refusal reason shown to the owner is
+            # also logged, so a 409 is diagnosable from the add-on log; unexpected errors log only their type.
+            LOG.warning("Action %s refused (HTTP 409): %s: %s", route.path, type(exc).__name__,
+                        detail[:240] if isinstance(exc, (BridgeError, assets.AssetError)) else "unexpected")
             self.show(409, "Action failed", "<p>" + html.escape(detail) +
                       '</p><div class="actions">' + action_link("./", "Dashboard Manager", secondary=True) + '</div>')
 

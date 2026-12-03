@@ -1,9 +1,10 @@
 """Project SENTINEL: pinned successor of the installed combined REFLEX candidate.
 
-Native  horus_blink_recovery 1.2.6 -> 1.3.0 (health.py state machine, breakers, budget)
+Native  horus_blink_recovery 1.2.6 -> 1.4.0 (health.py state machine, breakers, budget;
+        motion.py shared Standby motion record, Off/Standby/On contract)
 Native  horus_nanit_motion   1.2.0 -> 1.2.1 (adds the missing services.yaml only)
 Branding ILLUMINATED 1.0.8 -> 1.0.9 (bounded strict-kiosk readiness)
-Frontend reflexsuite.1 (sha256 1fb2dda4) -> SENTINEL kiosk frontend
+Frontend reflexsuite.1 (sha256 1fb2dda4) -> SENTINEL standby.1 kiosk frontend
 
 One owner-approved transaction: exact predecessors are verified, both native
 directories are snapshotted and swapped together, Core configuration is
@@ -19,17 +20,18 @@ import reflex_suite_install as prev
 import asset_manager as assets
 import sentinel_illuminated as illuminated
 
-REF = "1139a053d65bae5a4febb59d31d60ecb4c76e224"
-RELEASE = "0.3.57"
+REF = "f052aaff06ffa16f44c86c956449d0ec22a6f65d"
+RELEASE = "0.3.58"
 BACKUP = Path("/data/horus-sentinel.before")
 PAYLOAD = Path(__file__).with_name("sentinel_payload")
 NANIT = prev.NANIT
 NANIT_FILES = ("__init__.py", "manifest.json", "reflex.py", "timing.py", "services.yaml")
 BLINK_CHANGED = {
-    "__init__.py": ("b77f74a3244c99f14e0734438c36d8b700df43b0", 91317),
-    "manifest.json": ("acff20630d0005da5146a84943589a85c82dec66", 299),
-    "services.yaml": ("dbfe66eabd1f1db76ed648f6fedd6619d6f7c6e6", 2835),
+    "__init__.py": ("d18bfe3058c5853326cc29568927e6083ed50560", 97945),
+    "manifest.json": ("2074ca0f13341e7a8a4af88b5b6e548ba90bf194", 299),
+    "services.yaml": ("00a44c5c74dcbc03c82532f015edfb659bbe3e92", 3017),
     "health.py": ("cbcac378eb7397ddf8a2ef33b3646b5c7ec12b9f", 31438),
+    "motion.py": ("477037223f852daa503bbf05ac515e5f8a970545", 9134),
 }
 BLINK_NEW = {**prev.BLINK_NEW, **BLINK_CHANGED}
 # Exact Nanit 1.2.1 payload, pinned independently of the bundled files (review M3).
@@ -40,8 +42,8 @@ NANIT_PINS = {
     "services.yaml": ("a320245fff5318160d8c8190f0aab7aa1631e079", 1265),
     "timing.py": ("968d6098b3d28beda5b69911e5c55649d54887d7", 5869),
 }
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 389615,
-    "sha256": "295a471da097abae301f752f14ef03391c281a974510d939ff2e2dad4f7a6f7c", "register": True}]}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 411478,
+    "sha256": "19a5caa240ec34e44cbfb8d421944ebadf51ff463d4acdad3a5e5ed55bfd735e", "register": True}]}
 PRIOR = prev.ASSET["files"][0]["sha256"]
 PRIOR_RESOURCE = {"url": "/local/horus/horus-security-kiosk.js?v=" + PRIOR[:16], "type": "module"}
 OPERATION = "sentinel_candidate"
@@ -81,7 +83,7 @@ def blink_candidate(fetch, target):
         if len(raw) != size or hw.blob(raw) != sha:
             raise ValueError("SENTINEL integrity mismatch: " + name)
         result[name] = raw
-    prev.verify(result, hw.BLINK, "1.3.0")
+    prev.verify(result, hw.BLINK, "1.4.0")
     return result
 
 

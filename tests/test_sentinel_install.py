@@ -1,7 +1,10 @@
 """Project SENTINEL candidate: payload integrity, pins and exact two-component staging/rollback.
 
-The end-to-end staging test needs the private HORUS HOME OS checkout to serve the
-pinned blobs (set HORUS_HOME_OS=/path/to/horus-home-os); it is skipped otherwise.
+The end-to-end staging tests read the pinned blobs from a HORUS HOME OS checkout
+(HORUS_HOME_OS=/path/to/horus-home-os) when one is available, and otherwise from the
+exported fixtures in tests/fixtures/sentinel_sources (tests/export_sentinel_fixtures.py).
+Either way the installer verifies every byte against its own git-blob pins, so these
+tests no longer skip in CI or inside the ARM64 image.
 """
 import base64
 import shutil
@@ -20,6 +23,16 @@ import sentinel_install as s
 
 HOME_OS = os.environ.get("HORUS_HOME_OS")
 PREDECESSOR_REF = "eec5b4dbadc56e67d1ff3a5e6029b8cfbae1a77c"
+FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures" / "sentinel_sources"
+USE_GIT = bool(HOME_OS and pathlib.Path(HOME_OS, ".git").exists())
+SOURCES_AVAILABLE = USE_GIT or FIXTURES.is_dir()
+
+
+def pinned_source(ref, path):
+    if USE_GIT:
+        return subprocess.run(["git", "-C", HOME_OS, "show", "%s:%s" % (ref, path)], check=True,
+                              capture_output=True).stdout
+    return (FIXTURES / ref / path).read_bytes()
 
 
 class Payload(unittest.TestCase):
@@ -37,7 +50,7 @@ class Payload(unittest.TestCase):
 
     def test_successor_pins(self):
         after = s.successor()
-        self.assertEqual(set(after[s.hw.BLINK]), set(s.prev.BLINK_NEW) | {"health.py"})
+        self.assertEqual(set(after[s.hw.BLINK]), set(s.prev.BLINK_NEW) | {"health.py", "motion.py"})
         for name in ("policy.py", "battery.py", "discovery.py"):
             self.assertEqual(after[s.hw.BLINK][name], s.prev.BLINK_NEW[name], "unchanged files stay pinned")
         self.assertEqual(s.predecessor(), s.prev.successor())
@@ -122,11 +135,10 @@ class Payload(unittest.TestCase):
         self.assertEqual(s.NANIT_PINS["services.yaml"], ("a320245fff5318160d8c8190f0aab7aa1631e079", 1265))
 
 
-@unittest.skipUnless(HOME_OS and pathlib.Path(HOME_OS, ".git").exists(), "HORUS_HOME_OS checkout not available")
+@unittest.skipUnless(SOURCES_AVAILABLE, "pinned sources unavailable")
 class Staging(unittest.TestCase):
     def git(self, ref, path):
-        return subprocess.run(["git", "-C", HOME_OS, "show", "%s:%s" % (ref, path)], check=True,
-                              capture_output=True).stdout
+        return pinned_source(ref, path)
 
     def fetch(self, path, ref):
         raw = self.git(ref, path)
@@ -152,7 +164,8 @@ class Staging(unittest.TestCase):
             with patch.object(s, "frontend_preflight"):
                 s.stage(self.fetch, None, root, backup)
             self.assertTrue(s.prev.matches(targets, s.successor()))
-            self.assertIn(b'"version": "1.3.0"', (blink / "manifest.json").read_bytes())
+            self.assertIn(b'"version": "1.4.0"', (blink / "manifest.json").read_bytes())
+            self.assertTrue((blink / "motion.py").is_file(), "Standby motion record staged")
             self.assertTrue((nanit / "services.yaml").is_file())
             self.assertEqual(cfg.read_bytes(), original_cfg, "configuration.yaml untouched")
             with patch.object(s, "frontend_preflight"):
@@ -162,6 +175,7 @@ class Staging(unittest.TestCase):
             self.assertTrue(s.prev.matches(targets, s.predecessor()))
             self.assertFalse((nanit / "services.yaml").exists())
             self.assertFalse((blink / "health.py").exists())
+            self.assertFalse((blink / "motion.py").exists())
 
     def test_tampered_pin_is_refused_without_writes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -186,24 +200,27 @@ class Staging(unittest.TestCase):
             self.assertTrue(s.prev.matches({s.NANIT: nanit, s.hw.BLINK: blink}, s.predecessor()))
 
 
-@unittest.skipUnless(HOME_OS and pathlib.Path(HOME_OS, ".git").exists(), "HORUS_HOME_OS checkout not available")
+@unittest.skipUnless(SOURCES_AVAILABLE, "pinned sources unavailable")
 class Illuminated(unittest.TestCase):
     """ILLUMINATED 1.0.8 -> 1.0.9 staging and exact rollback against the real pinned blobs."""
     OLD_REF = "f9f9296069083047fca5bf926a4e4b3c444fb68e"
 
     def fetch(self, path, ref):
-        raw = subprocess.run(["git", "-C", HOME_OS, "show", "%s:%s" % (ref, path)], check=True, capture_output=True).stdout
+        raw = pinned_source(ref, path)
         return {"encoding": "base64", "content": base64.b64encode(raw).decode(), "sha": s.hw.blob(raw)}
 
     def home(self, tmp):
         root = pathlib.Path(tmp) / "homeassistant"
         comps = root / "custom_components"
         comps.mkdir(parents=True)
-        archive = subprocess.run(["git", "-C", HOME_OS, "archive", self.OLD_REF, "branding_engine/custom_components/horus_branding"],
-                                 check=True, capture_output=True).stdout
-        import io, tarfile
-        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-            tar.extractall(tmp, filter="data")
+        if USE_GIT:
+            archive = subprocess.run(["git", "-C", HOME_OS, "archive", self.OLD_REF, "branding_engine/custom_components/horus_branding"],
+                                     check=True, capture_output=True).stdout
+            import io, tarfile
+            with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+                tar.extractall(tmp, filter="data")
+        else:
+            shutil.copytree(FIXTURES / self.OLD_REF / "branding_engine", pathlib.Path(tmp) / "branding_engine")
         shutil.move(str(pathlib.Path(tmp) / "branding_engine/custom_components/horus_branding"), str(comps / "horus_branding"))
         shutil.rmtree(comps / "horus_branding/__pycache__", ignore_errors=True)
         (root / "configuration.yaml").write_bytes(b"default_config:\n" + s.illuminated.old.FRAGMENT)

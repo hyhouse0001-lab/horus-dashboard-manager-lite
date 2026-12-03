@@ -50,13 +50,18 @@ class Wiring(unittest.TestCase):
         class Response(io.BytesIO):
             def __enter__(self): return self
             def __exit__(self, *a): return False
+        motion = {"state": "active", "attributes": {"mode": "standby", "cameras": {"back": {"entity": "camera.back_of_house_back_door_live"}},
+                                                   "counts": {"accepted": 4, "duplicate": 2, "stale": 1, "cleared": 3}}}
         seen = []
         def fake(req, timeout):
             seen.append((req.get_method(), req.full_url))
-            return Response(json.dumps(payload).encode())
+            return Response(json.dumps(motion if req.full_url.endswith("horus_blink_motion") else payload).encode())
         with patch.dict(os.environ, {"SUPERVISOR_TOKEN": "t"}), patch.object(manager, "urlopen", side_effect=fake):
             html = manager.sentinel_health_markup()
-        self.assertEqual(seen, [("GET", "http://supervisor/core/api/states/sensor.horus_blink_camera_health")])
+        # Read-only: two state GETs, no service calls, no camera wake-ups.
+        self.assertEqual(seen, [("GET", "http://supervisor/core/api/states/sensor.horus_blink_camera_health"),
+                                ("GET", "http://supervisor/core/api/states/sensor.horus_blink_motion")])
+        self.assertIn("Standby motion: mode <strong>standby</strong> | active: back | accepted 4, duplicates 2, stale 1, released 3", html)
         self.assertIn("suspected battery depletion", html)
         self.assertIn("paused", html)
         self.assertIn("1/3 this hour", html)
@@ -91,3 +96,30 @@ class WatchdogLifecycle(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefusalLogging(unittest.TestCase):
+    """SENTINEL ledger: HTTP 409 staging conflicts are diagnosable from the add-on log."""
+    def handler(self, body):
+        h = object.__new__(manager.Handler)
+        h.client_address, h.path = ("172.30.32.2", 0), "/sentinel-apply"
+        h.headers, h.rfile = {"Content-Length": str(len(body))}, io.BytesIO(body)
+        h.shown = []
+        h.show = lambda status, title, text: h.shown.append((status, title, text))
+        return h
+
+    def test_guarded_refusal_reason_is_logged(self):
+        h = self.handler(b"csrf=stale")
+        with self.assertLogs(manager.LOG, level="WARNING") as logs:
+            h.do_POST()
+        self.assertEqual(h.shown[0][0], 409)
+        self.assertIn("Action /sentinel-apply refused (HTTP 409): BridgeError: Approval form expired", logs.output[0])
+
+    def test_unexpected_error_logs_type_only(self):
+        h = self.handler(b"csrf=" + manager.CSRF.encode())
+        with patch.object(manager, "require_current_advanced_action", side_effect=RuntimeError("secret /data/token")):
+            with self.assertLogs(manager.LOG, level="WARNING") as logs:
+                h.do_POST()
+        self.assertEqual(h.shown[0][0], 409)
+        self.assertIn("RuntimeError: unexpected", logs.output[0])
+        self.assertNotIn("secret", logs.output[0])

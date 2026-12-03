@@ -1,6 +1,6 @@
 """Project SENTINEL: ILLUMINATED 1.0.8 -> 1.0.9 bounded readiness, pinned and reversible.
 
-Only const.py, manifest.json and frontend/horus-engine.js change. Zero Exposure
+Only __init__.py (optional-warning episodes), const.py, manifest.json and frontend/horus-engine.js change. Zero Exposure
 (zero-exposure.html / .zip), art, fonts and configuration are untouched.
 """
 import base64
@@ -10,9 +10,10 @@ from pathlib import Path
 import illuminated_install as old
 import illuminated_mystery as previous
 
-REF = "a76f74c632094940532f8a6fedf20a598a1a5796"
+REF = "029010181fd28d907ff91eb77f4dde8409d452a3"
 BACKUP = Path("/data/horus-sentinel-illuminated.before")
 CHANGED = {
+    "__init__.py": ("a9aba859356170813cdb053b964688f288305429", 16086),
     "const.py": ("d52b66b25e8b74c503c689a909bd6c47457a861a", 1807),
     "manifest.json": ("e96859187a83fb7af20c3aa56f73927edb7dc59d", 415),
     "frontend/horus-engine.js": ("e1eaf565849d8df3f94fe6119081e97da8ccb300", 68067),
