@@ -204,7 +204,10 @@ class Manager(unittest.TestCase):
             self.assertIs(self.m.current_advanced_release(), self.m.VERITAS_ADVANCED_RELEASE)
         with patch.object(self.m, "guardian_reflow_phase", return_value="new"), patch.object(self.m, "veritas_phase", return_value="waiting"):
             self.assertIsNot(self.m.current_advanced_release(), self.m.VERITAS_ADVANCED_RELEASE)
-        self.assertIn("Approve &amp; Apply", self.m.veritas_card().replace("Approve & Apply", "Approve &amp; Apply"))
+        with patch.object(self.m, "veritas_phase", return_value="new"):
+            self.assertIn("Approve &amp; Apply", self.m.veritas_card().replace("Approve & Apply", "Approve &amp; Apply"))
+        with patch.object(self.m, "veritas_phase", return_value="recovery_required"):
+            self.assertNotIn("Approve &amp; Apply", self.m.veritas_card())
 
 
 if __name__ == "__main__":
