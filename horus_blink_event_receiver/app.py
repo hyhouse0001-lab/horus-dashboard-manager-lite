@@ -95,20 +95,47 @@ MOTION_CAMERAS = {
     "front of house": "fronthouse",
 }
 
-def deliver_motion(event, now=None, request=ha_request):
-    now = time.time() if now is None else now
+def motion_rejection(event, now):
+    """Bounded, non-sensitive reason for a motion delivery rejection."""
     if not isinstance(event, dict) or event.get("schema_version") != 1 or event.get("source") != "blink_live_events":
-        return False
+        return "invalid_schema"
     if event.get("classification") != "camera_motion" or event.get("event_type") not in ("pir", "cv_motion", "cam2sm_motion"):
-        return False
+        return "not_supported_motion"
+    name = event.get("camera_name")
+    if not isinstance(name, str) or name.strip().casefold() not in MOTION_CAMERAS:
+        return "unknown_camera"
+    identifier = event.get("event_id")
+    if not isinstance(identifier, str) or len(identifier) != 64 or any(c not in "0123456789abcdef" for c in identifier):
+        return "invalid_event_id"
+    received = epoch(event.get("received_at"))
+    if received is None or not -1 <= now - received <= MAX_AGE:
+        return "stale_receipt"
+    return None
+
+
+def push_diagnostic(event, now=None):
+    """Log only allowlisted metadata; never payload, identity, title or description."""
+    now = time.time() if now is None else now
+    if not isinstance(event, dict):
+        return "class=unknown type=unknown camera=unknown reason=invalid_schema"
+    kind = event.get("event_type")
+    classification = event.get("classification")
     name = event.get("camera_name")
     key = MOTION_CAMERAS.get(name.strip().casefold()) if isinstance(name, str) else None
-    identifier = event.get("event_id")
-    received = epoch(event.get("received_at"))
-    if not key or not isinstance(identifier, str) or len(identifier) != 64 or any(c not in "0123456789abcdef" for c in identifier):
+    kind = kind if kind in ("pir", "cv_motion", "cam2sm_motion", "button_press", "smart_video_description") else "unknown"
+    classification = classification if classification in ("camera_motion", "doorbell_press", "other") else "unknown"
+    occurred = epoch(event.get("created_at")) or epoch(event.get("provider_timestamp"))
+    reason = motion_rejection(event, now) or ("missing_provider_time" if occurred is None else "motion_ready")
+    return f"class={classification} type={kind} camera={key or 'unknown'} reason={reason}"
+
+
+def deliver_motion(event, now=None, request=ha_request):
+    now = time.time() if now is None else now
+    if motion_rejection(event, now):
         return False
-    if received is None or not -1 <= now - received <= MAX_AGE:
-        return False
+    key = MOTION_CAMERAS[event['camera_name'].strip().casefold()]
+    identifier = event['event_id']
+    received = epoch(event['received_at'])
     occurred = epoch(event.get("created_at")) or epoch(event.get("provider_timestamp"))
     # Missing or old provider time is observable but will not trigger the dashboard.
     request("/events/horus_blink_motion_observed", {
@@ -124,6 +151,7 @@ class DirectDelivery:
         if url != DUMMY:
             raise ValueError("Only fixed internal bridge is allowed")
     def send(self, event):
+        print("HORUS Blink push " + push_diagnostic(event), flush=True)
         if isinstance(event, dict) and event.get("classification") == "camera_motion":
             if deliver_motion(event):
                 print("HORUS Blink motion observation delivered", flush=True)
@@ -131,11 +159,156 @@ class DirectDelivery:
         if deliver(event):
             print("HORUS front doorbell press delivered to existing script", flush=True)
 
+# Keep a single FCM session, but give every reconnect its own socket and workers.
+# A transmit is not proof of a healthy inbound connection.
+FCM_HEARTBEAT_S = 30
+FCM_RECEIVE_DEADLINE_S = 75
+
+def reliable_client_class(base_client, base_socket, dial, clock=time.monotonic):
+    import select
+
+    class ReceiverSocket(base_socket):
+        def __init__(self):
+            super().__init__()
+            self.last_inbound = clock()
+            self.close_lock = threading.Lock()
+            self.closed = False
+
+        def start(self):
+            with self.close_lock:
+                if not self.closed:
+                    super().start()
+
+        def close(self, err=None):
+            with self.close_lock:
+                if self.closed:
+                    return
+                self.closed = True
+            super().close(err)
+
+        def _read_loop(self):
+            print("[horus_fcm] reader started", flush=True)
+            while not self._stop.is_set():
+                sock = self.sock
+                if sock is None:
+                    return
+                try:
+                    # TLS can have decoded data buffered even without a readable fd.
+                    if not sock.pending() and not select.select([sock], [], [], 1.0)[0]:
+                        continue
+                    if self._stop.is_set():
+                        return
+                    chunk = sock.recv(32 * 1024)
+                    if not chunk:
+                        print("[horus_fcm] peer closed", flush=True)
+                        self.close()
+                        return
+                    if self._stop.is_set():
+                        return
+                    self.last_inbound = clock()
+                    self._buf.extend(chunk)
+                    self._on_data()
+                except Exception as error:
+                    print("[horus_fcm] reader failure: " + type(error).__name__, flush=True)
+                    self.close(error)
+                    return
+
+        def _heartbeat_loop(self):
+            while not self._stop.wait(min(FCM_HEARTBEAT_S, max(1, self.heartbeat_interval_sec))):
+                try:
+                    self.send_heartbeat_ping()
+                except Exception as error:
+                    self.close(error)
+                    return
+
+        def _watchdog_loop(self):
+            while not self._stop.wait(2):
+                if clock() - self.last_inbound > FCM_RECEIVE_DEADLINE_S:
+                    print("[horus_fcm] inbound watchdog expired; reconnecting", flush=True)
+                    self.close()
+                    return
+
+    class ReceiverClient(base_client):
+        def __init__(self):
+            super().__init__()
+            self._reconnect_pending = False
+
+        def _connect_and_start(self):
+            handler = ReceiverSocket()
+            handler.heartbeat_interval_sec = min(FCM_HEARTBEAT_S, max(1, self.heartbeat_interval_sec))
+            handler.sock = dial()
+            try:
+                handler.sock.settimeout(5)
+                with self._reconnect_lock:
+                    if self._stop.is_set():
+                        handler.close()
+                        return
+                    handler.is_alive = True
+                    handler.init()
+                    self._socket = handler
+                handler.on_message = lambda tag, msg: self._on_message(tag, msg) if self._socket is handler and not handler.closed else None
+                handler.on_tag = lambda tag, name: self._on_tag_internal(tag, name) if self._socket is handler and not handler.closed else None
+                # Avoid scheduling another reconnect from a failed initial login write.
+                handler.send(self._build_login_request_packet())
+                if handler.closed:
+                    raise OSError("FCM login write failed")
+                handler.on_close = lambda err: self._on_socket_close(err) if self._socket is handler else None
+                handler.last_inbound = clock()
+                handler.start()
+                print("[horus_fcm] new socket generation; inbound watchdog active", flush=True)
+            except Exception:
+                handler.close()
+                raise
+
+        def close(self):
+            with self._reconnect_lock:
+                self._stop.set()
+                handler = self._socket
+            handler.close()
+
+        def _on_socket_close(self, err):
+            self._set_status("disconnected")
+            with self._reconnect_lock:
+                if self._stop.is_set():
+                    return
+                self._reconnect_pending = True
+                if self._reconnector and self._reconnector.is_alive():
+                    return
+                self._reconnector = threading.Thread(target=self._reconnect_loop, daemon=True)
+                self._reconnector.start()
+
+        def _reconnect_loop(self):
+            delay = 1
+            while not self._stop.is_set():
+                with self._reconnect_lock:
+                    self._reconnect_pending = False
+                self._set_status("reconnecting")
+                try:
+                    self._connect_and_start()
+                except Exception as error:
+                    print("[horus_fcm] reconnect failure: " + type(error).__name__, flush=True)
+                    if self._stop.wait(delay):
+                        return
+                    delay = min(delay * 2, 60)
+                    continue
+                with self._reconnect_lock:
+                    if not self._reconnect_pending:
+                        self._reconnector = None
+                        return
+                if self._stop.wait(delay):
+                    return
+                delay = min(delay * 2, 60)
+
+    return ReceiverClient
+
+
 def listen():
     from receiver.blink_live_events import ha_delivery, daemon
+    from receiver.vendor.fcm_receiver.fcm_socket import FCMSocketHandler, dial_fcm
     ha_delivery.HomeAssistantWebhook = DirectDelivery
+    daemon.FCMClient = reliable_client_class(daemon.FCMClient, FCMSocketHandler, dial_fcm)
     os.environ["BLINK_LIVE_EVENTS_HA_WEBHOOK_URL"] = DUMMY
-    daemon.listen(DATA)
+    daemon.listen(DATA, heartbeat_seconds=FCM_HEARTBEAT_S)
 
 def b64(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")

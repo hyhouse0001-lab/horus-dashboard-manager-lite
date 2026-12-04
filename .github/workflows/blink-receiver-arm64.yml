@@ -1,0 +1,27 @@
+name: Blink Receiver ARM64
+on:
+  pull_request:
+    paths:
+      - 'horus_blink_event_receiver/**'
+      - 'tests/test_blink_receiver.py'
+      - '.github/workflows/blink-receiver-arm64.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  receiver-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Build ARM64 receiver
+        run: docker build --platform linux/arm64 -t horus-blink-arm64 horus_blink_event_receiver
+      - name: Verify actual ARM64 runtime and adapter compatibility
+        run: |
+          docker run --rm --platform linux/arm64 --network none --entrypoint python horus-blink-arm64 -c 'import platform,sys; assert platform.machine() == "aarch64"; sys.path.insert(0, "/opt"); import horus_blink_app as app; from receiver.blink_live_events import daemon; from receiver.vendor.fcm_receiver.fcm_socket import FCMSocketHandler, dial_fcm; import inspect; assert "heartbeat_seconds" in inspect.signature(daemon.listen).parameters; c=app.reliable_client_class(daemon.FCMClient, FCMSocketHandler, dial_fcm)(); assert c.heartbeat_interval_sec == 600; c.close()'
+      - name: Run receiver regression suite on ARM64 without network access
+        run: |
+          docker run --rm --platform linux/arm64 --network none -v "$PWD:/work:ro" -w /work --entrypoint python horus-blink-arm64 -m unittest discover -s tests -p test_blink_receiver.py -v
