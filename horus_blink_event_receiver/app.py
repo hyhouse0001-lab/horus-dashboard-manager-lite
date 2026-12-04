@@ -238,11 +238,16 @@ def fast_capture_class(base, payload_fields, classify, build_event, utc_now, dis
             try:
                 payload = payload_fields(message)
                 # Never fast-forward a doorbell press or an unrecognized push.
-                if message.persistent_id and message.persistent_id not in client.persistent_ids:
+                # The upstream FCM client already inserts the ID before invoking
+                # this callback. The dispatcher is the authoritative dedup gate.
+                if message.persistent_id:
                     event = build_event({"payload": payload, "classification": classify(payload),
                                          "received_at": utc_now(), "provider_sent_ms": message.sent,
                                          "fcm": {"persistent_id": message.persistent_id}})
-                    if motion_kind(event):
+                    now = time.time()
+                    # Never treat a replayed old push as a fresh observation.
+                    source_at = epoch(event.get("created_at")) or epoch(event.get("provider_timestamp"))
+                    if motion_kind(event) and source_at is not None and -5 <= now - source_at <= 60:
                         self.fast_queue.put_nowait(event)
             except queue.Full:
                 print("HORUS VELOCITY fast queue full; durable fallback", flush=True)
