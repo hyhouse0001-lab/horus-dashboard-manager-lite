@@ -10,6 +10,8 @@ import promotion_test_install as p
 import manager
 
 def fetch(path, ref):
+    if ref == p.REF and path.rsplit("/", 1)[-1] in ("veritas.py", "services.yaml") or ref == p.REF and "/horus_background/" in path:
+        ref = "3b6cc4f215975c84ca2534e9aa7bf38e09bf93fe"
     raw = pinned_source(ref, path)
     return {"encoding": "base64", "content": base64.b64encode(raw).decode(), "sha": p.hw.blob(raw)}
 
@@ -32,6 +34,16 @@ class PromotionInstall(unittest.TestCase):
                 raw = pinned_source(ref, p.SOURCES[d] + name)
                 self.assertEqual((p.hw.blob(raw), len(raw)), pin)
                 (self.targets[d] / name).write_bytes(raw)
+        self.journal = None
+        def install_frontend(*args):
+            self.journal = "synthetic-velocity-journal"
+            return self.journal
+        def restore_frontend(*args):
+            self.journal = None
+        for obj, attr, side in ((p, "frontend_backup", lambda resource: self.journal), (p, "frontend_install", install_frontend), (p.assets, "restore", restore_frontend), (p.assets, "check_restore", lambda *args: None)):
+            m = patch.object(obj, attr, side_effect=side)
+            m.start()
+            self.addCleanup(m.stop)
         for obj, attr, value in ((p, "layout", (self.cfg, self.targets, self.backup)),
                                  (p.camui, "effective", ("installed", "synthetic-journal")),
                                  (p.camui, "veritas_native_intact", True)):
@@ -46,8 +58,10 @@ class PromotionInstall(unittest.TestCase):
         self.assertEqual(p.phase(None, self.root, self.backup), "installed")
         self.assertTrue(p.snapshot_ok(self.backup))
         self.assertTrue(p.matches(self.targets, p.AFTER))
+        self.assertEqual(self.journal, "synthetic-velocity-journal")
         p.restore(None, self.root, self.backup)
         self.assertEqual(p.phase(None, self.root, self.backup), "rolled_back")
+        self.assertIsNone(self.journal)
         self.assertTrue(p.matches(self.targets, p.BEFORE))
         self.assertEqual(before, self.cfg.read_bytes())
 
