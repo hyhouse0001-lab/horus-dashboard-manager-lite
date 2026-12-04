@@ -1,5 +1,5 @@
 name: HORUS Blink Event Receiver
-version: 0.1.1
+version: 0.1.2
 slug: horus_blink_event_receiver
 description: Independent Blink doorbell press backup and passive motion observation pilot
 url: https://github.com/hyhouse0001-lab/horus-dashboard-manager-lite
@@ -14,5 +14,8 @@ ingress_port: 8099
 panel_admin: true
 panel_title: HORUS Blink Events
 panel_icon: mdi:doorbell-video
-options: {}
-schema: {}
+options:
+  camera_map: []
+schema:
+  camera_map:
+    - "match(^[^=]{1,80}=(doorbell|back|side|drivel|driver|cellar|backhouse|fronthouse)$)"

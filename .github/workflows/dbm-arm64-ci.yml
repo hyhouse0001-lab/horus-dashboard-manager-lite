@@ -1,9 +1,9 @@
 name: DBM ARM64 candidate build
 on:
   push:
-    paths: ["horus_dashboard_manager/**", ".github/workflows/dbm-arm64-ci.yml"]
+    paths: ["horus_dashboard_manager/**", "horus_blink_event_receiver/**", ".github/workflows/dbm-arm64-ci.yml"]
   pull_request:
-    paths: ["horus_dashboard_manager/**", ".github/workflows/dbm-arm64-ci.yml"]
+    paths: ["horus_dashboard_manager/**", "horus_blink_event_receiver/**", ".github/workflows/dbm-arm64-ci.yml"]
   workflow_dispatch:
 jobs:
   validate:
@@ -25,5 +25,12 @@ jobs:
           docker run --rm --platform linux/arm64 -v "${{ github.workspace }}:/workspace:ro" --entrypoint /opt/horus-venv/bin/python horus-dbm-arm64-test -m unittest discover -s /workspace/tests -p test_gallery_observations.py -v
       - name: Run camera presentation (camui.1) installer tests inside ARM64 image
         run: docker run --rm --platform linux/arm64 -v "${{ github.workspace }}:/workspace:ro" -w /workspace/tests --entrypoint /opt/horus-venv/bin/python horus-dbm-arm64-test -m unittest test_camera_presentation_upgrade -v
+      - name: Run Blink motion promotion installer tests inside ARM64 image
+        run: docker run --rm --platform linux/arm64 -v "${{ github.workspace }}:/workspace:ro" -w /workspace/tests --entrypoint /opt/horus-venv/bin/python horus-dbm-arm64-test -m unittest test_promotion_install -v
+      - name: Build HORUS Blink Event Receiver for ARM64 (Home Assistant Green)
+        run: |
+          docker buildx build --platform linux/arm64 --load -t horus-blink-receiver-arm64 horus_blink_event_receiver
+          docker run --rm --platform linux/arm64 --entrypoint python horus-blink-receiver-arm64 -c 'import platform, sys; sys.path.insert(0, "/opt"); import horus_blink_app as a; from receiver.blink_live_events import daemon, ha_delivery; assert platform.machine() == "aarch64"; assert "cloud_motion" in a.MOTION_TYPES; assert "camera_id" in ha_delivery.build_ha_event({"payload": {"camera": 1}}); print("receiver arm64 ok")'
+          docker image inspect horus-blink-receiver-arm64 --format '{{.Id}} {{.Architecture}} {{.Os}}'
       - name: Record ARM64 image digest
         run: docker image inspect horus-dbm-arm64-test --format '{{.Id}} {{.Architecture}} {{.Os}}' 

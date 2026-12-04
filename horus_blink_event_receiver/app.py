@@ -84,38 +84,139 @@ def deliver(event, now=None, request=ha_request):
     return True
 
 # Observation only: no camera controls, no streaming calls, and no polling.
+# Upstream receiver.capture.MOTION_TYPES: Outdoor 3/4 send cam2sm_motion, the doorbell and
+# Mini Pan-Tilt send pir (category media), other models cloud_motion. Accept all of them.
+MOTION_TYPES = ("pir", "cv_motion", "cam2sm_motion", "cloud_motion")
+KEYS = ("doorbell", "back", "side", "drivel", "driver", "cellar", "backhouse", "fronthouse")
 MOTION_CAMERAS = {
     "front door bell": "doorbell",
     "back door": "back",
     "side of house": "side",
+    "side of house 2": "side",
     "driveway 1": "drivel",
     "driveway 2": "driver",
     "cellar doors": "cellar",
     "back of house": "backhouse",
     "front of house": "fronthouse",
 }
+STATS = DATA / "horus-motion-stats.json"
+UNMAPPED_REPEAT = 600
 
-def deliver_motion(event, now=None, request=ha_request):
+
+def norm(value):
+    """Case-, space- and punctuation-insensitive camera label."""
+    if not isinstance(value, str):
+        return None
+    out = "".join(c if c.isalnum() else " " for c in value.casefold())
+    return " ".join(out.split()) or None
+
+
+def owner_map(raw=None):
+    """Owner overrides from the add-on option camera_map: ["<Blink camera name or id>=<key>", ...]."""
+    if raw is None:
+        raw = os.environ.get("HORUS_CAMERA_MAP", "[]")
+    try:
+        items = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        return {}
+    out = {}
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, str) and item.count("=") == 1:
+            label, key = (x.strip() for x in item.split("="))
+            if key in KEYS and norm(label):
+                out[norm(label)] = key
+    return out
+
+
+def camera_key(event, overrides=None):
+    """Exact owner override (camera id, then name) first, then the built-in name table."""
+    overrides = owner_map() if overrides is None else overrides
+    for label in (event.get("camera_id"), event.get("camera_name")):
+        if norm(label) in overrides:
+            return overrides[norm(label)]
+    key = MOTION_CAMERAS.get(norm(event.get("camera_name")) or "")
+    if key is None and event.get("camera_name") is None and event.get("camera_id") is None \
+            and str(event.get("category") or "").casefold() == "media" and event.get("event_type") == "pir":
+        # Doorbell PIR arrives as category=media/pir; like the press path, this household has one
+        # Blink doorbell, so an unnamed media PIR is the doorbell.
+        key = "doorbell"
+    return key
+
+
+def _iso(t):
+    return datetime.fromtimestamp(t, timezone.utc).isoformat() if t is not None else None
+
+
+class Stats:
+    """Small private counters for the setup page (the listener runs in a child process)."""
+    def __init__(self, path=None):
+        self.path = path or STATS
+        self.data = {"received": 0, "delivered": 0, "rejected": {}, "unmapped": {}, "last": None}
+
+    def note(self, outcome, event, now, key=None, reason=None):
+        d = self.data
+        d["received"] += 1
+        if outcome == "delivered":
+            d["delivered"] += 1
+        else:
+            d["rejected"][reason] = d["rejected"].get(reason, 0) + 1
+        d["last"] = {"at": _iso(now), "outcome": outcome, "reason": reason, "key": key,
+                     "event_type": str(event.get("event_type"))[:40], "camera_name": str(event.get("camera_name"))[:60]}
+        try:
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(d))
+            tmp.replace(self.path)
+        except OSError:
+            pass
+
+
+STATS_SINK = Stats()
+_UNMAPPED_SENT = {}
+
+
+def deliver_motion(event, now=None, request=ha_request, overrides=None, stats=None):
     now = time.time() if now is None else now
+    stats = STATS_SINK if stats is None else stats
     if not isinstance(event, dict) or event.get("schema_version") != 1 or event.get("source") != "blink_live_events":
         return False
-    if event.get("classification") != "camera_motion" or event.get("event_type") not in ("pir", "cv_motion", "cam2sm_motion"):
+    if event.get("classification") != "camera_motion" or event.get("event_type") not in MOTION_TYPES:
+        stats.note("rejected", event, now, reason="not_motion")
         return False
-    name = event.get("camera_name")
-    key = MOTION_CAMERAS.get(name.strip().casefold()) if isinstance(name, str) else None
     identifier = event.get("event_id")
     received = epoch(event.get("received_at"))
-    if not key or not isinstance(identifier, str) or len(identifier) != 64 or any(c not in "0123456789abcdef" for c in identifier):
+    if not isinstance(identifier, str) or len(identifier) != 64 or any(c not in "0123456789abcdef" for c in identifier):
+        stats.note("rejected", event, now, reason="malformed_id")
         return False
     if received is None or not -1 <= now - received <= MAX_AGE:
+        stats.note("rejected", event, now, reason="stale_receipt")
         return False
-    occurred = epoch(event.get("created_at")) or epoch(event.get("provider_timestamp"))
+    key = camera_key(event, overrides)
+    if not key:
+        # Never silent: one diagnostic HA event per unknown camera label per 10 minutes, so the
+        # owner can add a camera_map entry. No camera or script is touched.
+        label = (norm(event.get("camera_name")) or "", str(event.get("camera_id") or ""))
+        stats.data["unmapped"][label[0] + "|" + label[1]] = stats.data["unmapped"].get(label[0] + "|" + label[1], 0) + 1
+        stats.note("rejected", event, now, reason="unmapped_camera")
+        if now - _UNMAPPED_SENT.get(label, 0) >= UNMAPPED_REPEAT:
+            _UNMAPPED_SENT[label] = now
+            request("/events/horus_blink_motion_unmapped", {
+                "source": "blink_live_events", "event_id": identifier, "event_type": event.get("event_type"),
+                "camera_name": str(event.get("camera_name"))[:80] if event.get("camera_name") is not None else None,
+                "camera_id": str(event.get("camera_id"))[:80] if event.get("camera_id") is not None else None,
+                "received_at": _iso(received)})
+        return False
+    created = epoch(event.get("created_at"))
+    provider = epoch(event.get("provider_timestamp"))
+    occurred = created if created is not None else provider
     # Missing or old provider time is observable but will not trigger the dashboard.
     request("/events/horus_blink_motion_observed", {
         "key": key, "source": "blink_live_events", "event_id": identifier,
-        "received_at": datetime.fromtimestamp(received, timezone.utc).isoformat(),
-        "occurred_at": datetime.fromtimestamp(occurred, timezone.utc).isoformat() if occurred is not None else None,
+        "event_type": event.get("event_type"),
+        "received_at": _iso(received), "occurred_at": _iso(occurred),
+        # Per-stage latency evidence (Blink, Google and HA clocks differ; see VERITAS bounds).
+        "created_at": _iso(created), "provider_at": _iso(provider), "forwarded_at": _iso(time.time()),
     })
+    stats.note("delivered", event, now, key=key)
     return True
 
 class DirectDelivery:
@@ -209,6 +310,18 @@ class Setup:
         b.associate_fcm_token(DATA)
         self.start()
 
+    def motion_summary(self):
+        try:
+            d = json.loads(STATS.read_text())
+        except (OSError, ValueError):
+            return "Motion pushes: none received since start."
+        last = d.get("last") or {}
+        unmapped = ", ".join(sorted(k.split("|")[0] or ("id " + k.split("|")[1]) for k in (d.get("unmapped") or {})))[:300]
+        return ("Motion pushes received %d, delivered %d, rejected %s. Last: %s %s (%s)." % (
+            d.get("received", 0), d.get("delivered", 0), json.dumps(d.get("rejected") or {}),
+            last.get("at"), last.get("outcome"), last.get("reason") or last.get("key"))
+            + (" Unmapped cameras: " + unmapped + ". Add camera_map entries in the app Configuration." if unmapped else ""))
+
     def view(self):
         if self.worker is not None and self.worker.poll() is not None:
             self.status = "Receiver stopped; see app logs or select Restart receiver"
@@ -221,7 +334,7 @@ class Setup:
                        '<button name="op" value="complete">Finish authorization</button>')
         return ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" '
                 'content="width=device-width,initial-scale=1"><title>HORUS Blink Events</title></head>'
-                '<body><h1>HORUS Blink Events</h1><p>' + html.escape(self.status) +
+                '<body><h1>HORUS Blink Events</h1><p>' + html.escape(self.status) + '</p><p>' + html.escape(self.motion_summary()) +
                 '</p><p>Alexa remains unchanged. Only a recent physical doorbell press can call '
                 'the existing camera overlay script. Sign in on Blink’s own website; never enter '
                 'your password or verification code here.</p><form method="post" action="">'
@@ -284,9 +397,16 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, OSError):
             self.respond(400, "Invalid request")
 
+def load_options(path=Path("/data/options.json")):
+    try:
+        return json.loads(path.read_text()).get("camera_map") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+
 def main():
     if sys.argv[1:] == ["listen"]:
         return listen()
+    os.environ["HORUS_CAMERA_MAP"] = json.dumps([m for m in load_options() if isinstance(m, str)][:32])
     DATA.mkdir(mode=0o700, exist_ok=True)
     if os.getuid() == 0:
         os.chown(DATA, 1000, 1000)
