@@ -109,11 +109,11 @@ def render(summary, history, reconciliation, win, cam, client, csrf_form):
     out += filters(win, cam, client, s.get("clients"))
     out += '<div style="display:flex;flex-wrap:wrap;gap:10px;margin:14px 0">'
     src = s.get("source_events") or {}
-    out += tile("Provider events", sum(v for v in src.values() if isinstance(v, int)), "gray")
+    out += tile("Provider records", sum(v for v in src.values() if isinstance(v, int)), "gray")
     out += tile("HA receipts", s.get("ha_received", 0), "gray")
     out += tile("Confirmed promotions", s.get("promotions_confirmed", 0), "green")
     out += tile("Failed / frozen", s.get("failed", 0), "red" if s.get("failed") else "green")
-    out += tile("Missing from HA", s.get("missing_from_ha", 0), "red" if s.get("missing_from_ha") else "green")
+    out += tile("Unmatched provider records", s.get("missing_from_ha", 0), "amber" if s.get("missing_from_ha") else "gray")
     out += tile("Legitimate suppressions", s.get("suppressed", 0), "gray")
     out += tile("No display report", s.get("no_display_report", 0), "amber" if s.get("no_display_report") else "green")
     out += tile("Gallery / default", "%s / %s" % (s.get("gallery_transitions", 0), s.get("default_restorations", 0)), "gray")
@@ -122,9 +122,9 @@ def render(summary, history, reconciliation, win, cam, client, csrf_form):
             + ' · synthetic test events: ' + html.escape(str(s.get("synthetic_events", 0))) + '</p>')
     # latency
     lat = s.get("latency") or {}
-    out += '<h3>Display latency (HA receipt → first advancing frame)</h3><table style="width:100%;font-size:14px"><tr>'
+    out += '<h3>Display latency</h3><p class="muted">Uncalibrated client/server clocks are not subtracted. Client transition uses one browser clock; blank cross-clock values are unverified, not zero.</p><table style="width:100%;font-size:14px"><tr>'
     out += "".join("<th style='text-align:left'>" + h + "</th>" for h in ("Source", "Count", "Average", "Median", "P95", "Maximum")) + "</tr>"
-    for name in ("blink", "heru", "reolink", "all"):
+    for name in ("blink", "heru", "reolink", "all", "client_transition"):
         row = lat.get(name) or {}
         out += ("<tr><td>" + html.escape(name) + "</td><td>" + html.escape(str(row.get("count", 0))) + "</td><td>" + sec(row.get("avg_s"))
                 + "</td><td>" + sec(row.get("median_s")) + "</td><td>" + sec(row.get("p95_s")) + "</td><td>" + sec(row.get("max_s")) + "</td></tr>")
@@ -132,7 +132,7 @@ def render(summary, history, reconciliation, win, cam, client, csrf_form):
     # reconciliation
     status = rec.get("status") or "never_run"
     color = {"reconciled": "green", "issues": "red", "incomplete": "amber", "unavailable": "amber"}.get(status, "amber")
-    out += '<h3>Reconciliation</h3><p>' + dot(color, status) + ' · last run ' + html.escape(ts(rec.get("finished")))
+    out += '<h3>Reconciliation</h3><p class="muted">Blink compares independently recorded media clips, not every raw PIR trigger. The last few minutes remain provisional until the motion and reporting window settles.</p><p>' + dot(color, status) + ' · last run ' + html.escape(ts(rec.get("finished")))
     out += ' · window ' + html.escape(ts(rec.get("window_start"))) + ' – ' + html.escape(ts(rec.get("window_end"))) + '</p>'
     cov = rec.get("coverage") or {}
     if cov:
@@ -171,7 +171,7 @@ def render(summary, history, reconciliation, win, cam, client, csrf_form):
             out += ("<tr><td>" + html.escape(ts(e.get("ha_received_at"))) + "</td><td>" + html.escape(CAMERA_NAMES.get(e.get("camera_key"), str(e.get("camera_key"))))
                     + ("" if not e.get("synthetic") else ' <span class="muted">(synthetic)</span>') + "</td><td>" + html.escape(str(e.get("event_source")))
                     + "</td><td>" + html.escape(str(e.get("horus_outcome")) + (" — " + str(e.get("suppression_reason")) if e.get("suppression_reason") else ""))
-                    + "</td><td>" + dot(OUTCOME_COLOR.get(outcome, "amber"), outcome) + "</td><td>" + sec(e.get("display_latency_s"))
+                    + "</td><td>" + dot(OUTCOME_COLOR.get(outcome, "gray" if outcome == "source_only" else "amber"), outcome) + "</td><td>" + (sec(e.get("display_latency_s")) if e.get("display_latency_s") is not None else (sec(e.get("client_transition_latency_s")) + " (client)" if e.get("client_transition_latency_s") is not None else "—"))
                     + "</td><td>" + html.escape(str(e.get("client_device") or "—")) + "</td><td>" + html.escape(str(e.get("source_reconciliation"))) + "</td></tr>")
         out += "</table>"
         if (history or {}).get("next_offset") is not None:
@@ -195,7 +195,7 @@ def render(summary, history, reconciliation, win, cam, client, csrf_form):
 EXPORT_COLUMNS = ("event_id", "camera_name", "camera_key", "entity", "event_source", "synthetic", "source_motion_at", "ha_received_at",
                   "horus_processed_at", "horus_outcome", "suppression_reason", "background_transition_at", "first_advancing_frame_at",
                   "playback_duration_s", "previous_background", "subsequent_background", "client_device", "client_kind",
-                  "final_outcome", "end_to_end_latency_s", "display_latency_s", "source_reconciliation", "source_ref")
+                  "final_outcome", "end_to_end_latency_s", "display_latency_s", "client_transition_latency_s", "display_latency_upper_bound_s", "cross_clock_latency_status", "source_reconciliation", "source_ref")
 
 
 def export(events, backgrounds, fmt, meta):
