@@ -10,7 +10,7 @@ from pathlib import Path
 import illuminated_install as old
 import illuminated_mystery as previous
 
-REF = "029010181fd28d907ff91eb77f4dde8409d452a3"
+REF = "5397b57f5ae88bc135a14250e096e6a2e2248d9e"
 BACKUP = Path("/data/horus-sentinel-illuminated.before")
 CHANGED = {
     "__init__.py": ("a9aba859356170813cdb053b964688f288305429", 16086),
