@@ -1085,7 +1085,7 @@ def promotion_test_markup():
             pass
     out = '<div class="module"><h2>Camera Promotion Test</h2><p>Keep Home visible. Each Blink test uses the normal live tile and backdrop path, not a real motion event. Genuine motion wins. A verified frame report holds the display for 15 seconds from receipt, at most 45 seconds total.</p>'
     state = attrs.get("promotion_test")
-    if attrs.get("component_version") == "1.5.1" and isinstance(state, dict):
+    if attrs.get("component_version") == "1.5.2" and isinstance(state, dict):
         if state.get("active"):
             out += '<p>Test active. No second test may start.</p>' + form_button("/promotion-test-cancel", "Cancel test", danger=True)
         else:
@@ -1948,9 +1948,9 @@ def promotion_applied():
 
 
 def promotion_card():
-    return ('<section class="card"><h3>Camera promotion tests — eight Blink cameras</h3><p>One bounded synthetic test at a time, '
-            'normal live backdrop path, genuine motion priority and separate test history. Native 1.5.1 / 1.0.1; '
-            'existing camera presentation frontend and security configuration unchanged. Core validation and one restart required.</p>'
+    return ('<section class="card"><h3>PROJECT VELOCITY — immediate iOS camera popups</h3><p>One bounded synthetic test at a time, '
+            'immediate foreground iPhone/iPad popup, newest motion priority, fast frame checks, corrected battery units and separate test history. Native 1.5.2 / 1.0.1; '
+            'pinned VELOCITY frontend; security configuration unchanged. Core validation and one restart required.</p>'
             + form_button("/promotion-install", "Approve & Apply") + '</section>')
 
 
@@ -2437,7 +2437,7 @@ class Handler(BaseHTTPRequestHandler):
                         status = promotion_install.apply(github_request, asset_bridge.resource, validate_reflex_suite_config)
                     except (ValueError, OSError, assets.AssetError) as exc:
                         raise BridgeError(str(exc)) from exc
-                    title = "Camera promotion tests staged"
+                    title = "PROJECT VELOCITY staged"
                     message = "<p>" + html.escape(status + " " + validate_and_restart_eye()) + "</p>"
                 elif route.path == "/promotion-rollback":
                     try:
