@@ -1,5 +1,5 @@
-"""VERITAS native-only successor: bounded synthetic Blink promotion tests.
-No frontend, configuration.yaml, arming, camera recording, Alexa or relay writes.
+"""VELOCITY: pinned native and frontend successor of camera presentation.
+No configuration.yaml, arming, camera recording, Alexa or relay writes.
 Explicit manager approval and Core validation are required before restart.
 """
 import base64
@@ -8,18 +8,23 @@ from pathlib import Path
 import household_watchdogs_install as hw
 import veritas_install as v
 import camera_presentation_upgrade as camui
+import asset_manager as assets
 
-REF = "3b6cc4f215975c84ca2534e9aa7bf38e09bf93fe"
-RELEASE_ID = "blink-promotion-tests@" + REF
+REF = "79c2b5415a258f1a7f1fd23b7e4236bef39ce697"
+RELEASE_ID = "project-velocity@" + REF
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 439055, "sha256": "08238434af3814bd7bdd75ad4909c0ba80ccac87efb125e27ae2d7dc171294ec", "register": True}]}
+PRIOR = camui.ASSET["files"][0]["sha256"]
+PRIOR_RESOURCE = {"url": "/local/horus/horus-security-kiosk.js?v=" + PRIOR[:16], "type": "module"}
+OPERATION = "project_velocity"
 BACKUP = Path("/data/horus-promotion-test.before")
 BEFORE = {hw.BLINK: v.BLINK_AFTER, v.BACKGROUND: v.BACKGROUND_FILES}
 CHANGED = {
     hw.BLINK: {
-        "__init__.py": ("0284259f2ae33ef68e238280b8f89565ee16cce2", 102662),
-        "manifest.json": ("c609b2a20fb6774a5763caece3893c3314c48649", 325),
-        "motion.py": ("f821770d7dfe6e3a986fb10ffefd8b27d9b0d674", 11706),
+        "__init__.py": ("fb808ebb44c2753b4953cdf86568f8ea9a126d4a", 103151),
+        "manifest.json": ("303229595a4b258064eee93b1b0c25663177b004", 325),
+        "motion.py": ("dcd9388569b19a9e17f59f5952a3cbd10574cea2", 12278),
         "veritas.py": ("5dbc49d3aad911dd637384b7e8df2e66114035e3", 51629),
-        "veritas_runtime.py": ("65920d7a266d243dbbb47301df5fe6eb9e9c02d0", 21076),
+        "veritas_runtime.py": ("5dc68353ff06f94d84d8fc3aa157b19ee227e941", 21190),
     },
     v.BACKGROUND: {
         "__init__.py": ("9598dd7903bb1f51ae0bb3902b24d7d02223b0c2", 7065),
@@ -29,7 +34,7 @@ CHANGED = {
 }
 AFTER = {d: {**pins, **CHANGED[d]} for d, pins in BEFORE.items()}
 SOURCES = {hw.BLINK: hw.SOURCES[hw.BLINK], v.BACKGROUND: v.BACKGROUND_SOURCE}
-VERSIONS = {hw.BLINK: "1.5.1", v.BACKGROUND: "1.0.1"}
+VERSIONS = {hw.BLINK: "1.5.2", v.BACKGROUND: "1.0.1"}
 
 
 def layout(root, backup):
@@ -45,13 +50,50 @@ def snapshot_ok(backup):
     return backup.is_dir() and not backup.is_symlink() and matches({d: backup / d for d in BEFORE}, BEFORE)
 
 
+def frontend_backup(resource):
+    if assets.pending():
+        raise ValueError("Unfinished asset transaction")
+    entry = assets.plan(ASSET, resource)[0]
+    if entry["before"] != ASSET["files"][0]["sha256"] or not assets.same(entry["old"], entry["new"]):
+        return None
+    found = []
+    for path in assets.JOURNALS.glob("*.json"):
+        record = assets.load(path.stem)
+        entries = record.get("entries", [])
+        if (record.get("context", {}).get("operation") == OPERATION and record.get("status") == "installed"
+                and len(entries) == 1 and entries[0].get("item") == ASSET["files"][0]
+                and entries[0].get("before") == PRIOR and assets.same(entries[0].get("old"), PRIOR_RESOURCE)):
+            found.append((path.stat().st_mtime_ns, path.stem))
+    if not found:
+        raise ValueError("Missing VELOCITY frontend journal")
+    assets.verify(ASSET, resource)
+    return max(found)[1]
+
+
+def frontend_install(fetch, resource):
+    plan = assets.plan(ASSET, resource)
+    if assets.pending() or plan[0]["before"] != PRIOR or not assets.same(plan[0]["old"], PRIOR_RESOURCE):
+        raise ValueError("Exact camui predecessor required")
+    journal = assets.install(ASSET, assets.digest(assets.canonical(plan)), fetch, resource, {"operation": OPERATION})
+    try:
+        assets.verify(ASSET, resource)
+        assets.finish(journal)
+    except Exception:
+        assets.restore(journal, resource)
+        raise
+    return journal
+
+
 def phase(resource, root=Path("/homeassistant"), backup=BACKUP, predecessor_backup=v.BACKUP):
     try:
         cfg, targets, backup = layout(root, backup)
+        journal = frontend_backup(resource)
+        if journal and matches(targets, AFTER) and snapshot_ok(backup):
+            return "installed"
+        if journal or (backup.exists() and not matches(targets, BEFORE)):
+            return "recovery_required"
         if camui.effective(resource)[0] != "installed":
             return "waiting"
-        if matches(targets, AFTER) and snapshot_ok(backup):
-            return "installed"
         if matches(targets, BEFORE) and camui.veritas_native_intact(root, predecessor_backup):
             if snapshot_ok(backup):
                 return "rolled_back"
@@ -129,15 +171,25 @@ def apply(fetch, resource, validate, root=Path("/homeassistant"), backup=BACKUP,
         if cfg.read_bytes() != original:
             raise ValueError("Configuration changed during staging")
         validate()
-    except Exception:
-        restore(resource, root, backup)
+        frontend_install(fetch, resource)
+    except Exception as exc:
+        try:
+            restore(resource, root, backup)
+        except Exception as undo:
+            raise ValueError("VELOCITY apply interrupted; rollback incomplete; do not restart: " + str(undo)) from exc
         raise
-    return "Pinned native camera test components staged and verified; Core restart required."
+    return "VELOCITY native and frontend components staged and verified; Core restart required."
 
 
 def restore(resource, root=Path("/homeassistant"), backup=BACKUP):
     cfg, targets, backup = layout(root, backup)
-    if camui.effective(resource)[0] != "installed" or not snapshot_ok(backup):
+    if not snapshot_ok(backup):
+        raise ValueError("Exact native rollback snapshot required")
+    journal = frontend_backup(resource)
+    if journal:
+        assets.check_restore(journal, resource)
+        assets.restore(journal, resource)
+    if camui.effective(resource)[0] != "installed":
         raise ValueError("Exact camera presentation and promotion test snapshot required")
     current = {}
     for d in BEFORE:
