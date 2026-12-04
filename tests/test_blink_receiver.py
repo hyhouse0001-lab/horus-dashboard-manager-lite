@@ -85,3 +85,98 @@ class ReceiverTests(unittest.TestCase):
         diagnostic = app.push_diagnostic(event(classification="private class", event_type="private type",
                                                 camera_name="private name"), NOW)
         self.assertEqual(diagnostic, "class=unknown type=unknown camera=unknown reason=not_supported_motion")
+
+
+class TransportTests(unittest.TestCase):
+    def setUp(self):
+        import threading
+        class Socket:
+            def __init__(self):
+                self.sock = None
+                self._stop = threading.Event()
+                self._buf = bytearray()
+                self.on_close = None
+                self.is_alive = False
+                self.starts = 0
+                self.closes = 0
+                self.heartbeat_interval_sec = 600
+            def init(self): pass
+            def send(self, data): self.last_outgoing = data
+            def start(self): self.starts += 1
+            def close(self, err=None):
+                self.closes += 1
+                self._stop.set()
+                self.is_alive = False
+                if self.on_close: self.on_close(err)
+            def _on_data(self): self.decoded = bytes(self._buf)
+        class Client:
+            def __init__(self):
+                self._socket = Socket()
+                self._stop = threading.Event()
+                self._reconnect_lock = threading.Lock()
+                self._reconnector = None
+                self.heartbeat_interval_sec = 600
+            def _build_login_request_packet(self): return b"login"
+            def _on_message(self, tag, msg): pass
+            def _on_tag_internal(self, tag, name): pass
+            def _set_status(self, status): pass
+        self.clock = Mock(return_value=0)
+        self.dial = Mock(side_effect=lambda: Mock())
+        self.client = app.reliable_client_class(Client, Socket, self.dial, self.clock)()
+
+    def test_each_connection_has_its_own_stop_flag(self):
+        self.client._connect_and_start()
+        old = self.client._socket
+        old.on_close = None
+        old.close()
+        self.client._connect_and_start()
+        new = self.client._socket
+        self.assertIsNot(old, new)
+        self.assertTrue(old._stop.is_set())
+        self.assertFalse(new._stop.is_set())
+        old.close()
+        self.assertEqual(old.closes, 1)
+        self.assertEqual(new.starts, 1)
+        self.assertEqual(new.heartbeat_interval_sec, app.FCM_HEARTBEAT_S)
+        self.client.close()
+        self.assertTrue(new._stop.is_set())
+
+    def test_watchdog_counts_inbound_not_outbound(self):
+        self.client._connect_and_start()
+        handler = self.client._socket
+        handler.on_close = None
+        self.clock.return_value = app.FCM_RECEIVE_DEADLINE_S + 1
+        handler.send(b"ping")
+        handler._stop.wait = Mock(return_value=False)
+        handler._watchdog_loop()
+        self.assertTrue(handler.closed)
+        self.assertEqual(handler.closes, 1)
+
+    def test_reader_drains_tls_pending_without_select(self):
+        from unittest.mock import patch
+        self.client._connect_and_start()
+        handler = self.client._socket
+        handler.on_close = None
+        handler.sock.pending.return_value = 1
+        handler.sock.recv.side_effect = [b"frame", b""]
+        self.clock.return_value = 9
+        with patch("select.select") as ready:
+            handler._read_loop()
+            ready.assert_not_called()
+        self.assertEqual(handler.decoded, b"frame")
+        self.assertEqual(handler.last_inbound, 9)
+        self.assertTrue(handler.closed)
+
+    def test_closed_socket_cannot_start_workers_again(self):
+        self.client._connect_and_start()
+        handler = self.client._socket
+        handler.on_close = None
+        handler.close()
+        handler.start()
+        self.assertEqual(handler.starts, 1)
+
+    def test_shutdown_prevents_new_socket_workers(self):
+        self.client.close()
+        self.client._connect_and_start()
+        self.assertTrue(self.client._stop.is_set())
+        self.assertEqual(self.client._socket.starts, 0)
