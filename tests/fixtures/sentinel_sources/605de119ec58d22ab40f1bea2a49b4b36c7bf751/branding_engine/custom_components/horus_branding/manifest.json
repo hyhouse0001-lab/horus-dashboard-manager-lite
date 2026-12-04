@@ -1,0 +1,11 @@
+{
+  "domain": "horus_branding",
+  "name": "HORUS Branding Engine",
+  "version": "1.0.9",
+  "documentation": "https://github.com/hyhouse0001-lab/horus-home-os/tree/feat/horus-branding-engine/branding_engine",
+  "issue_tracker": "https://github.com/hyhouse0001-lab/horus-home-os/issues",
+  "dependencies": ["http", "frontend", "websocket_api"],
+  "codeowners": [],
+  "requirements": [],
+  "iot_class": "calculated"
+}

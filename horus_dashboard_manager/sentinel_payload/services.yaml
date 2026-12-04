@@ -1,0 +1,41 @@
+test_motion:
+  name: Test Heru Motion
+  description: Administrator-only. Publish exactly one synthetic, correlated REFLEX motion report through the normal publication path. Never wakes the camera, sends a phone notification or advances the real detector watermark. Five-second cooldown; rejected unless the local detector is ready.
+
+clock_probe:
+  name: REFLEX clock probe
+  description: Authenticated read-only server time for bounded client clock-offset estimation.
+
+report_timing:
+  name: Report REFLEX display timing
+  description: Authenticated kiosk report of correlated display-timing stages for one motion event. Browser estimates only, not physical display scanout.
+  fields:
+    event_id:
+      name: Event ID
+      required: true
+      selector:
+        text:
+    status:
+      name: Status
+      required: true
+      selector:
+        text:
+    reason:
+      name: Reason
+      required: false
+      selector:
+        text:
+    stages:
+      name: Stages
+      required: false
+      selector:
+        object:
+    clock:
+      name: Clock estimate
+      required: false
+      selector:
+        object:
+
+timing_history:
+  name: REFLEX timing history
+  description: Administrator-only bounded ledger of real and synthetic motion-to-display timing results.

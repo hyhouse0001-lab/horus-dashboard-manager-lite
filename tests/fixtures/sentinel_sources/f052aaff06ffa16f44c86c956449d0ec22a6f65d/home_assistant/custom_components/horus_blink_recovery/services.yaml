@@ -1,0 +1,80 @@
+set_mode:
+  name: Set Blink recovery mode
+  description: Change one recovery path without restarting Home Assistant. Persisted across restarts.
+  fields:
+    watchdog:
+      name: Watchdog
+      description: "stream (existing stream-error recovery) or battery (battery-replacement recovery)"
+      required: true
+      example: battery
+      selector:
+        select:
+          options: ["stream", "battery"]
+    mode:
+      name: Mode
+      description: "off = ignore, shadow = observe and record only, active = may perform the shared reload"
+      required: true
+      example: shadow
+      selector:
+        select:
+          options: ["off", "shadow", "active"]
+import_battery_ledger:
+  name: Import ChatGPT battery ledger
+  description: Reconcile the last Blink Live View reload performed by the ChatGPT battery watchdog so the six-hour cooldown is honoured.
+  fields:
+    last_reload_at:
+      name: Last reload at
+      description: ISO-8601 timestamp with offset, or epoch seconds.
+      required: true
+      example: "2026-11-28T14:05:00-05:00"
+      selector:
+        text:
+
+playback_report:
+  name: Report seven-feed kiosk playback
+  description: Fixed managed kiosk telemetry; 15 seconds of consecutive reports with missing frames can request the shared Blink recovery. Returns status.
+  fields:
+    failed:
+      name: Feeds without verified live frames
+      required: true
+      selector:
+        entity:
+          multiple: true
+          filter:
+            domain: camera
+
+set_dashboard_live:
+  name: Set dashboard live cameras
+  description: Persist the shared dashboard Blink live mode without changing camera power, recording, arming or the Blink app. standby (= battery, default) = last known stills, live only on Blink motion or when opened; off = no Blink dashboard live video or motion promotion (security and the event receiver keep running); continuous = continuous live (disabled by the owner contract until re-enabled in code); on = live with the current style.
+  fields:
+    mode:
+      required: true
+      selector:
+        select:
+          options:
+            - "standby"
+            - "off"
+            - "battery"
+            - "continuous"
+            - "on"
+
+manual_refresh:
+  name: Refresh Blink Live View
+  description: Administrator-only refresh of the uniquely verified Blink Live View integration; preserves dashboard live mode.
+
+reset_camera_health:
+  name: Reset Blink camera health
+  description: Administrator-only. Close the SENTINEL circuit breaker and clear manual-intervention status for the listed managed Blink Live View cameras (all when omitted). Never reloads an integration or wakes a camera.
+  fields:
+    cameras:
+      name: Cameras
+      required: false
+      selector:
+        entity:
+          multiple: true
+          filter:
+            domain: camera
+
+camera_health:
+  name: Blink camera health
+  description: Read-only SENTINEL diagnostics — per-camera health classification, circuit breakers, reload budget, throttle status and recent decisions.
