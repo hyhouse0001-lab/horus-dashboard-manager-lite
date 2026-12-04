@@ -61,3 +61,27 @@ class ReceiverTests(unittest.TestCase):
         request=Mock()
         self.assertTrue(app.deliver_motion(event(classification="camera_motion",event_type="pir",camera_name="Front of House"),NOW,request))
         self.assertIsNone(request.call_args.args[1]["occurred_at"])
+
+    def test_push_diagnostics_distinguish_description_without_leaking_text(self):
+        e = event(classification="other", event_type="smart_video_description",
+                  camera_name="Front Door Bell", title="private title", description="private description")
+        diagnostic = app.push_diagnostic(e, NOW)
+        self.assertEqual(diagnostic, "class=other type=smart_video_description camera=doorbell reason=not_supported_motion")
+        request = Mock()
+        self.assertFalse(app.deliver_motion(e, NOW, request))
+        request.assert_not_called()
+
+    def test_push_diagnostics_classify_rejections(self):
+        e = event(classification="camera_motion", event_type="pir", camera_name="Front Door Bell", created_at=stamp(NOW))
+        for change, reason in (({}, "motion_ready"), ({"camera_name":"private unknown"}, "unknown_camera"),
+                               ({"event_id":"bad"}, "invalid_event_id"),
+                               ({"received_at":stamp(NOW-31)}, "stale_receipt"),
+                               ({"created_at":None}, "missing_provider_time")):
+            diagnostic = app.push_diagnostic(dict(e, **change), NOW)
+            self.assertIn("reason="+reason, diagnostic)
+            self.assertNotIn("private unknown", diagnostic)
+
+    def test_unrecognized_metadata_not_logged(self):
+        diagnostic = app.push_diagnostic(event(classification="private class", event_type="private type",
+                                                camera_name="private name"), NOW)
+        self.assertEqual(diagnostic, "class=unknown type=unknown camera=unknown reason=not_supported_motion")
