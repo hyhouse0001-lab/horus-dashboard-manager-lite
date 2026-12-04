@@ -1,0 +1,89 @@
+"""PROJECT VERITAS actions: horus_background.get_history / get_summary / get_reconciliation (read-only),
+report_display (dashboard clients) and run_reconciliation (administrator or system).
+
+Loaded automatically as a dependency of horus_blink_recovery (no configuration.yaml entry).
+The ledger itself lives in horus_blink_recovery's VERITAS runtime; these actions delegate to
+it at call time and fail clearly if it is not running.
+"""
+DOMAIN = "horus_background"
+OWNER = "horus_blink_recovery"
+
+
+async def async_setup(hass, config):
+    from homeassistant.core import SupportsResponse
+    from homeassistant.exceptions import HomeAssistantError, Unauthorized
+
+    def runtime():
+        watcher = hass.data.get(OWNER)
+        veritas = getattr(watcher, "veritas", None)
+        if veritas is None or veritas.ledger is None:
+            raise HomeAssistantError("HORUS VERITAS ledger is not running")
+        return veritas
+
+    async def user_of(call):
+        uid = call.context.user_id
+        return await hass.auth.async_get_user(uid) if uid else None
+
+    async def read_only(call):
+        # Any authenticated user (ChatGPT's token, the DBM supervisor token) or a system/automation call.
+        if call.context.user_id and await user_of(call) is None:
+            raise Unauthorized()
+
+    def payload(call):
+        return dict(call.data)
+
+    async def get_history(call):
+        await read_only(call)
+        try:
+            return await runtime().get_history(payload(call))
+        except ValueError as exc:
+            raise HomeAssistantError(str(exc)) from exc
+
+    async def get_summary(call):
+        await read_only(call)
+        try:
+            return await runtime().get_summary(payload(call))
+        except ValueError as exc:
+            raise HomeAssistantError(str(exc)) from exc
+
+    async def get_reconciliation(call):
+        await read_only(call)
+        try:
+            return await runtime().get_reconciliation(payload(call))
+        except ValueError as exc:
+            raise HomeAssistantError(str(exc)) from exc
+
+    async def run_reconciliation(call):
+        user = await user_of(call)
+        if call.context.user_id and (user is None or not user.is_admin):
+            raise Unauthorized()
+        v = runtime()
+        data = payload(call)
+        try:
+            start, end = v.window(data) if (data.get("start") or data.get("hours") or data.get("end")) else (None, None)
+            res = await v.reconcile("manual", start, end)
+        except ValueError as exc:
+            raise HomeAssistantError(str(exc)) from exc
+        return {"schema": "horus_veritas_run_v1", "run_id": res["run_id"], "status": res["status"],
+                "coverage": res["coverage"], "counts": res["counts"],
+                "incident_transitions": {k: len(x) for k, x in res["incident_transitions"].items()}}
+
+    async def report_display(call):
+        # Dashboard clients (kiosk, iPhone, iPad) under an authenticated, possibly non-admin, user.
+        if not call.context.user_id or await user_of(call) is None:
+            raise Unauthorized()
+        try:
+            job = runtime().report(payload(call))
+        except ValueError as exc:
+            raise HomeAssistantError(str(exc)) from exc
+        v = runtime()
+        stored = await v.run(job)
+        v.schedule_publish()
+        return {"stored": stored}
+
+    hass.services.async_register(DOMAIN, "get_history", get_history, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register(DOMAIN, "get_summary", get_summary, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register(DOMAIN, "get_reconciliation", get_reconciliation, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register(DOMAIN, "run_reconciliation", run_reconciliation, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register(DOMAIN, "report_display", report_display, supports_response=SupportsResponse.OPTIONAL)
+    return True
