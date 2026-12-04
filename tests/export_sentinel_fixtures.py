@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "horus_dashboard_manager"))
 import sentinel_install as s
 import veritas_install as v
+import promotion_install as pr
 OUT = HERE / "fixtures" / "sentinel_sources"
 PREDECESSOR_REF = "eec5b4dbadc56e67d1ff3a5e6029b8cfbae1a77c"
 ILLUMINATED_OLD_REF = "f9f9296069083047fca5bf926a4e4b3c444fb68e"
@@ -26,6 +27,8 @@ def export(repo):
     # PROJECT VERITAS successor files.
     wanted += [(v.REF, s.hw.SOURCES[s.hw.BLINK] + n) for n in v.BLINK_CHANGED]
     wanted += [(v.REF, v.BACKGROUND_SOURCE + n) for n in v.BACKGROUND_FILES]
+    # Blink motion promotion (native 1.5.1) successor files.
+    wanted += [(pr.REF, s.hw.SOURCES[s.hw.BLINK] + n) for n in pr.BLINK_CHANGED]
     for ref, path in wanted:
         raw = subprocess.run(["git", "-C", repo, "show", "%s:%s" % (ref, path)], check=True, capture_output=True).stdout
         target = OUT / ref / path
