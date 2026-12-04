@@ -180,3 +180,61 @@ class TransportTests(unittest.TestCase):
         self.client._connect_and_start()
         self.assertTrue(self.client._stop.is_set())
         self.assertEqual(self.client._socket.starts, 0)
+
+
+class VelocityTests(unittest.TestCase):
+    def test_description_fallback_all_non_doorbell_cameras(self):
+        for name, key in app.MOTION_CAMERAS.items():
+            e = event(classification="other", event_type="smart_video_description",
+                      camera_name=name, created_at=stamp(NOW-2))
+            request = Mock()
+            self.assertEqual(app.deliver_motion(e,NOW,request), key != "doorbell")
+            if key != "doorbell":
+                self.assertEqual(request.call_args.args[1]["signal_kind"], "description_fallback")
+                self.assertEqual(request.call_args.args[1]["key"], key)
+            else:
+                request.assert_not_called()
+
+    def test_dedup_fast_and_durable_and_related_description(self):
+        dispatcher = app.MotionDispatcher()
+        request = Mock()
+        early = event(classification="camera_motion",event_type="pir",camera_name="Back Door",
+                      created_at=stamp(NOW-1))
+        description = dict(early,classification="other",event_type="smart_video_description",event_id="b"*64)
+        self.assertTrue(dispatcher.send(early,NOW,request))
+        self.assertFalse(dispatcher.send(early,NOW,request))
+        self.assertFalse(dispatcher.send(description,NOW,request))
+        request.assert_called_once()
+        self.assertTrue(dispatcher.send(dict(early,event_id="c"*64),NOW,request))
+
+    def test_failed_delivery_remains_retryable(self):
+        dispatcher = app.MotionDispatcher()
+        e = event(classification="camera_motion",event_type="pir",camera_name="Back Door",created_at=stamp(NOW))
+        request = Mock(side_effect=[OSError("temporary"),None])
+        with self.assertRaises(OSError):
+            dispatcher.send(e,NOW,request)
+        self.assertTrue(dispatcher.send(e,NOW,request))
+
+    def test_timestamp_provenance_and_no_text(self):
+        request = Mock()
+        e = event(classification="other",event_type="smart_video_description",camera_name="Front of House",
+                  provider_timestamp=stamp(NOW-2),description="private")
+        self.assertTrue(app.deliver_motion(e,NOW,request))
+        payload=request.call_args.args[1]
+        self.assertEqual(payload["timestamp_kind"],"provider_sent")
+        self.assertNotIn("description",payload)
+        self.assertFalse(app.deliver_motion(dict(e,received_at=stamp(NOW-31)),NOW,request))
+
+    def test_fast_capture_does_not_wait_for_durable_delivery(self):
+        from types import SimpleNamespace
+        dispatcher=Mock()
+        class Capture:
+            def __init__(self): self.durable=0
+            def handle(self,message,client): self.durable+=1
+        e=event(classification="camera_motion",event_type="pir",camera_name="Back Door",created_at=stamp(NOW))
+        capture=app.fast_capture_class(Capture,lambda m: {},lambda p:"camera_motion",
+                                      lambda record:e,lambda:stamp(NOW),dispatcher)()
+        capture.handle(SimpleNamespace(persistent_id="new",sent=NOW*1000),SimpleNamespace(persistent_ids=[]))
+        capture.fast_queue.join()
+        dispatcher.send.assert_called_once_with(e)
+        self.assertEqual(capture.durable,1)
