@@ -21,7 +21,7 @@ import asset_manager as assets
 import sentinel_install as sentinel
 import guardian_reflow_upgrade as reflow
 
-REF = "071d59bdf78eae14d11692ed04ef635d3438c6a7"
+REF = "eefe6afd929e939860e5f64620dd7a178c6f7a21"
 RELEASE = "0.3.60"
 BACKUP = Path("/data/horus-veritas.before")
 BACKGROUND = "horus_background"
@@ -30,19 +30,19 @@ BLINK_CHANGED = {
     "__init__.py": ("e6dc45c2fabaa5520f3f303937e9d53d1563bd54", 99682),
     "manifest.json": ("d019ee550ca3375e98956e3120405ebeea6be12f", 325),
     "motion.py": ("1c95b483ccf94585544b9b85f0adf35cde399549", 9230),
-    "veritas.py": ("38daf908d5619dd548f8f951c8b37b51ca95370b", 45162),
-    "veritas_sources.py": ("8a50d7c2d7cc46888e834888477ebb2494cb3eda", 10697),
-    "veritas_runtime.py": ("e89c16b8d357d89409207f168542007f09455894", 20238),
+    "veritas.py": ("58b0d4ad591165b373d3581134b045902aa8f6d9", 51355),
+    "veritas_sources.py": ("0ba6661a02782c1ea77056afeb4bc0b04607a611", 11013),
+    "veritas_runtime.py": ("860915233051ac3c81990084c90d909a0804c55d", 20801),
 }
 BACKGROUND_FILES = {
-    "__init__.py": ("205cfa9bbb4a4fbdbd4d20c77a206849b34602ef", 3949),
+    "__init__.py": ("8cf2e483f746ac3679ade480cff4918b13e08316", 5397),
     "manifest.json": ("d5d11829585120f6b374f71832c6429fc82ccbbb", 248),
-    "services.yaml": ("1e5d02ebd372ce7c7c3458bf45fd80d8ad766652", 3695),
+    "services.yaml": ("344ab1409aa373ea6272319731734cc0348b6f2f", 4260),
 }
 BLINK_BEFORE = dict(sentinel.BLINK_NEW)
 BLINK_AFTER = {**BLINK_BEFORE, **BLINK_CHANGED}
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 426548,
-    "sha256": "4b0f5f5a48b1d31472064d6e669ba875826939e3531c19807ed4e50ae1df6e13", "register": True}]}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 428089,
+    "sha256": "9bf91f4e66802132ac2c16c617d17cadfd1966be6047fb495cb538d1b8fe5a93", "register": True}]}
 PRIOR = reflow.ASSET["files"][0]["sha256"]
 PRIOR_RESOURCE = {"url": "/local/horus/horus-security-kiosk.js?v=" + PRIOR[:16], "type": "module"}
 OPERATION = "veritas_candidate"
