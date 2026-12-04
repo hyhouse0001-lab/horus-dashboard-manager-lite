@@ -54,6 +54,7 @@ import veritas_install
 import camera_presentation_upgrade
 import background_activity as background
 import promotion_test_install as promotion_install
+import velocity_hotfix
 import gallery_ingest_install
 import sports_record_upgrade
 import nanit_watchdog_frontend
@@ -1605,7 +1606,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-test-motion", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback"):
+    if action not in ("/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-test-motion", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1931,8 +1932,17 @@ def camera_presentation_card():
 CAMERA_PRESENTATION_ADVANCED_RELEASE = {"id": camera_presentation_upgrade.RELEASE_ID, "actions": ("/camera-presentation-apply",),
                                         "render": camera_presentation_card, "applied": camera_presentation_applied}
 
+def velocity_refinement_phase():
+    try:
+        return velocity_hotfix.phase(asset_bridge.resource)
+    except Exception:
+        return "recovery_required" if promotion_install.BACKUP.exists() else "waiting"
+
+
 def promotion_phase():
     try:
+        if velocity_refinement_phase() == "installed":
+            return "installed"
         return promotion_install.phase(asset_bridge.resource)
     except Exception:
         return "recovery_required" if promotion_install.BACKUP.exists() else "waiting"
@@ -1956,6 +1966,26 @@ def promotion_card():
 
 PROMOTION_ADVANCED_RELEASE = {"id": promotion_install.RELEASE_ID, "actions": ("/promotion-install",),
                               "render": promotion_card, "applied": promotion_applied}
+
+
+def velocity_refinement_applied():
+    phase = velocity_refinement_phase()
+    if phase == "installed":
+        return True
+    if phase == "new":
+        return False
+    raise ValueError("VELOCITY refinement status unverified")
+
+
+def velocity_refinement_card():
+    return ('<section class="card"><h3>VELOCITY refinement — immediate camera presentation</h3><p>'
+            'Mobile Home aliases, labelled retained image on kiosk while live connects, priority for newest motion, fewer competing automatic streams. '
+            'Frontend only. No Core restart; reload iPhone and iPad after application.</p>'
+            + form_button("/velocity-refinement-apply", "Approve & Apply") + '</section>')
+
+
+VELOCITY_REFINEMENT_ADVANCED_RELEASE = {"id": velocity_hotfix.RELEASE_ID, "actions": ("/velocity-refinement-apply",),
+                                        "render": velocity_refinement_card, "applied": velocity_refinement_applied}
 
 
 def ha_service(domain, service, data, timeout=20):
@@ -2004,6 +2034,8 @@ def background_export(win, cam, client, fmt):
     return background.export(events, backgrounds, fmt, meta)
 
 def current_advanced_release():
+    if velocity_refinement_phase() in ("new", "installed", "recovering", "recovery_required"):
+        return VELOCITY_REFINEMENT_ADVANCED_RELEASE
     if promotion_phase() in ("new", "installed", "recovery_required"):
         return PROMOTION_ADVANCED_RELEASE
     # Frontend-only successor of an exactly verified VERITAS installation.
@@ -2100,7 +2132,7 @@ def advanced_release_state():
                 raise ValueError("Invalid release receipt ledger")
             release_id = release["id"]
             # Gallery uses its verified asset journal even after rollback; a historical receipt cannot mask a pending reapply.
-            if release_id in receipts and release not in (GALLERY_RECOVERY_ADVANCED_RELEASE, GUARDIAN_ADVANCED_RELEASE, MANUAL_GALLERY_ADVANCED_RELEASE, GUARDIAN_REFLOW_ADVANCED_RELEASE, PROMOTION_ADVANCED_RELEASE):
+            if release_id in receipts and release not in (GALLERY_RECOVERY_ADVANCED_RELEASE, GUARDIAN_ADVANCED_RELEASE, MANUAL_GALLERY_ADVANCED_RELEASE, GUARDIAN_REFLOW_ADVANCED_RELEASE, PROMOTION_ADVANCED_RELEASE, VELOCITY_REFINEMENT_ADVANCED_RELEASE):
                 return "complete"
             result = release["applied"]()
             if result is True:
@@ -2135,6 +2167,8 @@ def advanced_install_markup():
     return '<p class="muted">No pending updates.</p>'
 
 def require_current_advanced_action(action):
+    if velocity_refinement_phase() in ("installed", "recovering", "recovery_required") and action in ("/promotion-rollback", "/camera-presentation-rollback", "/veritas-rollback", "/guardian-reflow-rollback", "/sentinel-rollback", "/reflex-suite-rollback"):
+        raise BridgeError("Restore or recover the VELOCITY refinement first.")
     if promotion_phase() in ("installed", "recovery_required") and action in ("/camera-presentation-rollback", "/veritas-rollback", "/guardian-reflow-rollback", "/sentinel-rollback", "/reflex-suite-rollback"):
         raise BridgeError("Restore the camera promotion test native predecessor first.")
     release = current_advanced_release()
@@ -2142,7 +2176,7 @@ def require_current_advanced_action(action):
         if advanced_release_state() != "pending":
             raise BridgeError("This release is already applied or its status is unverified. Reopen the manager.")
         return
-    if action in ("/promotion-install", "/camera-presentation-apply", "/guardian-reflow-apply", "/aureus-apply", "/frontend-efficiency-apply", "/gallery-image-recovery-apply", "/guardian-camera-apply", "/manual-gallery-apply"):
+    if action in ("/velocity-refinement-apply", "/promotion-install", "/camera-presentation-apply", "/guardian-reflow-apply", "/aureus-apply", "/frontend-efficiency-apply", "/gallery-image-recovery-apply", "/guardian-camera-apply", "/manual-gallery-apply"):
         raise BridgeError("Verify and apply the current predecessor first. Reopen the manager.")
     if action in ARCHIVED_ADVANCED_ACTIONS:
         raise BridgeError("This project is archived in GitHub. Reopen the manager for the current release.")
@@ -2255,7 +2289,11 @@ class Handler(BaseHTTPRequestHandler):
             content += reflex_diagnostics_markup()
             content += ('<div class="module"><h2>Background Activity (PROJECT VERITAS)</h2><p>Verified motion-to-background history, '
                         'reconciliation, latency and exports.</p><div class="actions"><a class="control primary" href="background">Open Background Activity</a></div></div>')
-            if promotion_phase() in ("installed", "recovery_required"):
+            if velocity_refinement_phase() == "installed":
+                content += '<div class="module"><h2>VELOCITY refinement rollback</h2><p>Restore previous verified frontend only; no Core restart.</p>' + form_button("/velocity-refinement-rollback", "Restore VELOCITY", danger=True) + "</div>"
+            elif velocity_refinement_phase() in ("recovering", "recovery_required"):
+                content += '<div class="module alert"><h2>VELOCITY refinement recovery required</h2><p>Resolve the asset journal before earlier rollback.</p></div>'
+            elif promotion_phase() in ("installed", "recovery_required"):
                 content += '<div class="module"><h2>Camera promotion tests rollback</h2><p>Restore exact VERITAS native files; Core validation and restart required.</p>' + form_button("/promotion-rollback", "Restore VERITAS native", danger=True) + "</div>"
             elif camera_presentation_phase() == "installed":
                 content += '<div class="module"><h2>Camera presentation rollback</h2><p>Restores the PROJECT VERITAS frontend only. No Core restart. VERITAS rollback becomes available afterwards.</p>' + form_button("/camera-presentation-rollback", "Restore VERITAS frontend", danger=True) + "</div>"
@@ -2419,7 +2457,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-test-motion", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
+        if route.path not in ("/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-test-motion", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -2432,7 +2470,16 @@ class Handler(BaseHTTPRequestHandler):
                 raise BridgeError("Approval form expired. Reopen the manager.")
             with LOCK:
                 require_current_advanced_action(route.path)
-                if route.path == "/promotion-install":
+                if route.path in ("/velocity-refinement-apply", "/velocity-refinement-rollback"):
+                    try:
+                        status = (velocity_hotfix.apply(github_request, asset_bridge.resource)
+                                  if route.path == "/velocity-refinement-apply" else velocity_hotfix.restore(asset_bridge.resource))
+                        status += " Kiosk refresh accepted." if refresh_kiosk_after_apply() else " Kiosk refresh unconfirmed."
+                    except (ValueError, OSError, assets.AssetError) as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "VELOCITY refinement"
+                    message = "<p>" + html.escape(status) + "</p>"
+                elif route.path == "/promotion-install":
                     try:
                         status = promotion_install.apply(github_request, asset_bridge.resource, validate_reflex_suite_config)
                     except (ValueError, OSError, assets.AssetError) as exc:
