@@ -159,11 +159,144 @@ class DirectDelivery:
         if deliver(event):
             print("HORUS front doorbell press delivered to existing script", flush=True)
 
+# Keep a single FCM session, but give every reconnect its own socket and workers.
+# A transmit is not proof of a healthy inbound connection.
+FCM_HEARTBEAT_S = 30
+FCM_RECEIVE_DEADLINE_S = 75
+
+def reliable_client_class(base_client, base_socket, dial, clock=time.monotonic):
+    import select
+
+    class ReceiverSocket(base_socket):
+        def __init__(self):
+            super().__init__()
+            self.last_inbound = clock()
+            self.close_lock = threading.Lock()
+            self.closed = False
+
+        def close(self, err=None):
+            with self.close_lock:
+                if self.closed:
+                    return
+                self.closed = True
+            super().close(err)
+
+        def _read_loop(self):
+            print("[horus_fcm] reader started", flush=True)
+            while not self._stop.is_set():
+                sock = self.sock
+                if sock is None:
+                    return
+                try:
+                    # TLS can have decoded data buffered even without a readable fd.
+                    if not sock.pending() and not select.select([sock], [], [], 1.0)[0]:
+                        continue
+                    if self._stop.is_set():
+                        return
+                    chunk = sock.recv(32 * 1024)
+                    if not chunk:
+                        print("[horus_fcm] peer closed", flush=True)
+                        self.close()
+                        return
+                    if self._stop.is_set():
+                        return
+                    self.last_inbound = clock()
+                    self._buf.extend(chunk)
+                    self._on_data()
+                except Exception as error:
+                    print("[horus_fcm] reader failure: " + type(error).__name__, flush=True)
+                    self.close(error)
+                    return
+
+        def _heartbeat_loop(self):
+            while not self._stop.wait(min(FCM_HEARTBEAT_S, max(1, self.heartbeat_interval_sec))):
+                try:
+                    self.send_heartbeat_ping()
+                except Exception as error:
+                    self.close(error)
+                    return
+
+        def _watchdog_loop(self):
+            while not self._stop.wait(2):
+                if clock() - self.last_inbound > FCM_RECEIVE_DEADLINE_S:
+                    print("[horus_fcm] inbound watchdog expired; reconnecting", flush=True)
+                    self.close()
+                    return
+
+    class ReceiverClient(base_client):
+        def __init__(self):
+            super().__init__()
+            self._reconnect_pending = False
+
+        def _connect_and_start(self):
+            handler = ReceiverSocket()
+            handler.heartbeat_interval_sec = min(FCM_HEARTBEAT_S, max(1, self.heartbeat_interval_sec))
+            handler.sock = dial()
+            try:
+                handler.sock.settimeout(5)
+                if self._stop.is_set():
+                    handler.close()
+                    return
+                handler.is_alive = True
+                handler.init()
+                self._socket = handler
+                handler.on_message = lambda tag, msg: self._on_message(tag, msg) if self._socket is handler and not handler.closed else None
+                handler.on_tag = lambda tag, name: self._on_tag_internal(tag, name) if self._socket is handler and not handler.closed else None
+                # Avoid scheduling another reconnect from a failed initial login write.
+                handler.send(self._build_login_request_packet())
+                if handler.closed:
+                    raise OSError("FCM login write failed")
+                handler.on_close = lambda err: self._on_socket_close(err) if self._socket is handler else None
+                handler.last_inbound = clock()
+                handler.start()
+                print("[horus_fcm] new socket generation; inbound watchdog active", flush=True)
+            except Exception:
+                handler.close()
+                raise
+
+        def _on_socket_close(self, err):
+            self._set_status("disconnected")
+            with self._reconnect_lock:
+                if self._stop.is_set():
+                    return
+                self._reconnect_pending = True
+                if self._reconnector and self._reconnector.is_alive():
+                    return
+                self._reconnector = threading.Thread(target=self._reconnect_loop, daemon=True)
+                self._reconnector.start()
+
+        def _reconnect_loop(self):
+            delay = 1
+            while not self._stop.is_set():
+                with self._reconnect_lock:
+                    self._reconnect_pending = False
+                self._set_status("reconnecting")
+                try:
+                    self._connect_and_start()
+                except Exception as error:
+                    print("[horus_fcm] reconnect failure: " + type(error).__name__, flush=True)
+                    if self._stop.wait(delay):
+                        return
+                    delay = min(delay * 2, 60)
+                    continue
+                with self._reconnect_lock:
+                    if not self._reconnect_pending:
+                        self._reconnector = None
+                        return
+                if self._stop.wait(delay):
+                    return
+                delay = min(delay * 2, 60)
+
+    return ReceiverClient
+
+
 def listen():
     from receiver.blink_live_events import ha_delivery, daemon
+    from receiver.vendor.fcm_receiver.fcm_socket import FCMSocketHandler, dial_fcm
     ha_delivery.HomeAssistantWebhook = DirectDelivery
+    daemon.FCMClient = reliable_client_class(daemon.FCMClient, FCMSocketHandler, dial_fcm)
     os.environ["BLINK_LIVE_EVENTS_HA_WEBHOOK_URL"] = DUMMY
-    daemon.listen(DATA)
+    daemon.listen(DATA, heartbeat_seconds=FCM_HEARTBEAT_S)
 
 def b64(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
