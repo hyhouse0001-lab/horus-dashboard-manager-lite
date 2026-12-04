@@ -4,6 +4,8 @@ import hashlib
 import html
 import json
 import os
+import queue
+from collections import OrderedDict
 import secrets
 import signal
 import subprocess
@@ -95,11 +97,29 @@ MOTION_CAMERAS = {
     "front of house": "fronthouse",
 }
 
+def motion_kind(event):
+    if not isinstance(event, dict):
+        return None
+    kind = event.get("event_type")
+    classification = event.get("classification")
+    if classification == "camera_motion" and kind in ("pir", "cv_motion", "cam2sm_motion"):
+        return "early_motion"
+    # The six missing cameras delivered this exact type in the Dec 4 walk test.
+    # Descriptions from the doorbell can describe a button press, so exclude
+    # those unless Blink supplies a separately validated early motion event.
+    name = event.get("camera_name")
+    if (classification == "other" and kind == "smart_video_description"
+            and isinstance(name, str) and name.strip().casefold() in MOTION_CAMERAS
+            and MOTION_CAMERAS[name.strip().casefold()] != "doorbell"):
+        return "description_fallback"
+    return None
+
+
 def motion_rejection(event, now):
     """Bounded, non-sensitive reason for a motion delivery rejection."""
     if not isinstance(event, dict) or event.get("schema_version") != 1 or event.get("source") != "blink_live_events":
         return "invalid_schema"
-    if event.get("classification") != "camera_motion" or event.get("event_type") not in ("pir", "cv_motion", "cam2sm_motion"):
+    if motion_kind(event) is None:
         return "not_supported_motion"
     name = event.get("camera_name")
     if not isinstance(name, str) or name.strip().casefold() not in MOTION_CAMERAS:
@@ -125,7 +145,7 @@ def push_diagnostic(event, now=None):
     kind = kind if kind in ("pir", "cv_motion", "cam2sm_motion", "button_press", "smart_video_description") else "unknown"
     classification = classification if classification in ("camera_motion", "doorbell_press", "other") else "unknown"
     occurred = epoch(event.get("created_at")) or epoch(event.get("provider_timestamp"))
-    reason = motion_rejection(event, now) or ("missing_provider_time" if occurred is None else "motion_ready")
+    reason = motion_rejection(event, now) or ("missing_provider_time" if occurred is None else "motion_ready" if motion_kind(event) == "early_motion" else "description_fallback_ready")
     return f"class={classification} type={kind} camera={key or 'unknown'} reason={reason}"
 
 
@@ -142,8 +162,95 @@ def deliver_motion(event, now=None, request=ha_request):
         "key": key, "source": "blink_live_events", "event_id": identifier,
         "received_at": datetime.fromtimestamp(received, timezone.utc).isoformat(),
         "occurred_at": datetime.fromtimestamp(occurred, timezone.utc).isoformat() if occurred is not None else None,
+        "signal_kind": motion_kind(event),
+        "timestamp_kind": "created_at" if epoch(event.get("created_at")) is not None else "provider_sent" if occurred is not None else "unknown",
     })
     return True
+
+class MotionDispatcher:
+    """One bounded delivery gate shared by the fast lane and durable replay.
+
+    Record successes only after HA accepts the POST. Keep event IDs and a short
+    per-camera correlation window, not notification text or registration data.
+    """
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.sent = OrderedDict()
+        self.recent = {}
+
+    def send(self, event, now=None, request=ha_request):
+        now = time.time() if now is None else now
+        if motion_rejection(event, now):
+            return False
+        eid = event["event_id"]
+        key = MOTION_CAMERAS[event["camera_name"].strip().casefold()]
+        kind = motion_kind(event)
+        source_at = epoch(event.get("created_at")) or epoch(event.get("provider_timestamp"))
+        with self.lock:
+            if eid in self.sent:
+                return False
+            recent = self.recent.get(key)
+            # Do not let a later AI description re-wake a camera for the same
+            # observed incident. Raw motion always retains priority.
+            if (kind == "description_fallback" and recent and source_at is not None
+                    and recent[0] is not None and abs(source_at - recent[0]) <= 10
+                    and 0 <= now - recent[1] <= 30):
+                self.sent[eid] = now
+                result = False
+            else:
+                result = deliver_motion(event, now, request)
+                if result:
+                    self.sent[eid] = now
+                    self.recent[key] = (source_at, now)
+            while len(self.sent) > 512:
+                self.sent.popitem(last=False)
+            return result
+
+
+DISPATCH = MotionDispatcher()
+
+
+def fast_capture_class(base, payload_fields, classify, build_event, utc_now, dispatcher=DISPATCH):
+    """Queue current motion before the upstream disk journal scan.
+
+    Upstream capture still persists and acknowledges every message. Queue full
+    or failed delivery falls back to the existing durable worker; the socket
+    reader never waits for the Home Assistant HTTP request.
+    """
+    class FastCapture(base):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.fast_queue = queue.Queue(maxsize=64)
+            threading.Thread(target=self.fast_worker, name="horus-motion-fast", daemon=True).start()
+
+        def fast_worker(self):
+            while True:
+                event = self.fast_queue.get()
+                try:
+                    if dispatcher.send(event):
+                        print("HORUS VELOCITY fast motion delivered", flush=True)
+                except Exception as error:
+                    print("HORUS VELOCITY fast delivery failed: " + type(error).__name__, flush=True)
+                finally:
+                    self.fast_queue.task_done()
+
+        def handle(self, message, client):
+            try:
+                payload = payload_fields(message)
+                # Never fast-forward a doorbell press or an unrecognized push.
+                if message.persistent_id and message.persistent_id not in client.persistent_ids:
+                    event = build_event({"payload": payload, "classification": classify(payload),
+                                         "received_at": utc_now(), "provider_sent_ms": message.sent,
+                                         "fcm": {"persistent_id": message.persistent_id}})
+                    if motion_kind(event):
+                        self.fast_queue.put_nowait(event)
+            except queue.Full:
+                print("HORUS VELOCITY fast queue full; durable fallback", flush=True)
+            except Exception as error:
+                print("HORUS VELOCITY capture fallback: " + type(error).__name__, flush=True)
+            return super().handle(message, client)
+    return FastCapture
+
 
 class DirectDelivery:
     """Upstream worker calls this instead of a network webhook. No external listener."""
@@ -152,8 +259,8 @@ class DirectDelivery:
             raise ValueError("Only fixed internal bridge is allowed")
     def send(self, event):
         print("HORUS Blink push " + push_diagnostic(event), flush=True)
-        if isinstance(event, dict) and event.get("classification") == "camera_motion":
-            if deliver_motion(event):
+        if motion_kind(event):
+            if DISPATCH.send(event):
                 print("HORUS Blink motion observation delivered", flush=True)
             return
         if deliver(event):
@@ -303,9 +410,10 @@ def reliable_client_class(base_client, base_socket, dial, clock=time.monotonic):
 
 
 def listen():
-    from receiver.blink_live_events import ha_delivery, daemon
+    from receiver.blink_live_events import ha_delivery, daemon, capture
     from receiver.vendor.fcm_receiver.fcm_socket import FCMSocketHandler, dial_fcm
     ha_delivery.HomeAssistantWebhook = DirectDelivery
+    daemon.MessageCapture = fast_capture_class(capture.MessageCapture, capture.payload_fields, capture.classify, ha_delivery.build_ha_event, capture.utc_now)
     daemon.FCMClient = reliable_client_class(daemon.FCMClient, FCMSocketHandler, dial_fcm)
     os.environ["BLINK_LIVE_EVENTS_HA_WEBHOOK_URL"] = DUMMY
     daemon.listen(DATA, heartbeat_seconds=FCM_HEARTBEAT_S)
