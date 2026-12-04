@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from test_sentinel_install import pinned_source
+from test_sentinel_install import pinned_source, PREDECESSOR_REF
 import promotion_test_install as p
 import manager
 
@@ -26,7 +26,10 @@ class PromotionInstall(unittest.TestCase):
             self.targets[d].mkdir()
             for name, pin in pins.items():
                 # The VERITAS release retains the SENTINEL blobs unchanged.
-                raw = pinned_source(p.v.REF, p.SOURCES[d] + name)
+                ref = p.v.REF
+                if d == p.hw.BLINK and name not in p.v.BLINK_CHANGED:
+                    ref = p.v.sentinel.REF if name in p.v.sentinel.BLINK_CHANGED else PREDECESSOR_REF
+                raw = pinned_source(ref, p.SOURCES[d] + name)
                 self.assertEqual((p.hw.blob(raw), len(raw)), pin)
                 (self.targets[d] / name).write_bytes(raw)
         for obj, attr, value in ((p, "layout", (self.cfg, self.targets, self.backup)),
