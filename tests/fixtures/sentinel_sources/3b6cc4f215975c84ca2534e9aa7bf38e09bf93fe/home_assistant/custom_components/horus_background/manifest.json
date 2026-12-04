@@ -1,0 +1,9 @@
+{
+  "domain": "horus_background",
+  "name": "HORUS Background Activity (VERITAS)",
+  "codeowners": [],
+  "documentation": "https://github.com/hyhouse0001-lab/horus-home-os",
+  "iot_class": "local_push",
+  "requirements": [],
+  "version": "1.0.1"
+}
