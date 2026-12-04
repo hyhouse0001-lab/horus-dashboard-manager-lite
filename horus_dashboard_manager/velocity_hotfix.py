@@ -34,7 +34,7 @@ def installed_journal(resource):
 def phase(resource, root=Path("/homeassistant"), backup=prior.BACKUP):
     try:
         if assets.pending():
-            return "recovering"
+            return "recovering" if Path(backup).exists() else "waiting"
         if installed_journal(resource):
             return "installed" if native_intact(root, backup) else "recovery_required"
         if prior.phase(resource, root, backup) == "installed":
