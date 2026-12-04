@@ -2100,7 +2100,7 @@ def advanced_release_state():
                 raise ValueError("Invalid release receipt ledger")
             release_id = release["id"]
             # Gallery uses its verified asset journal even after rollback; a historical receipt cannot mask a pending reapply.
-            if release_id in receipts and release not in (GALLERY_RECOVERY_ADVANCED_RELEASE, GUARDIAN_ADVANCED_RELEASE, MANUAL_GALLERY_ADVANCED_RELEASE, GUARDIAN_REFLOW_ADVANCED_RELEASE):
+            if release_id in receipts and release not in (GALLERY_RECOVERY_ADVANCED_RELEASE, GUARDIAN_ADVANCED_RELEASE, MANUAL_GALLERY_ADVANCED_RELEASE, GUARDIAN_REFLOW_ADVANCED_RELEASE, PROMOTION_ADVANCED_RELEASE):
                 return "complete"
             result = release["applied"]()
             if result is True:
