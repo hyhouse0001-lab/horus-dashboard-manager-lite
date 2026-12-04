@@ -174,6 +174,11 @@ def reliable_client_class(base_client, base_socket, dial, clock=time.monotonic):
             self.close_lock = threading.Lock()
             self.closed = False
 
+        def start(self):
+            with self.close_lock:
+                if not self.closed:
+                    super().start()
+
         def close(self, err=None):
             with self.close_lock:
                 if self.closed:
@@ -234,12 +239,13 @@ def reliable_client_class(base_client, base_socket, dial, clock=time.monotonic):
             handler.sock = dial()
             try:
                 handler.sock.settimeout(5)
-                if self._stop.is_set():
-                    handler.close()
-                    return
-                handler.is_alive = True
-                handler.init()
-                self._socket = handler
+                with self._reconnect_lock:
+                    if self._stop.is_set():
+                        handler.close()
+                        return
+                    handler.is_alive = True
+                    handler.init()
+                    self._socket = handler
                 handler.on_message = lambda tag, msg: self._on_message(tag, msg) if self._socket is handler and not handler.closed else None
                 handler.on_tag = lambda tag, name: self._on_tag_internal(tag, name) if self._socket is handler and not handler.closed else None
                 # Avoid scheduling another reconnect from a failed initial login write.
@@ -253,6 +259,12 @@ def reliable_client_class(base_client, base_socket, dial, clock=time.monotonic):
             except Exception:
                 handler.close()
                 raise
+
+        def close(self):
+            with self._reconnect_lock:
+                self._stop.set()
+                handler = self._socket
+            handler.close()
 
         def _on_socket_close(self, err):
             self._set_status("disconnected")
