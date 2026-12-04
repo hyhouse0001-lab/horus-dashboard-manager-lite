@@ -29,6 +29,7 @@ COPY reflex_suite_install.py /reflex_suite_install.py
 COPY reflex_suite_payload/ /reflex_suite_payload/
 COPY sentinel_install.py /sentinel_install.py
 COPY veritas_install.py /veritas_install.py
+COPY camera_presentation_upgrade.py /camera_presentation_upgrade.py
 COPY background_activity.py /background_activity.py
 COPY guardian_reflow_upgrade.py /guardian_reflow_upgrade.py
 COPY sentinel_illuminated.py /sentinel_illuminated.py
