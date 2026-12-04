@@ -132,7 +132,7 @@ class Diagnostics(unittest.TestCase):
 
     def test_render_colours_counts_and_escaping(self):
         out = self.render()
-        for needle in ("Confirmed promotions", "Missing from HA", "Legitimate suppressions", "P95", "12.4 s", "RECONCILE",
+        for needle in ("Confirmed promotions", "Unmatched provider records", "Legitimate suppressions", "P95", "12.4 s", "RECONCILE",
                        "Export JSON", "background-export_24h_all_all.csv", "background_7d_all_all", "kiosk-ab12cd", "(synthetic)",
                        "var(--boxwood)", "var(--signal)", "var(--slate)", "var(--lantern)", "Open incidents"):
             self.assertIn(needle, out)
