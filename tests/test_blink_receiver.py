@@ -234,7 +234,16 @@ class VelocityTests(unittest.TestCase):
         e=event(classification="camera_motion",event_type="pir",camera_name="Back Door",created_at=stamp(NOW))
         capture=app.fast_capture_class(Capture,lambda m: {},lambda p:"camera_motion",
                                       lambda record:e,lambda:stamp(NOW),dispatcher)()
-        capture.handle(SimpleNamespace(persistent_id="new",sent=NOW*1000),SimpleNamespace(persistent_ids=[]))
+        from unittest.mock import patch
+        # Real upstream _on_data_message appends the persistent ID before raw callback.
+        with patch.object(app.time, "time", return_value=NOW):
+            capture.handle(SimpleNamespace(persistent_id="new",sent=NOW*1000),SimpleNamespace(persistent_ids=["new"]))
         capture.fast_queue.join()
         dispatcher.send.assert_called_once_with(e)
         self.assertEqual(capture.durable,1)
+        e["created_at"] = stamp(NOW-61)
+        with patch.object(app.time, "time", return_value=NOW):
+            capture.handle(SimpleNamespace(persistent_id="old",sent=NOW*1000),SimpleNamespace(persistent_ids=["old"]))
+        capture.fast_queue.join()
+        dispatcher.send.assert_called_once()
+        self.assertEqual(capture.durable,2)

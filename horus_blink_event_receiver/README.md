@@ -19,3 +19,6 @@ The Dec 4 17:14–17:16 ET physical walk produced ordinary cv_motion on Back Doo
 An in-process bounded queue forwards eligible new FCM motion immediately, before the upstream private journal scan. The existing durable worker still handles retry and recovery. One shared delivery gate deduplicates IDs and coalesces related description fallback events; raw motion retains priority. Strict timestamp, mapping, schema and age checks remain. No new camera polling or extra registrations. Queue full/failure falls back to durable delivery. Real event delivery latency must be measured; the cloud may not deliver an early notification while Known Faces is enabled.
 
 Before release: pass safety and actual ARM64 image regression, back up 0.1.2 registration, verify login and eight camera motion paths, separate press path, delayed/duplicate handling, and display timing. Never publish raw payload, title or descriptions. Rollback to pre-update 0.1.2 backup if receiver fails; preserve registration.
+
+## 0.1.4
+Fix fast-lane eligibility for FCM IDs already inserted by the upstream raw-message callback. The shared delivery gate still deduplicates fast and durable delivery; stale provider timestamps cannot enter the fast lane. No changes to login, recording, Alexa or Known Faces.
