@@ -52,12 +52,15 @@ def phase(resource, root=Path("/homeassistant"), backup=BACKUP, predecessor_back
             return "waiting"
         if matches(targets, AFTER) and snapshot_ok(backup):
             return "installed"
-        if matches(targets, BEFORE) and not backup.exists() and not backup.is_symlink() and camui.veritas_native_intact(root, predecessor_backup):
-            return "new"
+        if matches(targets, BEFORE) and camui.veritas_native_intact(root, predecessor_backup):
+            if snapshot_ok(backup):
+                return "rolled_back"
+            if not backup.exists() and not backup.is_symlink():
+                return "new"
         if backup.exists() or backup.is_symlink() or any(hw.installed_matches(targets[d], AFTER[d]) for d in AFTER):
             return "recovery_required"
     except (ValueError, OSError):
-        return "recovery_required"
+        return "recovery_required" if Path(backup).exists() or Path(backup).is_symlink() else "waiting"
     return "waiting"
 
 
