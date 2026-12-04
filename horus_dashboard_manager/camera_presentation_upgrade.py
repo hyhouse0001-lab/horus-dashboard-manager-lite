@@ -15,9 +15,9 @@ import asset_manager as assets
 import household_watchdogs_install as hw
 import veritas_install as veritas
 
-ASSET = {"ref": "1354f2cd6d89f34d3bfa29f6a64dc52c65db98c1", "files": [{
-    "path": "horus-security-kiosk.js", "size": 432058,
-    "sha256": "c5ee9000cc138fddf15a19a10670f642c0f1be75a4be96b4adc760a6699b8008", "register": True}]}
+ASSET = {"ref": "53d0ca6882f3f87fdb9ee8154954369058deef35", "files": [{
+    "path": "horus-security-kiosk.js", "size": 432013,
+    "sha256": "8fef4f7295e48685bd7fc50bbca01361eea639b3845df58997620c3a53ef14e6", "register": True}]}
 PRIOR = veritas.ASSET["files"][0]["sha256"]
 PRIOR_RESOURCE = {"url": "/local/horus/horus-security-kiosk.js?v=" + PRIOR[:16], "type": "module"}
 OPERATION = "camera_presentation_upgrade"
