@@ -95,20 +95,47 @@ MOTION_CAMERAS = {
     "front of house": "fronthouse",
 }
 
-def deliver_motion(event, now=None, request=ha_request):
-    now = time.time() if now is None else now
+def motion_rejection(event, now):
+    """Bounded, non-sensitive reason for a motion delivery rejection."""
     if not isinstance(event, dict) or event.get("schema_version") != 1 or event.get("source") != "blink_live_events":
-        return False
+        return "invalid_schema"
     if event.get("classification") != "camera_motion" or event.get("event_type") not in ("pir", "cv_motion", "cam2sm_motion"):
-        return False
+        return "not_supported_motion"
+    name = event.get("camera_name")
+    if not isinstance(name, str) or name.strip().casefold() not in MOTION_CAMERAS:
+        return "unknown_camera"
+    identifier = event.get("event_id")
+    if not isinstance(identifier, str) or len(identifier) != 64 or any(c not in "0123456789abcdef" for c in identifier):
+        return "invalid_event_id"
+    received = epoch(event.get("received_at"))
+    if received is None or not -1 <= now - received <= MAX_AGE:
+        return "stale_receipt"
+    return None
+
+
+def push_diagnostic(event, now=None):
+    """Log only allowlisted metadata; never payload, identity, title or description."""
+    now = time.time() if now is None else now
+    if not isinstance(event, dict):
+        return "class=unknown type=unknown camera=unknown reason=invalid_schema"
+    kind = event.get("event_type")
+    classification = event.get("classification")
     name = event.get("camera_name")
     key = MOTION_CAMERAS.get(name.strip().casefold()) if isinstance(name, str) else None
-    identifier = event.get("event_id")
-    received = epoch(event.get("received_at"))
-    if not key or not isinstance(identifier, str) or len(identifier) != 64 or any(c not in "0123456789abcdef" for c in identifier):
+    kind = kind if kind in ("pir", "cv_motion", "cam2sm_motion", "button_press", "smart_video_description") else "unknown"
+    classification = classification if classification in ("camera_motion", "doorbell_press", "other") else "unknown"
+    occurred = epoch(event.get("created_at")) or epoch(event.get("provider_timestamp"))
+    reason = motion_rejection(event, now) or ("missing_provider_time" if occurred is None else "motion_ready")
+    return f"class={classification} type={kind} camera={key or 'unknown'} reason={reason}"
+
+
+def deliver_motion(event, now=None, request=ha_request):
+    now = time.time() if now is None else now
+    if motion_rejection(event, now):
         return False
-    if received is None or not -1 <= now - received <= MAX_AGE:
-        return False
+    key = MOTION_CAMERAS[event['camera_name'].strip().casefold()]
+    identifier = event['event_id']
+    received = epoch(event['received_at'])
     occurred = epoch(event.get("created_at")) or epoch(event.get("provider_timestamp"))
     # Missing or old provider time is observable but will not trigger the dashboard.
     request("/events/horus_blink_motion_observed", {
@@ -124,6 +151,7 @@ class DirectDelivery:
         if url != DUMMY:
             raise ValueError("Only fixed internal bridge is allowed")
     def send(self, event):
+        print("HORUS Blink push " + push_diagnostic(event), flush=True)
         if isinstance(event, dict) and event.get("classification") == "camera_motion":
             if deliver_motion(event):
                 print("HORUS Blink motion observation delivered", flush=True)
