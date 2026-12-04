@@ -1840,7 +1840,8 @@ def veritas_phase():
 
 def veritas_applicable():
     # Successor of the verified GUARDIAN Reflow release only.
-    return guardian_reflow_phase() == "installed" or veritas_phase() in ("installed", "recovery_required")
+    return (guardian_reflow_phase() == "installed" or veritas_phase() == "installed"
+            or (veritas_phase() == "recovery_required" and veritas_install.BACKUP.exists()))
 
 def veritas_card():
     if veritas_phase() == "recovery_required":
