@@ -273,7 +273,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.67", manifest)
+        self.assertIn("version: 0.3.68", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
@@ -332,6 +332,39 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("5 / 5", markup)
         self.assertIn('action="gallery-import"', markup)
+
+    def test_gallery_import_refreshes_only_after_commit(self):
+        for imported, refresh_result in ((True, True), (True, False), (True, RuntimeError("offline")), (False, True)):
+            with self.subTest(imported=imported, refresh_result=refresh_result):
+                handler = manager.Handler.__new__(manager.Handler)
+                handler.allowed = Mock(return_value=True)
+                handler.path = "/manual-gallery-import"
+                handler.headers = {"Content-Length": "3", "Content-Type": "multipart/form-data"}
+                handler.connection = Mock()
+                handler.rfile = Mock()
+                handler.rfile.read.return_value = b"zip"
+                handler.show = Mock()
+                calls = []
+                def install(raw):
+                    calls.append("install")
+                    if not imported:
+                        raise manager.assets.AssetError("Invalid artwork")
+                    return 10
+                def refresh():
+                    calls.append("refresh")
+                    if isinstance(refresh_result, Exception):
+                        raise refresh_result
+                    return refresh_result
+                with patch.object(manager.gallery_import, "parse_form", return_value=b"zip"), patch.object(manager.manual_gallery, "install", side_effect=install), patch.object(manager, "refresh_kiosk_after_apply", side_effect=refresh):
+                    handler.do_POST()
+                status, title, markup = handler.show.call_args.args
+                self.assertEqual(calls, ["install", "refresh"] if imported else ["install"])
+                self.assertEqual(status, 200 if imported else 409)
+                if imported:
+                    self.assertEqual(title, "Private artwork added")
+                    self.assertIn("Kiosk refresh accepted." if refresh_result is True else "kiosk refresh unconfirmed", markup)
+                else:
+                    self.assertEqual(title, "Gallery import failed")
 
     def test_home_controls_share_geometry_and_accessible_disclosures(self):
         handler = manager.Handler.__new__(manager.Handler)
