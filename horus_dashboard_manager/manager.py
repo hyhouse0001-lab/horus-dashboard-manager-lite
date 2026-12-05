@@ -1582,7 +1582,7 @@ def page(title, content):
     .control-disclosure > .disclosure-body{padding:0;min-width:0}
     .control-disclosure > .disclosure-body .actions{grid-template-columns:1fr}
     @media(max-width:520px){.home-actions{--home-control-height:58px}}
-    .gallery-upload .gallery-picker{overflow:hidden}
+    .gallery-upload .gallery-picker{overflow:hidden;height:var(--home-control-height);min-height:var(--home-control-height);padding:8px 14px}
     .gallery-picker input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
     .gallery-picker:focus-within{outline:2px solid var(--lantern);outline-offset:4px}
     .gallery-upload .gallery-confirm{display:none;margin-top:10px}
