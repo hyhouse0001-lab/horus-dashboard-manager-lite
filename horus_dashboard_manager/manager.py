@@ -1582,6 +1582,14 @@ def page(title, content):
     .control-disclosure > .disclosure-body{padding:0;min-width:0}
     .control-disclosure > .disclosure-body .actions{grid-template-columns:1fr}
     @media(max-width:520px){.home-actions{--home-control-height:58px}}
+    .gallery-upload .gallery-picker{overflow:hidden}
+    .gallery-picker input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+    .gallery-picker:focus-within{outline:2px solid var(--lantern);outline-offset:4px}
+    .gallery-upload .gallery-confirm{display:none;margin-top:10px}
+    .gallery-upload:has(input[type=file]:valid) .gallery-confirm{display:block}
+    .gallery-upload:has(input[type=file]:valid) .gallery-picker input[type=file]{position:static;opacity:1;width:100%;height:auto;min-width:0}
+    .gallery-upload:has(input[type=file]:valid) .gallery-picker{height:auto;min-height:var(--home-control-height);flex-wrap:wrap}
+
 
     pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto;
     font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;background:#000;
@@ -1615,6 +1623,14 @@ def form_button(action, label, extra="", danger=False):
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
             + extra + '<button class="control ' + ("danger" if danger else "primary") +
             '" type="submit">' + html.escape(label) + '</button></form>')
+
+
+def home_gallery_upload():
+    return ('<form class="gallery-upload" method="post" action="manual-gallery-import" enctype="multipart/form-data">'
+            '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
+            '<label class="control primary gallery-picker">Add Artwork to Gallery'
+            '<input required type="file" name="artwork" accept=".zip,application/zip,application/x-zip-compressed" aria-label="Add Artwork to Gallery">'
+            '</label><div class="gallery-confirm"><button class="control primary" type="submit">Import selected artwork</button></div></form>')
 
 
 def action_link(path, label, secondary=False):
@@ -2364,6 +2380,7 @@ class Handler(BaseHTTPRequestHandler):
                             + action_link("preview", "Preview proposed update")
                             + action_link("test", "Test connection", secondary=True)
                             + restore)
+            content += home_gallery_upload()
             content += action_link("operational", "Operational controls")
             content += '<details class="control-disclosure"><summary class="control primary">Advanced setup &amp; maintenance</summary><div class="disclosure-body">'
             if enabled:
