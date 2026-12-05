@@ -56,13 +56,13 @@ class Pins(Harness):
     """The real (unpatched) pins: exact validated frontend commit, bytes and rollback target."""
 
     def test_exact_candidate_and_rollback_pins(self):
-        self.assertEqual(u.REF, "22257b19fd22e7b353c5c1bede1a912d4b68a018")
+        self.assertEqual(u.REF, "8d12d288606d98625969566255d39c016be191bb")
         self.assertEqual(u.RELEASE_ID, "security-center@" + u.REF)
-        self.assertEqual(u.ASSET["files"], [{"path": "horus-security-kiosk.js", "size": 458892,
-            "sha256": "f7e538778617329db2285500e30813b92179e7ef1f61b1a5779574abcd5564db", "register": True}])
+        self.assertEqual(u.ASSET["files"], [{"path": "horus-security-kiosk.js", "size": 460588,
+            "sha256": "4584ce2ac5138fee61b8de62292409ba3394d4b532149760873db66e61f679b8", "register": True}])
         # Rollback restores the iPad polish.1 bytes and its cache-busted resource.
         self.assertEqual(u.prior.REF, "53d06f0617f8e0cf40de0c9a35e4a7bda1f2f8e1")
         self.assertEqual(u.PRIOR, "f96444d0fb01538d13b3fe8c9d2c3cc0fe3510620ff5a4a94e6bbe6b8679cae9")
         self.assertEqual(u.PRIOR_RESOURCE, {"url": "/local/horus/horus-security-kiosk.js?v=f96444d0fb01538d", "type": "module"})
         # The candidate registers a new ?v= so iPads cannot keep a cached predecessor.
-        self.assertEqual(u.assets.plan(u.ASSET, self.resource)[0]["new"]["url"], "/local/horus/horus-security-kiosk.js?v=f7e538778617329d")
+        self.assertEqual(u.assets.plan(u.ASSET, self.resource)[0]["new"]["url"], "/local/horus/horus-security-kiosk.js?v=4584ce2ac5138fee")
