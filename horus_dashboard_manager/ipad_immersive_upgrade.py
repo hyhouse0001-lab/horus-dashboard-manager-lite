@@ -4,9 +4,9 @@ import asset_manager as assets
 import velocity_hotfix as prior
 import promotion_test_install as native
 
-REF = "73b9e56aaf4f808e33089c2826d8f94ed52a2c7a"
+REF = "78cbb2d8396b398cbbdfdc15f11b887904a13328"
 RELEASE_ID = "ipad-immersive@" + REF
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 447242, "sha256": "8d2e312080a62b268271d50cf27c11e09b389cfe7454f19ec87a23cb2ecf9e48", "register": True}]}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 450750, "sha256": "4626a53004ae438e9f82e11de2d4985b813c5a9cc57ff0ea86e33d738169e8b4", "register": True}]}
 PRIOR = prior.ASSET["files"][0]["sha256"]
 PRIOR_RESOURCE = {"url": "/local/horus/horus-security-kiosk.js?v=" + PRIOR[:16], "type": "module"}
 OPERATION = "ipad_immersive_upgrade"
