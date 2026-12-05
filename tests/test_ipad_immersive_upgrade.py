@@ -50,3 +50,19 @@ class Immersive(Harness):
             self.assertIs(manager.current_advanced_release(),manager.IPAD_IMMERSIVE_ADVANCED_RELEASE)
             with self.assertRaises(manager.BridgeError):
                 manager.require_current_advanced_action("/velocity-refinement-rollback")
+
+
+class Pins(Harness):
+    """The real (unpatched) pins: exact validated frontend commit, bytes and rollback target."""
+
+    def test_exact_candidate_and_rollback_pins(self):
+        self.assertEqual(u.REF, "8dfbc51d0aff7dc1a625b06501248dcd6b990a44")
+        self.assertEqual(u.RELEASE_ID, "ipad-immersive@" + u.REF)
+        self.assertEqual(u.ASSET["files"], [{"path": "horus-security-kiosk.js", "size": 452119,
+            "sha256": "8bdaa12c889a187789b62058b9fb804f904c34303ad7d4bdaa7b8e4a473de47b", "register": True}])
+        # Rollback restores the VELOCITY refinement bytes and its cache-busted resource.
+        self.assertEqual(u.prior.REF, "ff9580cbe797c6f9947411853c22e418377e2916")
+        self.assertEqual(u.PRIOR, "4f8771b4113d0be684f3fda697590ff2f826321d017aa5833117b66a148db97f")
+        self.assertEqual(u.PRIOR_RESOURCE, {"url": "/local/horus/horus-security-kiosk.js?v=4f8771b4113d0be6", "type": "module"})
+        # The candidate registers a new ?v= so iPads cannot keep a cached predecessor.
+        self.assertEqual(u.assets.plan(u.ASSET, self.resource)[0]["new"]["url"], "/local/horus/horus-security-kiosk.js?v=8bdaa12c889a1877")
