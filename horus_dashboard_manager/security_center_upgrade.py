@@ -5,9 +5,9 @@ import ipad_polish_upgrade as prior
 import velocity_hotfix as velocity
 import promotion_test_install as native
 
-REF = "8d12d288606d98625969566255d39c016be191bb"
+REF = "d9aca1fd40d31d65f29f68bc3b52fa629246b4a8"
 RELEASE_ID = "security-center@" + REF
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 460588, "sha256": "4584ce2ac5138fee61b8de62292409ba3394d4b532149760873db66e61f679b8", "register": True}]}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 460539, "sha256": "112a7cbb76c7d68e929f96917c8b5dcb179511b15fd0e3c7ab46f131a4221db8", "register": True}]}
 PRIOR = prior.ASSET["files"][0]["sha256"]
 PRIOR_RESOURCE = {"url": "/local/horus/horus-security-kiosk.js?v=" + PRIOR[:16], "type": "module"}
 OPERATION = "security_center_upgrade"
