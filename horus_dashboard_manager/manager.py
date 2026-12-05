@@ -1582,13 +1582,13 @@ def page(title, content):
     .control-disclosure > .disclosure-body{padding:0;min-width:0}
     .control-disclosure > .disclosure-body .actions{grid-template-columns:1fr}
     @media(max-width:520px){.home-actions{--home-control-height:58px}}
-    .gallery-upload .gallery-picker{overflow:hidden;height:var(--home-control-height);min-height:var(--home-control-height);padding:8px 14px}
-    .gallery-picker input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-    .gallery-picker:focus-within{outline:2px solid var(--lantern);outline-offset:4px}
+    .gallery-upload{position:relative}
+    .gallery-upload .gallery-picker{overflow:hidden}
+    .gallery-upload input[type=file]{position:absolute;top:0;left:0;width:100%;height:var(--home-control-height);opacity:0;cursor:pointer}
+    .gallery-upload:has(input[type=file]:focus-visible) .gallery-picker{outline:2px solid var(--lantern);outline-offset:4px}
     .gallery-upload .gallery-confirm{display:none;margin-top:10px}
     .gallery-upload:has(input[type=file]:valid) .gallery-confirm{display:block}
-    .gallery-upload:has(input[type=file]:valid) .gallery-picker input[type=file]{position:static;opacity:1;width:100%;height:auto;min-width:0}
-    .gallery-upload:has(input[type=file]:valid) .gallery-picker{height:auto;min-height:var(--home-control-height);flex-wrap:wrap}
+    .gallery-upload:has(input[type=file]:valid) input[type=file]{position:static;opacity:1;width:100%;height:auto;min-width:0;margin-top:10px;color:inherit}
 
 
     pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto;
@@ -1628,9 +1628,9 @@ def form_button(action, label, extra="", danger=False):
 def home_gallery_upload():
     return ('<form class="gallery-upload" method="post" action="manual-gallery-import" enctype="multipart/form-data">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
-            '<label class="control primary gallery-picker">Add Artwork to Gallery'
-            '<input required type="file" name="artwork" accept=".zip,application/zip,application/x-zip-compressed" aria-label="Add Artwork to Gallery">'
-            '</label><div class="gallery-confirm"><button class="control primary" type="submit">Import selected artwork</button></div></form>')
+            '<label class="control primary gallery-picker" for="home-gallery-file">Add Artwork to Gallery</label>'
+            '<input required type="file" name="artwork" accept=".zip,application/zip,application/x-zip-compressed" id="home-gallery-file" aria-label="Add Artwork to Gallery">'
+            '<div class="gallery-confirm"><button class="control primary" type="submit">Import selected artwork</button></div></form>')
 
 
 def action_link(path, label, secondary=False):
