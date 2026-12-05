@@ -2574,7 +2574,16 @@ class Handler(BaseHTTPRequestHandler):
                 raw = gallery_import.parse_form(self.headers.get("Content-Type",""),self.rfile.read(size),CSRF)
                 with LOCK:
                     count=manual_gallery.install(raw)
-                self.show(200,"Private artwork added","<p>Verified "+str(count)+" submitted works in the local catalog. Existing originals are preserved.</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
+                # The catalog is already committed; a refresh failure must not report an import failure.
+                try:
+                    with LOCK:
+                        refreshed = refresh_kiosk_after_apply()
+                except Exception:
+                    LOG.warning("Artwork imported; kiosk refresh unconfirmed")
+                    refreshed = False
+                refresh_note = ("Kiosk refresh accepted." if refreshed else
+                                "Artwork saved; kiosk refresh unconfirmed. Reload the kiosk manually.")
+                self.show(200,"Private artwork added","<p>Verified "+str(count)+" submitted works in the local catalog. Existing originals are preserved.</p><p>"+refresh_note+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             except Exception as exc:
                 detail=str(exc) if isinstance(exc,assets.AssetError) else "Private artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
