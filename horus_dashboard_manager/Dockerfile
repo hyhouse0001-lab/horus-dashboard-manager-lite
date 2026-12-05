@@ -33,6 +33,7 @@ COPY camera_presentation_upgrade.py /camera_presentation_upgrade.py
 COPY background_activity.py /background_activity.py
 COPY promotion_test_install.py /promotion_test_install.py
 COPY velocity_hotfix.py /velocity_hotfix.py
+COPY ipad_immersive_upgrade.py /ipad_immersive_upgrade.py
 COPY guardian_reflow_upgrade.py /guardian_reflow_upgrade.py
 COPY sentinel_illuminated.py /sentinel_illuminated.py
 COPY sentinel_payload/ /sentinel_payload/

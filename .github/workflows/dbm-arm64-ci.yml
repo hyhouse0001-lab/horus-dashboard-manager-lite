@@ -25,5 +25,7 @@ jobs:
           docker run --rm --platform linux/arm64 -v "${{ github.workspace }}:/workspace:ro" --entrypoint /opt/horus-venv/bin/python horus-dbm-arm64-test -m unittest discover -s /workspace/tests -p test_gallery_observations.py -v
       - name: Run camera presentation (camui.1) installer tests inside ARM64 image
         run: docker run --rm --platform linux/arm64 -v "${{ github.workspace }}:/workspace:ro" -w /workspace/tests --entrypoint /opt/horus-venv/bin/python horus-dbm-arm64-test -m unittest test_camera_presentation_upgrade -v
+      - name: Run iPad immersive installer tests inside ARM64 image
+        run: docker run --rm --platform linux/arm64 -v "${{ github.workspace }}:/workspace:ro" -w /workspace/tests --entrypoint /opt/horus-venv/bin/python horus-dbm-arm64-test -m unittest test_ipad_immersive_upgrade -v
       - name: Record ARM64 image digest
         run: docker image inspect horus-dbm-arm64-test --format '{{.Id}} {{.Architecture}} {{.Os}}' 
