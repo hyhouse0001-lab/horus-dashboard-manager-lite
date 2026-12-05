@@ -299,7 +299,7 @@ class ScopeTests(unittest.TestCase):
         self.assertIn('href="operational"', markup)
         self.assertNotIn('href="gallery"', markup)
         self.assertIn('<form class="gallery-upload" method="post" action="manual-gallery-import" enctype="multipart/form-data">', markup)
-        self.assertIn('Add Artwork to Gallery', markup)
+        self.assertIn('<label class="control primary gallery-picker" for="home-gallery-file">Add Artwork to Gallery</label>', markup)
         self.assertIn('required type="file" name="artwork" accept=".zip,application/zip,application/x-zip-compressed"', markup)
         self.assertIn('Import selected artwork', markup)
         upload = markup.split('<form class="gallery-upload"', 1)[1].split('</form>', 1)[0]
@@ -359,9 +359,12 @@ class ScopeTests(unittest.TestCase):
         self.assertIn("font:600 15px/1.35 var(--sans)", css)
         self.assertIn("--home-control-height:58px", css)
         self.assertIn("--home-control-height:64px", css)
-        self.assertIn('.gallery-picker input[type=file]{position:absolute;', css)
-        self.assertIn('.gallery-picker:focus-within', css)
+        self.assertIn('.gallery-upload input[type=file]{position:absolute;', css)
+        self.assertIn('.gallery-upload:has(input[type=file]:focus-visible) .gallery-picker', css)
         self.assertIn('.gallery-upload:has(input[type=file]:valid) .gallery-confirm{display:block}', css)
+        self.assertNotIn('.gallery-upload:has(input[type=file]:valid) .gallery-picker{height:auto', css)
+        self.assertIn('height:var(--home-control-height);opacity:0;cursor:pointer', css)
+
 
         self.assertIn("summary.control::-webkit-details-marker{display:none}", css)
         self.assertIn("details:not(.control-disclosure)[open] summary", css)
