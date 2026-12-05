@@ -56,7 +56,7 @@ class Pins(Harness):
     """The real (unpatched) pins: exact validated frontend commit, bytes and rollback target."""
 
     def test_exact_candidate_and_rollback_pins(self):
-        self.assertEqual(u.REF, "9737abcb766d7b62cb223cd0d294f04a21f51ba2")
+        self.assertEqual(u.REF, "53d06f0617f8e0cf40de0c9a35e4a7bda1f2f8e1")
         self.assertEqual(u.RELEASE_ID, "ipad-polish@" + u.REF)
         self.assertEqual(u.ASSET["files"], [{"path": "horus-security-kiosk.js", "size": 454866,
             "sha256": "f96444d0fb01538d13b3fe8c9d2c3cc0fe3510620ff5a4a94e6bbe6b8679cae9", "register": True}])
