@@ -7,7 +7,7 @@ REF = "3329ec4844980f6a51a512cf0e41ae541a81f7fb"
 RELEASE_ID = "fullpage-1@" + REF
 OPERATION = "fullpage_upgrade"
 ASSET = {"ref": REF, "files": [
-    {"path": "horus-security-kiosk.js", "size": 466227, "sha256": "f94012ecae0d7c706ad5a2b820fd2385ecf8fe7213159d4de24d545b93e02a10", "register": True},
+    {"path": "horus-security-kiosk.js", "size": 466725, "sha256": "f94012ecae0d7c706ad5a2b820fd2385ecf8fe7213159d4de24d545b93e02a10", "register": True},
     {"path": "horus-sports-data.js", "size": 24548, "sha256": "acb913f3512dac9c2c3d463f01de09ceba8578ac8cc10fc5b01462ae65d04e4d", "register": True},
 ]}
 PRIOR = {i["path"]: i for i in (security.ASSET["files"][0], sports.ASSET["files"][0])}
