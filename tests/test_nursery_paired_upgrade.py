@@ -77,5 +77,5 @@ class Nursery(unittest.TestCase):
 
 class ExactNurseryPins(unittest.TestCase):
     def test_exact_review_candidate_pin(self):
-        self.assertEqual(u.REF, "62506ccb6c045e004173b2058d167cab55418464")
-        self.assertEqual(u.ASSET["files"], [{"path":"horus-security-kiosk.js","size":492696,"sha256":"22e576c5a982a6bd6f5c065786da77f0020df48e74f6653c77abf585001589df","register":True}])
+        self.assertEqual(u.REF, "3a45dccb7270d97b0fe0a3f3153c651af67436ad")
+        self.assertEqual(u.ASSET["files"], [{"path":"horus-security-kiosk.js","size":492867,"sha256":"0d9a436059969dbcdab88e7842b2ec3e170b69a4d93f6564968681df20e6f0e4","register":True}])

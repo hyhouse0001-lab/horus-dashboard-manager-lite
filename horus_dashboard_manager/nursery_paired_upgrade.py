@@ -3,11 +3,11 @@ import asset_manager as assets
 import hatch_player_upgrade as prior
 import fullpage_upgrade as fullpage
 
-REF = "62506ccb6c045e004173b2058d167cab55418464"
+REF = "3a45dccb7270d97b0fe0a3f3153c651af67436ad"
 RELEASE_ID = "nursery-4@" + REF
 OPERATION = "nursery_paired_upgrade"
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 492696,
-    "sha256": "22e576c5a982a6bd6f5c065786da77f0020df48e74f6653c77abf585001589df", "register": True}]}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 492867,
+    "sha256": "0d9a436059969dbcdab88e7842b2ec3e170b69a4d93f6564968681df20e6f0e4", "register": True}]}
 PRIOR = prior.ASSET["files"][0]
 SPORTS = {"ref": fullpage.REF, "files": [fullpage.ASSET["files"][1]]}
 
