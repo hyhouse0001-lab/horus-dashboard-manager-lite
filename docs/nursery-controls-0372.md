@@ -1,0 +1,3 @@
+# Nursery.2 / DBM 0.3.72
+
+Exact frontend 03fc2d1f75d851a88c07706da4747a588542f980 and verified nursery.1 predecessor. Apply via Advanced Updates > Heru nursery — refined controls and confirmed AC cooling. Restore nursery.1 via Operational controls. No Core restart. Automatic camera alert behavior and existing monitoring unchanged. Manual layout and cooling confirmation require actual-device validation. AC command intentionally sets Cool mode and then waits for authoritative state before setting 65°F; no other settings. Failure is shown and logged rather than claiming success. No live cooling or sound command was sent in development.

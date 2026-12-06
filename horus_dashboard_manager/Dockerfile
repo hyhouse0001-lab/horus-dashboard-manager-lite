@@ -38,6 +38,7 @@ COPY ipad_polish_upgrade.py /ipad_polish_upgrade.py
 COPY security_center_upgrade.py /security_center_upgrade.py
 COPY fullpage_upgrade.py /fullpage_upgrade.py
 COPY nursery_upgrade.py /nursery_upgrade.py
+COPY nursery_polish_upgrade.py /nursery_polish_upgrade.py
 COPY guardian_reflow_upgrade.py /guardian_reflow_upgrade.py
 COPY sentinel_illuminated.py /sentinel_illuminated.py
 COPY sentinel_payload/ /sentinel_payload/
