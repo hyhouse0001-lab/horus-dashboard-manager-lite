@@ -41,6 +41,7 @@ COPY nursery_upgrade.py /nursery_upgrade.py
 COPY nursery_polish_upgrade.py /nursery_polish_upgrade.py
 COPY hatch_player_upgrade.py /hatch_player_upgrade.py
 COPY nursery_paired_upgrade.py /nursery_paired_upgrade.py
+COPY nursery_no_tv_upgrade.py /nursery_no_tv_upgrade.py
 COPY guardian_reflow_upgrade.py /guardian_reflow_upgrade.py
 COPY sentinel_illuminated.py /sentinel_illuminated.py
 COPY sentinel_payload/ /sentinel_payload/

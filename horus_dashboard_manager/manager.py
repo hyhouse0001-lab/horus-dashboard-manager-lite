@@ -63,6 +63,7 @@ import nursery_upgrade
 import nursery_polish_upgrade
 import hatch_player_upgrade
 import nursery_paired_upgrade
+import nursery_no_tv_upgrade
 import gallery_ingest_install
 import sports_record_upgrade
 import nanit_watchdog_frontend
@@ -1622,7 +1623,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-test-motion", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback"):
+    if action not in ("/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-test-motion", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1994,6 +1995,28 @@ PROMOTION_ADVANCED_RELEASE = {"id": promotion_install.RELEASE_ID, "actions": ("/
                               "render": promotion_card, "applied": promotion_applied}
 
 
+def nursery_no_tv_phase():
+    try:
+        return nursery_no_tv_upgrade.phase(asset_bridge.resource)
+    except Exception:
+        return "waiting"
+
+def nursery_no_tv_applied():
+    phase = nursery_no_tv_phase()
+    if phase == "installed":
+        return True
+    if phase == "new":
+        return False
+    raise ValueError("Nursery TV removal status unverified")
+
+def nursery_no_tv_card():
+    return ('<section class="card"><h3>Heru nursery — remove TV prompt</h3><p>'
+            'Remove the unrelated bedroom TV prompt and control from Heru’s page. No Core restart.</p>'
+            + form_button("/nursery-no-tv-apply", "Approve & Apply") + '</section>')
+
+NURSERY_NO_TV_ADVANCED_RELEASE = {"id": nursery_no_tv_upgrade.RELEASE_ID, "actions": ("/nursery-no-tv-apply",),
+                                   "render": nursery_no_tv_card, "applied": nursery_no_tv_applied}
+
 def nursery_paired_phase():
     try:
         return nursery_paired_upgrade.phase(asset_bridge.resource)
@@ -2254,6 +2277,8 @@ def background_export(win, cam, client, fmt):
     return background.export(events, backgrounds, fmt, meta)
 
 def current_advanced_release():
+    if nursery_no_tv_phase() in ("new", "installed", "recovering", "recovery_required"):
+        return NURSERY_NO_TV_ADVANCED_RELEASE
     if nursery_paired_phase() in ("new", "installed", "recovering", "recovery_required"):
         return NURSERY_PAIRED_ADVANCED_RELEASE
     if hatch_player_phase() in ("new", "installed", "recovering", "recovery_required"):
@@ -2368,7 +2393,7 @@ def advanced_release_state():
                 raise ValueError("Invalid release receipt ledger")
             release_id = release["id"]
             # Gallery uses its verified asset journal even after rollback; a historical receipt cannot mask a pending reapply.
-            if release_id in receipts and release not in (NURSERY_PAIRED_ADVANCED_RELEASE, HATCH_PLAYER_ADVANCED_RELEASE, NURSERY_POLISH_ADVANCED_RELEASE, NURSERY_ADVANCED_RELEASE, FULLPAGE_ADVANCED_RELEASE, GALLERY_RECOVERY_ADVANCED_RELEASE, GUARDIAN_ADVANCED_RELEASE, MANUAL_GALLERY_ADVANCED_RELEASE, GUARDIAN_REFLOW_ADVANCED_RELEASE, PROMOTION_ADVANCED_RELEASE, VELOCITY_REFINEMENT_ADVANCED_RELEASE, IPAD_IMMERSIVE_ADVANCED_RELEASE):
+            if release_id in receipts and release not in (NURSERY_NO_TV_ADVANCED_RELEASE, NURSERY_PAIRED_ADVANCED_RELEASE, HATCH_PLAYER_ADVANCED_RELEASE, NURSERY_POLISH_ADVANCED_RELEASE, NURSERY_ADVANCED_RELEASE, FULLPAGE_ADVANCED_RELEASE, GALLERY_RECOVERY_ADVANCED_RELEASE, GUARDIAN_ADVANCED_RELEASE, MANUAL_GALLERY_ADVANCED_RELEASE, GUARDIAN_REFLOW_ADVANCED_RELEASE, PROMOTION_ADVANCED_RELEASE, VELOCITY_REFINEMENT_ADVANCED_RELEASE, IPAD_IMMERSIVE_ADVANCED_RELEASE):
                 return "complete"
             result = release["applied"]()
             if result is True:
@@ -2403,6 +2428,8 @@ def advanced_install_markup():
     return '<p class="muted">No pending updates.</p>'
 
 def require_current_advanced_action(action):
+    if nursery_no_tv_phase() in ("installed", "recovering", "recovery_required") and action in ("/nursery-paired-rollback", "/hatch-player-rollback", "/nursery-polish-rollback", "/nursery-rollback", "/fullpage-rollback", "/security-center-rollback", "/ipad-polish-rollback", "/ipad-immersive-rollback", "/velocity-refinement-rollback", "/promotion-rollback", "/camera-presentation-rollback", "/veritas-rollback", "/guardian-reflow-rollback", "/sentinel-rollback", "/reflex-suite-rollback", "/sports-record-rollback", "/final-enhancements-stage", "/gallery-ready-rollback", "/nanit-watchdog-rollback", "/nanit-watchdog-stage"):
+        raise BridgeError("Restore or recover nursery.5 first.")
     if nursery_paired_phase() in ("installed", "recovering", "recovery_required") and action in ("/hatch-player-rollback", "/nursery-polish-rollback", "/nursery-rollback", "/fullpage-rollback", "/security-center-rollback", "/ipad-polish-rollback", "/ipad-immersive-rollback", "/velocity-refinement-rollback", "/promotion-rollback", "/camera-presentation-rollback", "/veritas-rollback", "/guardian-reflow-rollback", "/sentinel-rollback", "/reflex-suite-rollback", "/sports-record-rollback", "/final-enhancements-stage", "/gallery-ready-rollback", "/nanit-watchdog-rollback", "/nanit-watchdog-stage"):
         raise BridgeError("Restore or recover nursery.4 first.")
     if hatch_player_phase() in ("installed", "recovering", "recovery_required") and action in ("/nursery-polish-rollback", "/nursery-rollback", "/fullpage-rollback", "/security-center-rollback", "/ipad-polish-rollback", "/ipad-immersive-rollback", "/velocity-refinement-rollback", "/promotion-rollback", "/camera-presentation-rollback", "/veritas-rollback", "/guardian-reflow-rollback", "/sentinel-rollback", "/reflex-suite-rollback", "/sports-record-rollback", "/final-enhancements-stage", "/gallery-ready-rollback", "/nanit-watchdog-rollback", "/nanit-watchdog-stage"):
@@ -2443,7 +2470,7 @@ def require_current_advanced_action(action):
         if advanced_release_state() != "pending":
             raise BridgeError("This release is already applied or its status is unverified. Reopen the manager.")
         return
-    if action in ("/nursery-paired-apply", "/hatch-player-apply", "/nursery-polish-apply", "/nursery-apply", "/fullpage-apply", "/security-center-apply", "/ipad-polish-apply", "/ipad-immersive-apply", "/velocity-refinement-apply", "/promotion-install", "/camera-presentation-apply", "/guardian-reflow-apply", "/aureus-apply", "/frontend-efficiency-apply", "/gallery-image-recovery-apply", "/guardian-camera-apply", "/manual-gallery-apply"):
+    if action in ("/nursery-no-tv-apply", "/nursery-paired-apply", "/hatch-player-apply", "/nursery-polish-apply", "/nursery-apply", "/fullpage-apply", "/security-center-apply", "/ipad-polish-apply", "/ipad-immersive-apply", "/velocity-refinement-apply", "/promotion-install", "/camera-presentation-apply", "/guardian-reflow-apply", "/aureus-apply", "/frontend-efficiency-apply", "/gallery-image-recovery-apply", "/guardian-camera-apply", "/manual-gallery-apply"):
         raise BridgeError("Verify and apply the current predecessor first. Reopen the manager.")
     if action in ARCHIVED_ADVANCED_ACTIONS:
         raise BridgeError("This project is archived in GitHub. Reopen the manager for the current release.")
@@ -2557,7 +2584,11 @@ class Handler(BaseHTTPRequestHandler):
             content += reflex_diagnostics_markup()
             content += ('<div class="module"><h2>Background Activity (PROJECT VERITAS)</h2><p>Verified motion-to-background history, '
                         'reconciliation, latency and exports.</p><div class="actions"><a class="control primary" href="background">Open Background Activity</a></div></div>')
-            if nursery_paired_phase() == "installed":
+            if nursery_no_tv_phase() == "installed":
+                content += '<div class="module"><h2>Nursery TV removal rollback</h2><p>Restore exact nursery.4 frontend.</p>' + form_button("/nursery-no-tv-rollback", "Restore nursery.4", danger=True) + "</div>"
+            elif nursery_no_tv_phase() in ("recovering", "recovery_required"):
+                content += '<div class="module alert"><h2>Nursery TV removal recovery required</h2><p>Resolve asset journal before rollback.</p></div>'
+            elif nursery_paired_phase() == "installed":
                 content += '<div class="module"><h2>Paired nursery rollback</h2><p>Restore exact nursery.3 frontend.</p>' + form_button("/nursery-paired-rollback", "Restore nursery.3", danger=True) + "</div>"
             elif nursery_paired_phase() in ("recovering", "recovery_required"):
                 content += '<div class="module alert"><h2>Paired nursery recovery required</h2><p>Resolve asset journal before rollback.</p></div>'
@@ -2766,7 +2797,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-test-motion", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
+        if route.path not in ("/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-test-motion", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -2779,7 +2810,16 @@ class Handler(BaseHTTPRequestHandler):
                 raise BridgeError("Approval form expired. Reopen the manager.")
             with LOCK:
                 require_current_advanced_action(route.path)
-                if route.path in ("/nursery-paired-apply", "/nursery-paired-rollback"):
+                if route.path in ("/nursery-no-tv-apply", "/nursery-no-tv-rollback"):
+                    try:
+                        status = (nursery_no_tv_upgrade.apply(github_request, asset_bridge.resource)
+                                  if route.path == "/nursery-no-tv-apply" else nursery_no_tv_upgrade.restore(asset_bridge.resource))
+                        status += " Kiosk refresh accepted." if refresh_kiosk_after_apply() else " Kiosk refresh unconfirmed."
+                    except (ValueError, OSError, assets.AssetError) as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = "Heru nursery TV removal"
+                    message = "<p>" + html.escape(status) + "</p>"
+                elif route.path in ("/nursery-paired-apply", "/nursery-paired-rollback"):
                     try:
                         status = (nursery_paired_upgrade.apply(github_request, asset_bridge.resource)
                                   if route.path == "/nursery-paired-apply" else nursery_paired_upgrade.restore(asset_bridge.resource))
