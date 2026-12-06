@@ -2,11 +2,11 @@
 import asset_manager as assets
 import fullpage_upgrade as fullpage
 
-REF = "df7479733f815fdd182bdc401a6b4d2b2fda4a81"
+REF = "ffb4438ba7e9b9933859f8bb49ed5d664327c618"
 RELEASE_ID = "nursery-1@" + REF
 OPERATION = "nursery_upgrade"
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 475786,
-    "sha256": "b756b653aab8330c1cdccd99caab08e2aa8413c51c67e53967b7965bd19a98ba", "register": True}]}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 477137,
+    "sha256": "e665e70d803f56ac4cd29a2d7f80ce28d9ac502aa59df367e61ffda113e6c665", "register": True}]}
 PRIOR = fullpage.ASSET["files"][0]
 SPORTS = {"ref": fullpage.REF, "files": [fullpage.ASSET["files"][1]]}
 

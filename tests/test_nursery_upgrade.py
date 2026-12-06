@@ -74,3 +74,8 @@ class Nursery(unittest.TestCase):
             for route in ("/fullpage-rollback","/security-center-rollback","/sports-record-rollback"):
                 with self.assertRaises(manager.BridgeError):
                     manager.require_current_advanced_action(route)
+
+class ExactNurseryPins(unittest.TestCase):
+    def test_exact_review_candidate_pin(self):
+        self.assertEqual(u.REF, "ffb4438ba7e9b9933859f8bb49ed5d664327c618")
+        self.assertEqual(u.ASSET["files"], [{"path":"horus-security-kiosk.js","size":477137,"sha256":"e665e70d803f56ac4cd29a2d7f80ce28d9ac502aa59df367e61ffda113e6c665","register":True}])
