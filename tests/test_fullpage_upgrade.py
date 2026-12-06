@@ -82,3 +82,10 @@ class Fullpage(unittest.TestCase):
             for route in ("/security-center-rollback", "/sports-record-rollback", "/gallery-ready-rollback"):
                 with self.assertRaises(manager.BridgeError):
                     manager.require_current_advanced_action(route)
+
+class ExactPins(unittest.TestCase):
+    def test_utf8_byte_lengths_and_digest(self):
+        self.assertEqual(u.REF, "3329ec4844980f6a51a512cf0e41ae541a81f7fb")
+        self.assertEqual([(i["path"], i["size"], i["sha256"]) for i in u.ASSET["files"]], [
+            ("horus-security-kiosk.js", 466725, "f94012ecae0d7c706ad5a2b820fd2385ecf8fe7213159d4de24d545b93e02a10"),
+            ("horus-sports-data.js", 24548, "acb913f3512dac9c2c3d463f01de09ceba8578ac8cc10fc5b01462ae65d04e4d")])
