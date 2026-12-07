@@ -17,13 +17,73 @@
    "version": "0.1.1"
   }
  },
- "dbm_commit": "3d0057eb8e402e6255dd271c9cfdccbbc6426f97",
+ "dbm_commit": "393698576914d4643da7458eaf93b77dbe8128a5",
  "dbm_repo": "hyhouse0001-lab/horus-dashboard-manager-lite",
  "dbm_version": "0.3.76",
  "distinct_home_os_refs": 48,
+ "effective_if_chain_applied": {
+  "components": {
+   "horus_background": {
+    "home_os_ref": "79c2b5415a258f1a7f1fd23b7e4236bef39ce697",
+    "installer": "promotion_test_install"
+   },
+   "horus_blink_recovery": {
+    "home_os_ref": "79c2b5415a258f1a7f1fd23b7e4236bef39ce697",
+    "installer": "promotion_test_install"
+   },
+   "horus_branding": {
+    "home_os_ref": "c70b325efcd099d85e5d24296740045856e6392c",
+    "independent": true,
+    "installer": "illuminated_install"
+   },
+   "horus_nanit_insights": {
+    "home_os_ref": "d2eea8c1b66f09efcb7dd51b929a1f2c1de58fa6",
+    "independent": true,
+    "installer": "nanit_install"
+   },
+   "horus_watchdogs": {
+    "home_os_ref": "f71c305253e9bcef2cfb4f0d1edc9afe0f748e31",
+    "independent": true,
+    "installer": "household_watchdogs_install"
+   }
+  },
+  "config_fragments": {
+   "horus_branding": "illuminated_install",
+   "horus_watchdogs": "household_watchdogs_install"
+  },
+  "frontend": {
+   "files": [
+    {
+     "path": "horus-security-kiosk.js",
+     "sha256": "f166595ec46b88d54602c5c1f116473e03564c3ef0fa0b824add0f4cb22cd5b1",
+     "size": 491793
+    }
+   ],
+   "home_os_ref": "fb9d1e9f5b26515c6735803da92fb82041cee80f",
+   "installer": "nursery_no_tv_upgrade"
+  },
+  "rollback_dependencies": {
+   "household_watchdogs_install": [
+    "blink_recovery_install"
+   ],
+   "illuminated_install": [],
+   "nanit_install": [],
+   "nursery_no_tv_upgrade": [
+    "fullpage_upgrade",
+    "nursery_paired_upgrade"
+   ],
+   "promotion_test_install": [
+    "camera_presentation_upgrade",
+    "household_watchdogs_install",
+    "veritas_install"
+   ]
+  }
+ },
  "home_os_repo": "hyhouse0001-lab/horus-home-os",
  "installers": {
   "ambient_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -31,9 +91,19 @@
      "size": 321116
     }
    ],
-   "home_os_ref": "b5e722ae5c397e020e43ab26ddf3eedc47bc3e70"
+   "home_os_ref": "b5e722ae5c397e020e43ab26ddf3eedc47bc3e70",
+   "imports": [
+    "asset_manager",
+    "camera_reliability_workflow",
+    "json",
+    "logging",
+    "threading",
+    "time"
+   ]
   },
   "aureus_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -41,16 +111,45 @@
      "size": 351788
     }
    ],
-   "home_os_ref": "952154b9633f319983282f4650b7c255c7a5fae4"
+   "home_os_ref": "952154b9633f319983282f4650b7c255c7a5fae4",
+   "imports": [
+    "asset_manager",
+    "json",
+    "time"
+   ]
   },
   "blink_recovery_install": {
+   "components": [
+    "horus_blink_recovery"
+   ],
+   "config_fragments": [],
    "home_os_ref": "108fe1251e6c3be06e56ca1d5018bce0d9948ae8",
+   "imports": [
+    "base64",
+    "hashlib",
+    "json",
+    "os",
+    "re",
+    "shutil",
+    "tempfile"
+   ],
    "source": "home_assistant/custom_components/horus_blink_recovery/"
   },
   "camera_continuity_install": {
-   "home_os_ref": "ff2fcaadc368bd576acd9af4c4764f37697576d2"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "ff2fcaadc368bd576acd9af4c4764f37697576d2",
+   "imports": [
+    "base64",
+    "camera_reliability_install",
+    "household_watchdogs_install",
+    "json",
+    "shutil"
+   ]
   },
   "camera_continuity_workflow": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -58,9 +157,20 @@
      "size": 324245
     }
    ],
-   "home_os_ref": "61953eee70bc41fb7b73fef1df69806a7c09a56b"
+   "home_os_ref": "61953eee70bc41fb7b73fef1df69806a7c09a56b",
+   "imports": [
+    "asset_manager",
+    "camera_continuity_install",
+    "json",
+    "logging",
+    "os",
+    "threading",
+    "time"
+   ]
   },
   "camera_presentation_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -68,12 +178,28 @@
      "size": 432013
     }
    ],
-   "home_os_ref": "53d0ca6882f3f87fdb9ee8154954369058deef35"
+   "home_os_ref": "53d0ca6882f3f87fdb9ee8154954369058deef35",
+   "imports": [
+    "asset_manager",
+    "household_watchdogs_install",
+    "veritas_install"
+   ]
   },
   "camera_reliability_install": {
-   "home_os_ref": "0f53b275e0b175efffb22864ec1873ebe44387de"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "0f53b275e0b175efffb22864ec1873ebe44387de",
+   "imports": [
+    "base64",
+    "household_watchdogs_install",
+    "json",
+    "reolink_isolation_install",
+    "shutil"
+   ]
   },
   "camera_reliability_workflow": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -81,9 +207,20 @@
      "size": 312147
     }
    ],
-   "home_os_ref": "8531be8aff71ea2901b523d52da341e63a65c02c"
+   "home_os_ref": "8531be8aff71ea2901b523d52da341e63a65c02c",
+   "imports": [
+    "asset_manager",
+    "camera_reliability_install",
+    "json",
+    "logging",
+    "os",
+    "threading",
+    "time"
+   ]
   },
   "frontend_efficiency_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -91,9 +228,14 @@
      "size": 347962
     }
    ],
-   "home_os_ref": "2cf339612edbdd4be41f87b11ce918b006e70b3b"
+   "home_os_ref": "2cf339612edbdd4be41f87b11ce918b006e70b3b",
+   "imports": [
+    "asset_manager"
+   ]
   },
   "fullpage_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -106,9 +248,16 @@
      "size": 24548
     }
    ],
-   "home_os_ref": "3329ec4844980f6a51a512cf0e41ae541a81f7fb"
+   "home_os_ref": "3329ec4844980f6a51a512cf0e41ae541a81f7fb",
+   "imports": [
+    "asset_manager",
+    "security_center_upgrade",
+    "sports_record_upgrade"
+   ]
   },
   "gallery_image_recovery": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -116,9 +265,14 @@
      "size": 348489
     }
    ],
-   "home_os_ref": "b56eeadfab7aab33f00c0ba7cd1b8dca72726e80"
+   "home_os_ref": "b56eeadfab7aab33f00c0ba7cd1b8dca72726e80",
+   "imports": [
+    "asset_manager"
+   ]
   },
   "gallery_ready_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -126,9 +280,14 @@
      "size": 366025
     }
    ],
-   "home_os_ref": "5db8094abed02b63bda34b29477be52524563744"
+   "home_os_ref": "5db8094abed02b63bda34b29477be52524563744",
+   "imports": [
+    "asset_manager"
+   ]
   },
   "gallery_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -136,9 +295,18 @@
      "size": 314441
     }
    ],
-   "home_os_ref": "aed900463388713bf04a0d75593809de4e9d255d"
+   "home_os_ref": "aed900463388713bf04a0d75593809de4e9d255d",
+   "imports": [
+    "asset_manager",
+    "camera_reliability_workflow",
+    "json",
+    "threading",
+    "time"
+   ]
   },
   "guardian_camera_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -146,9 +314,14 @@
      "size": 354731
     }
    ],
-   "home_os_ref": "90bc40d39c4b9b13294fc4f378283ba30c83bec9"
+   "home_os_ref": "90bc40d39c4b9b13294fc4f378283ba30c83bec9",
+   "imports": [
+    "asset_manager"
+   ]
   },
   "guardian_reflow_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -156,9 +329,14 @@
      "size": 412383
     }
    ],
-   "home_os_ref": "8200f7a87d5cff9519ce81160b717dff5d4378c3"
+   "home_os_ref": "8200f7a87d5cff9519ce81160b717dff5d4378c3",
+   "imports": [
+    "asset_manager"
+   ]
   },
   "hatch_player_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -166,43 +344,167 @@
      "size": 488018
     }
    ],
-   "home_os_ref": "bbc6255079e6d3c240bc263c892058b86004c746"
+   "home_os_ref": "bbc6255079e6d3c240bc263c892058b86004c746",
+   "imports": [
+    "asset_manager",
+    "fullpage_upgrade",
+    "nursery_polish_upgrade"
+   ]
   },
   "household_watchdogs_install": {
-   "home_os_ref": "f71c305253e9bcef2cfb4f0d1edc9afe0f748e31"
+   "components": [
+    "horus_blink_recovery",
+    "horus_watchdogs"
+   ],
+   "config_fragments": [
+    "horus_watchdogs"
+   ],
+   "home_os_ref": "f71c305253e9bcef2cfb4f0d1edc9afe0f748e31",
+   "imports": [
+    "base64",
+    "blink_recovery_install",
+    "hashlib",
+    "json",
+    "os",
+    "re",
+    "secrets",
+    "shutil",
+    "tempfile"
+   ]
   },
   "illuminated_continuous": {
-   "home_os_ref": "9814ac5fe2bebdc7dab5c9aed152960aa688870e"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "9814ac5fe2bebdc7dab5c9aed152960aa688870e",
+   "imports": [
+    "base64",
+    "illuminated_install",
+    "illuminated_readiness",
+    "shutil",
+    "tempfile",
+    "zipfile"
+   ]
   },
   "illuminated_early_progress": {
-   "home_os_ref": "22fe32fa038092ce41c7ea63a3d572bd9cf0576f"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "22fe32fa038092ce41c7ea63a3d572bd9cf0576f",
+   "imports": [
+    "base64",
+    "illuminated_continuous",
+    "illuminated_install",
+    "shutil",
+    "tempfile",
+    "zipfile"
+   ]
   },
   "illuminated_eye_only": {
-   "home_os_ref": "41a5d624ea968f8f174f3ee6aa6ffe08f588c9a8"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "41a5d624ea968f8f174f3ee6aa6ffe08f588c9a8",
+   "imports": [
+    "base64",
+    "illuminated_install",
+    "illuminated_title_gate",
+    "shutil",
+    "tempfile"
+   ]
   },
   "illuminated_install": {
+   "components": [
+    "horus_branding"
+   ],
+   "config_fragments": [
+    "horus_branding"
+   ],
    "home_os_ref": "c70b325efcd099d85e5d24296740045856e6392c",
+   "imports": [
+    "base64",
+    "hashlib",
+    "json",
+    "os",
+    "re",
+    "shutil",
+    "tempfile"
+   ],
    "source": "branding_engine/custom_components/horus_branding/"
   },
   "illuminated_mystery": {
-   "home_os_ref": "f9f9296069083047fca5bf926a4e4b3c444fb68e"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "f9f9296069083047fca5bf926a4e4b3c444fb68e",
+   "imports": [
+    "base64",
+    "illuminated_early_progress",
+    "illuminated_install",
+    "shutil",
+    "tempfile",
+    "zipfile"
+   ]
   },
   "illuminated_progress": {
-   "home_os_ref": "c79d4f6cf5136502ca32a296ed24ece03b97b26f"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "c79d4f6cf5136502ca32a296ed24ece03b97b26f",
+   "imports": [
+    "base64",
+    "illuminated_install",
+    "shutil",
+    "tempfile"
+   ]
   },
   "illuminated_readiness": {
-   "home_os_ref": "7ce94ab08982b9a7f50653e330debb298babc690"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "7ce94ab08982b9a7f50653e330debb298babc690",
+   "imports": [
+    "base64",
+    "illuminated_install",
+    "illuminated_standby_tv",
+    "shutil",
+    "tempfile",
+    "zipfile"
+   ]
   },
   "illuminated_renderer_guard": {
-   "home_os_ref": "afde49c9d794366e4864378b150ace3d3f281b11"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "afde49c9d794366e4864378b150ace3d3f281b11",
+   "imports": [
+    "base64",
+    "illuminated_eye_only",
+    "illuminated_install",
+    "shutil",
+    "tempfile"
+   ]
   },
   "illuminated_standby_tv": {
-   "home_os_ref": "947d90c7a5b708e0baa5ecebb2fbce0897a124d6"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "947d90c7a5b708e0baa5ecebb2fbce0897a124d6",
+   "imports": [
+    "base64",
+    "illuminated_install",
+    "illuminated_renderer_guard",
+    "shutil",
+    "tempfile"
+   ]
   },
   "illuminated_title_gate": {
-   "home_os_ref": "b2a063aa1c61ef00a158aede5985b4292494494a"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "b2a063aa1c61ef00a158aede5985b4292494494a",
+   "imports": [
+    "base64",
+    "illuminated_install",
+    "illuminated_progress",
+    "shutil",
+    "tempfile"
+   ]
   },
   "ipad_immersive_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -210,9 +512,16 @@
      "size": 452433
     }
    ],
-   "home_os_ref": "4ae9cc84d5684fdc4c7095178aa26a188b1e9e3e"
+   "home_os_ref": "4ae9cc84d5684fdc4c7095178aa26a188b1e9e3e",
+   "imports": [
+    "asset_manager",
+    "promotion_test_install",
+    "velocity_hotfix"
+   ]
   },
   "ipad_polish_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -220,9 +529,17 @@
      "size": 454866
     }
    ],
-   "home_os_ref": "53d06f0617f8e0cf40de0c9a35e4a7bda1f2f8e1"
+   "home_os_ref": "53d06f0617f8e0cf40de0c9a35e4a7bda1f2f8e1",
+   "imports": [
+    "asset_manager",
+    "ipad_immersive_upgrade",
+    "promotion_test_install",
+    "velocity_hotfix"
+   ]
   },
   "manual_gallery_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -230,16 +547,43 @@
      "size": 359317
     }
    ],
-   "home_os_ref": "c0a2fa2ab3adf558eed6d2119b95dc4e36999744"
+   "home_os_ref": "c0a2fa2ab3adf558eed6d2119b95dc4e36999744",
+   "imports": [
+    "asset_manager"
+   ]
   },
   "nanit_install": {
+   "components": [
+    "horus_nanit_insights"
+   ],
+   "config_fragments": [],
    "home_os_ref": "d2eea8c1b66f09efcb7dd51b929a1f2c1de58fa6",
+   "imports": [
+    "base64",
+    "hashlib",
+    "json",
+    "os",
+    "re",
+    "shutil",
+    "tempfile"
+   ],
    "source": "home_assistant/custom_components/horus_nanit_insights/"
   },
   "nanit_latency_upgrade": {
-   "home_os_ref": "359c6ddf1cafb1b19838191d52798915e035b23d"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "359c6ddf1cafb1b19838191d52798915e035b23d",
+   "imports": [
+    "base64",
+    "hashlib",
+    "json",
+    "os",
+    "tempfile"
+   ]
   },
   "nanit_watchdog_frontend": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -247,9 +591,14 @@
      "size": 361048
     }
    ],
-   "home_os_ref": "ea55204bf8e4f208f4da9748344114386ae4fce2"
+   "home_os_ref": "ea55204bf8e4f208f4da9748344114386ae4fce2",
+   "imports": [
+    "asset_manager"
+   ]
   },
   "nursery_no_tv_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -257,9 +606,16 @@
      "size": 491793
     }
    ],
-   "home_os_ref": "fb9d1e9f5b26515c6735803da92fb82041cee80f"
+   "home_os_ref": "fb9d1e9f5b26515c6735803da92fb82041cee80f",
+   "imports": [
+    "asset_manager",
+    "fullpage_upgrade",
+    "nursery_paired_upgrade"
+   ]
   },
   "nursery_paired_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -267,9 +623,16 @@
      "size": 492867
     }
    ],
-   "home_os_ref": "3a45dccb7270d97b0fe0a3f3153c651af67436ad"
+   "home_os_ref": "3a45dccb7270d97b0fe0a3f3153c651af67436ad",
+   "imports": [
+    "asset_manager",
+    "fullpage_upgrade",
+    "hatch_player_upgrade"
+   ]
   },
   "nursery_polish_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -277,9 +640,16 @@
      "size": 483758
     }
    ],
-   "home_os_ref": "03fc2d1f75d851a88c07706da4747a588542f980"
+   "home_os_ref": "03fc2d1f75d851a88c07706da4747a588542f980",
+   "imports": [
+    "asset_manager",
+    "fullpage_upgrade",
+    "nursery_upgrade"
+   ]
   },
   "nursery_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -287,15 +657,40 @@
      "size": 477137
     }
    ],
-   "home_os_ref": "ffb4438ba7e9b9933859f8bb49ed5d664327c618"
+   "home_os_ref": "ffb4438ba7e9b9933859f8bb49ed5d664327c618",
+   "imports": [
+    "asset_manager",
+    "fullpage_upgrade"
+   ]
   },
   "playback_dot_install": {
-   "home_os_ref": "95a4b55f717d857425f85a303fb1e06c8c07f05a"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "95a4b55f717d857425f85a303fb1e06c8c07f05a",
+   "imports": [
+    "base64",
+    "household_watchdogs_install",
+    "json",
+    "shutil"
+   ]
   },
   "playback_recovery_install": {
-   "home_os_ref": "00e038e924fb1aca1ac956c44fc661e92f265e52"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "00e038e924fb1aca1ac956c44fc661e92f265e52",
+   "imports": [
+    "base64",
+    "household_watchdogs_install",
+    "json",
+    "shutil"
+   ]
   },
   "promotion_test_install": {
+   "components": [
+    "horus_background",
+    "horus_blink_recovery"
+   ],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -303,9 +698,19 @@
      "size": 439055
     }
    ],
-   "home_os_ref": "79c2b5415a258f1a7f1fd23b7e4236bef39ce697"
+   "home_os_ref": "79c2b5415a258f1a7f1fd23b7e4236bef39ce697",
+   "imports": [
+    "asset_manager",
+    "base64",
+    "camera_presentation_upgrade",
+    "household_watchdogs_install",
+    "shutil",
+    "veritas_install"
+   ]
   },
   "reflex_suite_install": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -313,12 +718,32 @@
      "size": 380821
     }
    ],
-   "home_os_ref": "eec5b4dbadc56e67d1ff3a5e6029b8cfbae1a77c"
+   "home_os_ref": "eec5b4dbadc56e67d1ff3a5e6029b8cfbae1a77c",
+   "imports": [
+    "asset_manager",
+    "base64",
+    "camera_continuity_install",
+    "household_watchdogs_install",
+    "json",
+    "reflex_install",
+    "shutil"
+   ]
   },
   "reolink_isolation_install": {
-   "home_os_ref": "022fab72420f8db2401c380de2ed16c5719f4332"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "022fab72420f8db2401c380de2ed16c5719f4332",
+   "imports": [
+    "base64",
+    "household_watchdogs_install",
+    "json",
+    "playback_dot_install",
+    "shutil"
+   ]
   },
   "security_center_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -326,12 +751,29 @@
      "size": 460539
     }
    ],
-   "home_os_ref": "d9aca1fd40d31d65f29f68bc3b52fa629246b4a8"
+   "home_os_ref": "d9aca1fd40d31d65f29f68bc3b52fa629246b4a8",
+   "imports": [
+    "asset_manager",
+    "ipad_polish_upgrade",
+    "promotion_test_install",
+    "velocity_hotfix"
+   ]
   },
   "sentinel_illuminated": {
-   "home_os_ref": "605de119ec58d22ab40f1bea2a49b4b36c7bf751"
+   "components": [],
+   "config_fragments": [],
+   "home_os_ref": "605de119ec58d22ab40f1bea2a49b4b36c7bf751",
+   "imports": [
+    "base64",
+    "illuminated_install",
+    "illuminated_mystery",
+    "shutil",
+    "tempfile"
+   ]
   },
   "sentinel_install": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -339,9 +781,20 @@
      "size": 411478
     }
    ],
-   "home_os_ref": "f052aaff06ffa16f44c86c956449d0ec22a6f65d"
+   "home_os_ref": "f052aaff06ffa16f44c86c956449d0ec22a6f65d",
+   "imports": [
+    "asset_manager",
+    "base64",
+    "household_watchdogs_install",
+    "json",
+    "reflex_install",
+    "reflex_suite_install",
+    "sentinel_illuminated"
+   ]
   },
   "sports_record_upgrade": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-sports-data.js",
@@ -349,9 +802,15 @@
      "size": 22486
     }
    ],
-   "home_os_ref": "6d01d9c25089e4e87a0d17c4a58ce63726621076"
+   "home_os_ref": "6d01d9c25089e4e87a0d17c4a58ce63726621076",
+   "imports": [
+    "asset_manager",
+    "re"
+   ]
   },
   "velocity_hotfix": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -359,9 +818,15 @@
      "size": 442177
     }
    ],
-   "home_os_ref": "ff9580cbe797c6f9947411853c22e418377e2916"
+   "home_os_ref": "ff9580cbe797c6f9947411853c22e418377e2916",
+   "imports": [
+    "asset_manager",
+    "promotion_test_install"
+   ]
   },
   "veritas_install": {
+   "components": [],
+   "config_fragments": [],
    "frontend_files": [
     {
      "path": "horus-security-kiosk.js",
@@ -369,8 +834,33 @@
      "size": 428089
     }
    ],
-   "home_os_ref": "eefe6afd929e939860e5f64620dd7a178c6f7a21"
+   "home_os_ref": "eefe6afd929e939860e5f64620dd7a178c6f7a21",
+   "imports": [
+    "asset_manager",
+    "base64",
+    "guardian_reflow_upgrade",
+    "household_watchdogs_install",
+    "sentinel_install",
+    "shutil"
+   ]
   }
  },
- "schema": "horus_production_manifest_v1"
+ "note": "'installers' is every historical pin (not each an active component). 'effective_if_chain_applied' is derived statically; confirm live with J1-J4.",
+ "release_chain_newest_first": [
+  "nursery_no_tv_upgrade",
+  "nursery_paired_upgrade",
+  "hatch_player_upgrade",
+  "nursery_polish_upgrade",
+  "nursery_upgrade",
+  "fullpage_upgrade",
+  "security_center_upgrade",
+  "ipad_polish_upgrade",
+  "ipad_immersive_upgrade",
+  "velocity_hotfix",
+  "promotion_test_install",
+  "reflex_suite_install",
+  "veritas_install",
+  "sentinel_install"
+ ],
+ "schema": "horus_production_manifest_v2"
 }
