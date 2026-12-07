@@ -46,6 +46,15 @@ class Render(unittest.TestCase):
         self.assertEqual(out.count('action="client-revoke"'), 1, "only the approved client can be revoked")
         self.assertEqual(out.count('action="client-forget"'), 4)
 
+    def test_refused_requests_are_visible(self):
+        out = ce.render({"clients": [], "refused": {"count": 3, "last": {"client_id": "kiosk-<b>x", "user_id": "u1",
+                         "reason": "user_cap"}, "limits": {"per_user": 10, "global": 100}}}, "tok", "n")
+        self.assertIn("Enrollment requests refused", out)
+        self.assertIn("3 request(s) were refused", out)
+        self.assertIn("user cap", out)
+        self.assertNotIn("<b>x", out)
+        self.assertNotIn("refused", ce.render({"clients": [], "refused": {"count": 0}}, "tok", "n"))
+
     def test_never_renders_untrusted_markup_or_ids(self):
         rows = [{"client_id": "kiosk-<img src=x>", "status": "pending"},
                 {"client_id": "kiosk-abc123", "status": "pending", "platform": "<script>x</script>", "user_id": "<b>"}]

@@ -128,7 +128,8 @@ async def async_setup(hass, config):
         await require_admin(call)
         v = runtime()
         return {"schema": "horus_veritas_clients_v2", "clients": await v.run(v.ledger.client_requests),
-                "audit": await v.run(lambda: v.ledger.client_audit(100))}
+                "audit": await v.run(lambda: v.ledger.client_audit(100)),
+                "refused": await v.run(v.ledger.refused_requests)}
 
     async def enrollment_status(call):
         # Any authenticated dashboard user may ask about its own client. Asking records a bounded
@@ -139,6 +140,9 @@ async def async_setup(hass, config):
         client = payload(call).get("client")
         if not isinstance(client, dict):
             raise HomeAssistantError("client required")
+        if len(client) > 12 or any(not isinstance(k, str) or len(k) > 32 or (v is not None and not isinstance(v, (str, int, bool)))
+                                   or (isinstance(v, str) and len(v) > 200) for k, v in client.items()):
+            raise HomeAssistantError("Invalid client description")       # bounded before any storage
         v = runtime()
         status = await v.run(lambda: v.ledger.request_enrollment(client.get("id"), uid, client))
         if status == "user_mismatch":

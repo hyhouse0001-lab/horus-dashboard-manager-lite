@@ -42,6 +42,10 @@ PENDING_PER_USER = 10          # one HA user cannot exhaust the global cap
 REQUEST_TOUCH_S = 60.0         # at most one last-requested write per client per minute
 CLIENT_ENROLL_STALE_S = 14 * 86400
 AUDIT_MAX = 2000
+CLIENT_SESSION_LIVE_S = 300    # VERITAS heartbeats every 60 s; five missed beats = not live
+ENROLL_JOIN = ("SELECT a.*, e.first_requested, e.request_count, e.kind, e.origin, e.platform, e.app, e.version,"
+               " e.approved_at, e.approved_by, e.revoked_at, e.last_report_ok FROM client_authorizations a"
+               " LEFT JOIN client_enrollment e ON e.client_id=a.client_id")
 
 # Legitimate suppressions are never playback failures (gray). Anything else that stops
 # an event is unexplained (amber) or a failure (red).
@@ -84,6 +88,9 @@ CREATE TABLE IF NOT EXISTS client_sessions(
   PRIMARY KEY(client_id,session_id));
 CREATE TABLE IF NOT EXISTS client_authorizations(
   client_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, authorized INTEGER NOT NULL, last_requested REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS client_enrollment(
+  client_id TEXT PRIMARY KEY, first_requested REAL, request_count INTEGER, kind TEXT, origin TEXT, platform TEXT,
+  app TEXT, version TEXT, approved_at REAL, approved_by TEXT, revoked_at REAL, last_report_ok REAL);
 CREATE TABLE IF NOT EXISTS client_audit(at REAL NOT NULL, client_id TEXT NOT NULL, action TEXT NOT NULL, actor TEXT, detail TEXT);
 CREATE INDEX IF NOT EXISTS client_audit_time ON client_audit(at);
 CREATE TABLE IF NOT EXISTS client_beats(client_id TEXT NOT NULL, at REAL NOT NULL, visible INTEGER, home INTEGER,
@@ -154,24 +161,23 @@ class Ledger:
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.executescript(_DDL)
         # Additive migrations preserve a pre-existing draft ledger.
-        for table, column in (("displays", "first_frame_received_at REAL"), ("incidents", "event_at REAL"),
-                              ("client_authorizations", "first_requested REAL"), ("client_authorizations", "request_count INTEGER"),
-                              ("client_authorizations", "kind TEXT"), ("client_authorizations", "origin TEXT"),
-                              ("client_authorizations", "platform TEXT"), ("client_authorizations", "app TEXT"),
-                              ("client_authorizations", "version TEXT"), ("client_authorizations", "approved_at REAL"),
-                              ("client_authorizations", "approved_by TEXT"), ("client_authorizations", "revoked_at REAL"),
-                              ("client_authorizations", "last_report_ok REAL")):
+        for table, column in (("displays", "first_frame_received_at REAL"), ("incidents", "event_at REAL")):
             if column.split()[0] not in {row["name"] for row in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
-        self.db.execute("UPDATE client_authorizations SET first_requested=last_requested WHERE first_requested IS NULL")
-        # Rollback-safe representation (review R2): any negative flag becomes 0 + revoked_at.
-        self.db.execute("UPDATE client_authorizations SET authorized=0, revoked_at=COALESCE(revoked_at, last_requested)"
-                        " WHERE authorized<0")
+        # client_authorizations keeps exactly its 1.0.1 shape (4 columns, authorized 0/1): 1.0.1 inserts
+        # into it positionally, so new enrollment details live in client_enrollment (review R2).
+        self.db.execute("INSERT OR IGNORE INTO client_enrollment(client_id, first_requested, request_count)"
+                        " SELECT client_id, last_requested, 1 FROM client_authorizations")
+        # Any non-0/1 flag (e.g. a negative 'revoked' from a pre-release build) becomes 0 + revoked_at.
+        self.db.execute("UPDATE client_enrollment SET revoked_at=COALESCE(revoked_at, (SELECT last_requested FROM"
+                        " client_authorizations a WHERE a.client_id=client_enrollment.client_id)) WHERE client_id IN"
+                        " (SELECT client_id FROM client_authorizations WHERE authorized NOT IN (0, 1))")
+        self.db.execute("UPDATE client_authorizations SET authorized=0 WHERE authorized NOT IN (0, 1)")
         # Pre-1.0.2 approvals were explicit admin authorize_client calls: they keep trust, are
         # labelled as legacy, and the upgrade is recorded once in the audit history.
-        for row in self.db.execute("SELECT client_id, last_requested FROM client_authorizations"
-                                   " WHERE authorized=1 AND approved_at IS NULL").fetchall():
-            self.db.execute("UPDATE client_authorizations SET approved_at=?, approved_by=? WHERE client_id=?",
+        for row in self.db.execute("SELECT a.client_id, a.last_requested FROM client_authorizations a JOIN client_enrollment e"
+                                   " ON e.client_id=a.client_id WHERE a.authorized=1 AND e.approved_at IS NULL").fetchall():
+            self.db.execute("UPDATE client_enrollment SET approved_at=?, approved_by=? WHERE client_id=?",
                             (row["last_requested"], "legacy approval (pre-1.0.2)", row["client_id"]))
             self._audit(row["client_id"], "legacy_approval_kept", "migration", "approved before verification methods existed")
         self.db.execute("INSERT OR IGNORE INTO meta(k,v) VALUES('schema',?)", (str(SCHEMA),))
@@ -188,9 +194,9 @@ class Ledger:
         return row["v"] if row else None
 
     # ------------------------------------------------------------------ client enrollment
-    # authorized: 1 approved, 0 not approved. Revocation is authorized=0 *with* revoked_at set,
-    # never a negative value: horus_background 1.0.1 (the rollback target) evaluates
-    # bool(authorized), so only 0/1 keep revoked clients untrusted after a downgrade.
+    # client_authorizations keeps its exact 1.0.1 shape and meaning (authorized 0/1): 1.0.1, the
+    # rollback target, inserts into it positionally and evaluates bool(authorized). Revocation is
+    # authorized=0 with client_enrollment.revoked_at set; all other details live in client_enrollment.
     @staticmethod
     def _status(row):
         if row["authorized"] == 1:
@@ -223,12 +229,22 @@ class Ledger:
         Returns 'authorized', 'pending', 'revoked', 'unknown', 'user_mismatch' or 'invalid'."""
         if not self._valid_id(client_id) or not isinstance(user_id, str) or not user_id:
             return "invalid"
-        row = self.db.execute("SELECT * FROM client_authorizations WHERE client_id=?", (client_id,)).fetchone()
+        row = self.db.execute(ENROLL_JOIN + " WHERE a.client_id=?", (client_id,)).fetchone()
         if row is None:
             return "unknown"
         if row["user_id"] != user_id:
             return "user_mismatch"
         return self._status(row)
+
+    def client_session_live(self, client_id, session, max_age=CLIENT_SESSION_LIVE_S, now=None):
+        """Read-only: is `session` the page session this client is currently reporting VERITAS
+        telemetry from (clients.session_id, refreshed by report_display heartbeats)?"""
+        now = _now() if now is None else now
+        if not isinstance(session, str) or not 4 <= len(session) <= 64:
+            return False
+        row = self.db.execute("SELECT session_id, last_seen FROM clients WHERE client_id=?", (client_id,)).fetchone()
+        return (row is not None and row["session_id"] == session and row["last_seen"] is not None
+                and now - row["last_seen"] <= max_age)
 
     def request_enrollment(self, client_id, user_id, client=None, now=None):
         """The only path that records an enrollment request (horus_background.enrollment_status).
@@ -240,15 +256,24 @@ class Ledger:
             return "invalid"
         meta = self._client_meta(client)
         if status == "unknown":
-            total = self.db.execute("SELECT COUNT(*) FROM client_authorizations WHERE authorized=0 AND revoked_at IS NULL").fetchone()[0]
-            mine = self.db.execute("SELECT COUNT(*) FROM client_authorizations WHERE authorized=0 AND revoked_at IS NULL AND user_id=?",
-                                   (user_id,)).fetchone()[0]
+            pending = ("SELECT COUNT(*) FROM client_authorizations a LEFT JOIN client_enrollment e ON e.client_id=a.client_id"
+                       " WHERE a.authorized=0 AND e.revoked_at IS NULL")
+            total = self.db.execute(pending).fetchone()[0]
+            mine = self.db.execute(pending + " AND a.user_id=?", (user_id,)).fetchone()[0]
             if total >= PENDING_MAX or mine >= PENDING_PER_USER:
-                return "pending"            # refused: nothing stored, nothing evicted, never trusted
-            self.db.execute(
-                "INSERT INTO client_authorizations(client_id,user_id,authorized,last_requested,first_requested,request_count,"
-                "kind,origin,platform,app,version) VALUES(?,?,0,?,?,1,?,?,?,?,?)",
-                (client_id, user_id, now, now, meta["kind"], meta["origin"], meta["platform"], meta["app"], meta["version"]))
+                # Refused: nothing stored, nothing evicted, never trusted. Made visible to the
+                # administrator (get_client_requests "refused") so a stuck device is noticed.
+                self.db.execute("INSERT INTO meta(k,v) VALUES('refused_requests','1') ON CONFLICT(k) DO UPDATE SET"
+                                " v=CAST(CAST(v AS INTEGER)+1 AS TEXT)")
+                self.db.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('last_refused', ?)",
+                                (json.dumps({"client_id": client_id, "user_id": user_id, "at": now,
+                                             "reason": "global_cap" if total >= PENDING_MAX else "user_cap"}),))
+                return "pending"
+            self.db.execute("INSERT INTO client_authorizations(client_id,user_id,authorized,last_requested) VALUES(?,?,0,?)",
+                            (client_id, user_id, now))
+            self.db.execute("INSERT OR REPLACE INTO client_enrollment(client_id,first_requested,request_count,kind,origin,platform,"
+                            "app,version) VALUES(?,?,1,?,?,?,?,?)",
+                            (client_id, now, meta["kind"], meta["origin"], meta["platform"], meta["app"], meta["version"]))
             self._audit(client_id, "requested", user_id, meta["origin"], now)
             return "pending"
         if status == "user_mismatch":
@@ -256,11 +281,13 @@ class Ledger:
         row = self.db.execute("SELECT last_requested FROM client_authorizations WHERE client_id=?", (client_id,)).fetchone()
         if now - (row["last_requested"] or 0) >= REQUEST_TOUCH_S:
             # Throttled write: keeps last-seen useful without a database write per call.
+            self.db.execute("UPDATE client_authorizations SET last_requested=? WHERE client_id=?", (now, client_id))
+            self.db.execute("INSERT OR IGNORE INTO client_enrollment(client_id, first_requested, request_count) VALUES(?,?,0)",
+                            (client_id, now))
             self.db.execute(
-                "UPDATE client_authorizations SET last_requested=?, request_count=COALESCE(request_count,0)+1,"
-                " kind=COALESCE(?,kind), origin=COALESCE(?,origin), platform=COALESCE(?,platform), app=COALESCE(?,app),"
-                " version=COALESCE(?,version) WHERE client_id=?",
-                (now, meta["kind"], meta["origin"], meta["platform"], meta["app"], meta["version"], client_id))
+                "UPDATE client_enrollment SET request_count=COALESCE(request_count,0)+1, kind=COALESCE(?,kind),"
+                " origin=COALESCE(?,origin), platform=COALESCE(?,platform), app=COALESCE(?,app), version=COALESCE(?,version)"
+                " WHERE client_id=?", (meta["kind"], meta["origin"], meta["platform"], meta["app"], meta["version"], client_id))
         return status
 
     def client_authorized(self, client_id, user_id, now=None):
@@ -276,20 +303,24 @@ class Ledger:
         now = _now() if now is None else now
         if not self._valid_id(client_id):
             raise ValueError("client_id required")
-        row = self.db.execute("SELECT * FROM client_authorizations WHERE client_id=?", (client_id,)).fetchone()
+        row = self.db.execute(ENROLL_JOIN + " WHERE a.client_id=?", (client_id,)).fetchone()
         if row is None:
             raise ValueError("No enrollment request from this client")
+        self.db.execute("INSERT OR IGNORE INTO client_enrollment(client_id, first_requested, request_count) VALUES(?,?,0)",
+                        (client_id, row["last_requested"]))
         if user_id is not None and user_id != row["user_id"]:
             raise ValueError("Client belongs to a different Home Assistant user")
         label = "".join(c for c in str(claimed) if c.isprintable())[:40] if claimed else None
         if allow is True:
             if method not in ("on_device", "attested"):
                 raise ValueError("Verification method required")
-            self.db.execute("UPDATE client_authorizations SET authorized=1, approved_at=?, approved_by=?, revoked_at=NULL"
-                            " WHERE client_id=?", (now, _txt(actor, 64), client_id))
+            self.db.execute("UPDATE client_authorizations SET authorized=1 WHERE client_id=?", (client_id,))
+            self.db.execute("UPDATE client_enrollment SET approved_at=?, approved_by=?, revoked_at=NULL WHERE client_id=?",
+                            (now, _txt(actor, 64), client_id))
             self._audit(client_id, "approved", actor, method + ("; claimed_by=" + label if label else ""), now)
         else:
-            self.db.execute("UPDATE client_authorizations SET authorized=0, revoked_at=? WHERE client_id=?", (now, client_id))
+            self.db.execute("UPDATE client_authorizations SET authorized=0 WHERE client_id=?", (client_id,))
+            self.db.execute("UPDATE client_enrollment SET revoked_at=? WHERE client_id=?", (now, client_id))
             self._audit(client_id, "revoked", actor, "claimed_by=" + label if label else None, now)
         return {"client_id": client_id, "authorized": allow is True}
 
@@ -301,19 +332,21 @@ class Ledger:
         if row["authorized"] == 1:
             raise ValueError("Revoke an approved client before removing it")
         self.db.execute("DELETE FROM client_authorizations WHERE client_id=?", (client_id,))
+        self.db.execute("DELETE FROM client_enrollment WHERE client_id=?", (client_id,))
         self._audit(client_id, "removed", actor, None, now)
         return {"client_id": client_id, "removed": True}
 
     def mark_report_ok(self, client_id, now=None):
         now = _now() if now is None else now
-        self.db.execute("UPDATE client_authorizations SET last_report_ok=? WHERE client_id=? AND authorized=1", (now, client_id))
+        self.db.execute("UPDATE client_enrollment SET last_report_ok=? WHERE client_id=? AND client_id IN"
+                        " (SELECT client_id FROM client_authorizations WHERE authorized=1)", (now, client_id))
 
     def client_requests(self, now=None):
         """Enrollment view for administrators: requests, decisions, freshness and likely duplicates."""
         now = _now() if now is None else now
         rows = [dict(r) for r in self.db.execute(
-            "SELECT a.*, c.last_seen AS telemetry_last_seen FROM client_authorizations a"
-            " LEFT JOIN clients c ON c.client_id=a.client_id ORDER BY a.last_requested DESC LIMIT 200")]
+            ENROLL_JOIN.replace(" FROM ", ", c.last_seen AS telemetry_last_seen FROM ", 1)
+            + " LEFT JOIN clients c ON c.client_id=a.client_id ORDER BY a.last_requested DESC LIMIT 200")]
         for r in rows:
             prefix = r["client_id"].split("-", 1)[0]
             r["kind"] = r.get("kind") or (prefix if prefix in CLIENT_KINDS else "other")
@@ -333,6 +366,15 @@ class Ledger:
                         "stale": bool(last) and now - last > CLIENT_ENROLL_STALE_S,
                         "possible_duplicates": peers})
         return out
+
+    def refused_requests(self):
+        rows = {r["k"]: r["v"] for r in self.db.execute("SELECT k, v FROM meta WHERE k IN ('refused_requests','last_refused')")}
+        try:
+            last = json.loads(rows["last_refused"]) if "last_refused" in rows else None
+        except ValueError:
+            last = None
+        return {"count": int(rows.get("refused_requests") or 0), "last": last,
+                "limits": {"global": PENDING_MAX, "per_user": PENDING_PER_USER}}
 
     def client_audit(self, limit=100):
         limit = max(1, min(int(limit or 100), AUDIT_MAX))

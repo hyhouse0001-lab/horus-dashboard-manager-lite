@@ -88,6 +88,15 @@ def render(data, csrf, script_nonce, notice=None):
            'actually showed (VERITAS). Nothing is approved automatically. To verify a device, open this page '
            '<strong>on that device</strong> through the same Home Assistant address its dashboard uses; '
            'its row is then marked <strong>This device</strong>. ' + str(pending) + ' waiting for approval.</p></div>']
+    refused = data.get("refused") if isinstance(data, dict) and isinstance(data.get("refused"), dict) else {}
+    if isinstance(refused.get("count"), int) and refused["count"] > 0:
+        last = refused.get("last") if isinstance(refused.get("last"), dict) else {}
+        limits = refused.get("limits") if isinstance(refused.get("limits"), dict) else {}
+        out.append('<div class="module alert"><h2>Enrollment requests refused</h2><p>' + html.escape(
+            "%d request(s) were refused because a pending limit was reached (%s per HA user, %s in total). Last: %s by %s (%s). "
+            "Remove stale or duplicate requests below so the device can ask again."
+            % (refused["count"], limits.get("per_user", "?"), limits.get("global", "?"), last.get("client_id", "unknown"),
+               last.get("user_id", "unknown"), str(last.get("reason", "limit")).replace("_", " "))) + '</p></div>')
     if notice:
         out.append('<div class="module ' + ('alert' if notice.startswith('Not changed') else 'good') + '"><p>' + html.escape(notice) + '</p></div>')
     for row in clients:

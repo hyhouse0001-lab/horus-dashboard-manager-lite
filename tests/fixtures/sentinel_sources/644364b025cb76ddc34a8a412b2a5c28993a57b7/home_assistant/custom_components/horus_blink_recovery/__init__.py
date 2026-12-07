@@ -62,7 +62,7 @@ PLAYBACK_HEALTH_TTL = 150          # 2.5 x the kiosk's 60 s health heartbeat
 PLAYBACK_HEALTH_STATES = ("live", "starting", "stalled", "sleeping", "offline", "throttled", "held", "not_requested", "unknown", "unverified")
 PLAYBACK_HEALTH_MAX_AGE_S = 30     # an observation older than this on arrival is rejected
 PLAYBACK_HEALTH_MAX_ENTRIES = 32   # bound on cameras per report (managed + ignored)
-PLAYBACK_HEALTH_CLOCK_SKEW_S = 300 # beyond this the client clock is not trusted at all
+PLAYBACK_HEALTH_CLOCK_SKEW_S = 300 # beyond this the report is rejected (no receipt-time fallback)
 PLAYBACK_SETTLE = 10
 PLAYBACK_BLINK = ("camera.front_of_house_front_door_bell_live", "camera.back_of_house_back_door_live",
                   "camera.side_of_the_house_side_of_house_2", "camera.driveway_driveway_1_live",
@@ -1166,17 +1166,22 @@ class Watcher:
                 **{k: v for k, v in rep["by"].items() if k != "live"}, **base}
 
     async def playback_health_client(self, user_id, client):
-        """Only an approved VERITAS client of kind kiosk, belonging to the calling user, may
-        write the canonical kiosk playback state. Returns (verdict, client_id)."""
+        """Only an approved VERITAS client of kind kiosk, belonging to the calling (active) user,
+        reporting from the page session that is currently sending its VERITAS telemetry, may write
+        kiosk playback health. Returns (verdict, client_id). Read-only: never creates rows."""
         cid = client.get("id") if isinstance(client, dict) else None
+        session = client.get("session") if isinstance(client, dict) else None
         if not user_id or not isinstance(cid, str) or not cid.startswith("kiosk-"):
             return "unauthorized", None
         v = self.veritas
         if v is None or v.ledger is None:
             return "ledger_unavailable", None
-        # Read-only (review R2): checking a report never creates or refreshes an enrollment row.
         status = await v.run(lambda: v.ledger.client_status(cid, user_id))
-        return ("authorized" if status == "authorized" else "unauthorized"), cid
+        if status != "authorized":
+            return "unauthorized", cid
+        if not await v.run(lambda: v.ledger.client_session_live(cid, session)):
+            return "unauthorized", cid          # another page/tab of the same account cannot speak for the kiosk
+        return "authorized", cid
 
     def playback_health(self, data, now=None):
         """STABILIZATION A2 (review R2): record one kiosk observation of the *complete* managed
@@ -1200,13 +1205,14 @@ class Watcher:
             raise ValueError("No managed camera in report")
         observed = data.get("observed_at")
         observed = observed / 1000.0 if isinstance(observed, (int, float)) and observed > 1e12 else observed
-        if not isinstance(observed, (int, float)) or isinstance(observed, bool):
-            raise ValueError("Observation time required")
-        if abs(now - observed) <= PLAYBACK_HEALTH_CLOCK_SKEW_S:
-            if now - observed > PLAYBACK_HEALTH_MAX_AGE_S:
-                raise ValueError("Stale observation")
-        else:
-            observed = None                     # implausible client clock: receipt time is authoritative
+        if not isinstance(observed, (int, float)) or isinstance(observed, bool) or not math.isfinite(observed):
+            raise ValueError("Observation time required")     # NaN/inf would defeat every comparison below
+        # Review R2: a skewed clock is rejected, not trusted at receipt time, so an old or replayed
+        # payload can never bypass the 30 s freshness rule. (Kiosk clocks are NTP-synced.)
+        if abs(now - observed) > PLAYBACK_HEALTH_CLOCK_SKEW_S:
+            raise ValueError("Observation clock skew")
+        if now - observed > PLAYBACK_HEALTH_MAX_AGE_S:
+            raise ValueError("Stale observation")
         visible = data.get("visible") is True
         clean = {}
         for entity in sorted(PLAYBACK_CAMERAS):
@@ -2018,7 +2024,8 @@ def register_services(hass, watcher):
         from homeassistant.exceptions import HomeAssistantError, Unauthorized
         uid = call.context.user_id
         user = await hass.auth.async_get_user(uid) if uid else None
-        verdict, cid = await watcher.playback_health_client(uid if user is not None else None, call.data.get("client"))
+        active = user is not None and getattr(user, "is_active", True) is not False
+        verdict, cid = await watcher.playback_health_client(uid if active else None, call.data.get("client"))
         if verdict == "ledger_unavailable":
             raise HomeAssistantError("HORUS VERITAS ledger is not running")
         if verdict != "authorized":
