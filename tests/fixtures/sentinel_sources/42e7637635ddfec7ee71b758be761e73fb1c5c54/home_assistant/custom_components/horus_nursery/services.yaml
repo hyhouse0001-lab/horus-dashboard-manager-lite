@@ -1,0 +1,8 @@
+approve_cooling:
+  name: Approve nursery cooling for this sleep transition
+  description: Signed-in caregiver only. After the dashboard's "Turn on Heru's AC at 65°F in Cool mode?" confirmation, cools the nursery AC for the current asleep transition, verified against the AC's reported state. Rejected if the transition is no longer current, Heru is no longer asleep, or more than five minutes have passed.
+  fields:
+    transition_id: {required: true, selector: {text: {}}}
+status:
+  name: Nursery transition status
+  description: Read-only. Current or last sleep transition with per-device intended and observed outcomes.

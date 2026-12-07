@@ -31,7 +31,9 @@ COPY sentinel_install.py /sentinel_install.py
 COPY veritas_install.py /veritas_install.py
 COPY camera_presentation_upgrade.py /camera_presentation_upgrade.py
 COPY background_activity.py /background_activity.py
+COPY client_enrollment.py /client_enrollment.py
 COPY promotion_test_install.py /promotion_test_install.py
+COPY stabilization_install.py /stabilization_install.py
 COPY velocity_hotfix.py /velocity_hotfix.py
 COPY ipad_immersive_upgrade.py /ipad_immersive_upgrade.py
 COPY ipad_polish_upgrade.py /ipad_polish_upgrade.py
