@@ -119,7 +119,7 @@ class StabilizationInstall(velocity_test.PromotionInstall):
                 raw = pinned_source(s.REF, s.SOURCES[d] + name)
                 self.assertEqual((s.hw.blob(raw), len(raw)), pin, d + "/" + name)
         self.assertEqual(pinned_source(s.REF, s.NURSERY_SOURCE + "configuration.fragment.yaml"), s.FRAGMENT)
-        self.assertEqual(s.ASSET["files"][0]["sha256"], "f417ee9082cc71c530d8acee6424b77e572d13cd808b0a4c1765884055d628a8")
+        self.assertEqual(s.ASSET["files"][0]["sha256"], "561e4d5aef072738e8defba643886866c443ee3e4f1645d93daa8f8d9251c359")
         self.assertEqual(s.VERSIONS[s.NURSERY], "1.0.1")
         self.assertIn("transition.py", s.NURSERY_FILES)
 

@@ -55,11 +55,13 @@ RELEASE_TIMEOUT = 10
 TARGETED_VERIFY = 45      # s for recreated players to show advancing frames before escalating
 TARGETED_RESET = 600      # s after which a camera's targeted attempt belongs to a new incident
 REPORTER_FRESH = 30       # s: a playback reporter must have reported this recently to verify a reload
-PLAYBACK_SENSOR = "sensor.horus_kiosk_camera_playback"
+PLAYBACK_SENSOR = "sensor.horus_kiosk_camera_playback"          # legacy recovery checkpoint (unchanged)
+PLAYBACK_HEALTH_SENSOR = "sensor.horus_kiosk_playback_health"    # STABILIZATION A2 observability
 PLAYBACK_REPORT_TTL = 12
 PLAYBACK_HEALTH_TTL = 150          # 2.5 x the kiosk's 60 s health heartbeat
 PLAYBACK_HEALTH_STATES = ("live", "starting", "stalled", "sleeping", "offline", "throttled", "held", "not_requested", "unknown", "unverified")
 PLAYBACK_HEALTH_MAX_AGE_S = 30     # an observation older than this on arrival is rejected
+PLAYBACK_HEALTH_MAX_ENTRIES = 32   # bound on cameras per report (managed + ignored)
 PLAYBACK_HEALTH_CLOCK_SKEW_S = 300 # beyond this the client clock is not trusted at all
 PLAYBACK_SETTLE = 10
 PLAYBACK_BLINK = ("camera.front_of_house_front_door_bell_live", "camera.back_of_house_back_door_live",
@@ -1125,16 +1127,9 @@ class Watcher:
                  "last_report_at": self.dot_report_at,
                  "last_all_bottom_live_at": self.dot_last_all_bottom,
                  "last_all_total_live_at": self.dot_last_all_total}
-        health = self.playback_health_attrs(time.time())
-        attrs.update(health)
         if failed is None:
             attrs.update({"bottom_live": None, "total_live": None, "camera_live": None,
                           "camera_status": {c: self.camera_playback_status(c, None) for c in sorted(PLAYBACK_CAMERAS)}})
-            if health.get("health_fresh"):
-                # A fresh health observation is a real report even when nothing is streaming.
-                attrs["status"] = "health_" + health["health_status"]
-                setter(PLAYBACK_SENSOR, str(health["verified_live"]), attrs)
-                return
             setter(PLAYBACK_SENSOR, "unavailable", attrs)
             return
         now = time.time()
@@ -1167,7 +1162,8 @@ class Watcher:
                 "health_report_at": rep["at"], "health_observed_at": rep["observed_at"], "health_age_s": round(age, 1),
                 "health_mode": rep["mode"], "health_visible": rep["visible"], "health_client": rep["client"],
                 "expected": rep["expected"], "verified_live": rep["verified_live"] if fresh else None,
-                "camera_health": rep["cameras"], **{k: v for k, v in rep["by"].items() if k != "live"}, **base}
+                "camera_health": rep["cameras"], "ignored_cameras": rep["ignored_cameras"],
+                **{k: v for k, v in rep["by"].items() if k != "live"}, **base}
 
     async def playback_health_client(self, user_id, client):
         """Only an approved VERITAS client of kind kiosk, belonging to the calling user, may
@@ -1178,7 +1174,8 @@ class Watcher:
         v = self.veritas
         if v is None or v.ledger is None:
             return "ledger_unavailable", None
-        status = await v.run(lambda: v.ledger.request_enrollment(cid, user_id, None))
+        # Read-only (review R2): checking a report never creates or refreshes an enrollment row.
+        status = await v.run(lambda: v.ledger.client_status(cid, user_id))
         return ("authorized" if status == "authorized" else "unauthorized"), cid
 
     def playback_health(self, data, now=None):
@@ -1193,8 +1190,14 @@ class Watcher:
         if not isinstance(data, dict) or data.get("version") != 1:
             raise ValueError("Unsupported playback health report")
         cams = data.get("cameras")
-        if not isinstance(cams, dict) or not cams or any(c not in PLAYBACK_CAMERAS for c in cams):
+        if not isinstance(cams, dict) or not cams or len(cams) > PLAYBACK_HEALTH_MAX_ENTRIES:
             raise ValueError("Invalid fixed surveillance camera set")
+        # Cameras outside the managed set (e.g. a nursery tile) are ignored and counted, never
+        # stored and never a reason to drop the whole report (review R2).
+        ignored = [c for c in cams if c not in PLAYBACK_CAMERAS]
+        cams = {c: o for c, o in cams.items() if c in PLAYBACK_CAMERAS}
+        if not cams:
+            raise ValueError("No managed camera in report")
         observed = data.get("observed_at")
         observed = observed / 1000.0 if isinstance(observed, (int, float)) and observed > 1e12 else observed
         if not isinstance(observed, (int, float)) or isinstance(observed, bool):
@@ -1244,23 +1247,25 @@ class Watcher:
         mode = data.get("mode")
         client = data.get("client") if isinstance(data.get("client"), str) else None
         self.playback_health_report = {"at": now, "observed_at": observed, "cameras": clean, "by": by, "status": status,
+                                       "ignored_cameras": len(ignored),
                                        "expected": expected, "verified_live": live, "client": client,
                                        "mode": mode if mode in ("on", "battery", "off") else None, "visible": visible}
         if self.playback_health_timer is not None:
             self.playback_health_timer.cancel()
-        self.playback_health_timer = self.hass.loop.call_later(PLAYBACK_HEALTH_TTL + 1, self.publish_dot_report, None, "stale")
-        if self.dot_report_timer is None or (self.dot_report_at or 0) < now - PLAYBACK_REPORT_TTL:
-            self.publish_dot_report(None, "health")      # no fresh legacy report: health owns the sensor
-        else:
-            self.publish_dot_report_refresh()
-        return {"status": "recorded", "health_status": status, "verified_live": live, "expected": expected}
+        self.playback_health_timer = self.hass.loop.call_later(PLAYBACK_HEALTH_TTL + 1, self.publish_playback_health)
+        self.publish_playback_health(now)
+        return {"status": "recorded", "health_status": status, "verified_live": live, "expected": expected,
+                "ignored_cameras": len(ignored)}
 
-    def publish_dot_report_refresh(self):
-        """A fresh legacy report owns the state; only merge the newer health attributes."""
+    def publish_playback_health(self, now=None):
+        """Own sensor (review R2): the legacy recovery sensor PLAYBACK_SENSOR is untouched, so
+        its state and attributes keep their 1.5.2 meaning for recovery and any consumer."""
         setter = getattr(self.hass.states, "async_set", None)
-        cur = self.hass.states.get(PLAYBACK_SENSOR)
-        if callable(setter) and cur is not None:
-            setter(PLAYBACK_SENSOR, cur.state, {**dict(cur.attributes), **self.playback_health_attrs(time.time())})
+        if not callable(setter):
+            return
+        attrs = {"friendly_name": "HORUS Kiosk Playback Health", "icon": "mdi:monitor-eye",
+                 **self.playback_health_attrs(time.time() if now is None else now)}
+        setter(PLAYBACK_HEALTH_SENSOR, attrs["health_status"], attrs)
 
     async def playback_report(self, failed, indicator_version=None):
         """Fresh complete kiosk observations, not entity availability, drive recovery.

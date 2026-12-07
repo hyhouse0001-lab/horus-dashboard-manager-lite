@@ -58,7 +58,11 @@ class HassAdapter:
 
     async def call(self, domain, service, data, context_id):
         # blocking=True: entity services with a user context enforce that user's permissions.
-        await self.hass.services.async_call(domain, service, data, blocking=True, context=self._ctx.get(context_id))
+        # A lost context must never degrade to a system call (review R2): refuse instead.
+        ctx = self._ctx.pop(context_id, None)
+        if ctx is None:
+            raise RuntimeError("HORUS nursery command context unavailable; command not sent")
+        await self.hass.services.async_call(domain, service, data, blocking=True, context=ctx)
 
     def create_task(self, coro):
         return self.hass.async_create_task(coro)

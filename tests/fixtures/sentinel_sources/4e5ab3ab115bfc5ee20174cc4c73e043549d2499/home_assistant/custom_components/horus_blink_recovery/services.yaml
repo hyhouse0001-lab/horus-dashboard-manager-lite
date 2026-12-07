@@ -32,12 +32,12 @@ import_battery_ledger:
 
 playback_health:
   name: Report kiosk camera playback health
-  description: Enrolled kiosk only (approved VERITAS client). Observation of the complete managed camera set (omitted cameras recorded as unknown), sent whether or not anything is playing. A camera counts as live only with a first frame and advancing frames on a visible dashboard. Observability only; never requests recovery or changes recovery records.
+  description: Enrolled kiosk only (approved VERITAS client of the calling user). Observation of the managed camera set, sent whether or not anything is playing, published on sensor.horus_kiosk_playback_health (the recovery sensor sensor.horus_kiosk_camera_playback is not changed). Omitted managed cameras are recorded as unknown; unmanaged cameras are ignored and counted. A camera counts as live only with a first frame and advancing frames on a visible dashboard. Observability only; never requests recovery.
   fields:
     client: {required: true, selector: {object: {}}}
     version: {required: true, selector: {number: {min: 1, max: 1}}}
     cameras: {required: true, selector: {object: {}}}
-    observed_at: {selector: {number: {}}}
+    observed_at: {required: true, description: "Client time (ms or s); older than 30 s on arrival is rejected", selector: {number: {}}}
     visible: {selector: {boolean: {}}}
     mode: {selector: {text: {}}}
 playback_report:

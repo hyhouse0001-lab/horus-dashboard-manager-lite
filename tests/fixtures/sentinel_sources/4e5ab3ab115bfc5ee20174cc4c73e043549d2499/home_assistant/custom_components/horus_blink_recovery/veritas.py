@@ -37,7 +37,8 @@ LATENCY_LIMIT_S = {"blink": 45.0, "heru": 3.0, "reolink": 10.0}
 PAGE_MAX = 500
 SOURCES = ("blink", "heru", "reolink")
 CLIENT_KINDS = ("kiosk", "iphone", "ipad", "other")
-PENDING_MAX = 100              # bounded untrusted enrollment requests
+PENDING_MAX = 100              # bounded untrusted enrollment requests (all users)
+PENDING_PER_USER = 10          # one HA user cannot exhaust the global cap
 REQUEST_TOUCH_S = 60.0         # at most one last-requested write per client per minute
 CLIENT_ENROLL_STALE_S = 14 * 86400
 AUDIT_MAX = 2000
@@ -163,6 +164,16 @@ class Ledger:
             if column.split()[0] not in {row["name"] for row in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
         self.db.execute("UPDATE client_authorizations SET first_requested=last_requested WHERE first_requested IS NULL")
+        # Rollback-safe representation (review R2): any negative flag becomes 0 + revoked_at.
+        self.db.execute("UPDATE client_authorizations SET authorized=0, revoked_at=COALESCE(revoked_at, last_requested)"
+                        " WHERE authorized<0")
+        # Pre-1.0.2 approvals were explicit admin authorize_client calls: they keep trust, are
+        # labelled as legacy, and the upgrade is recorded once in the audit history.
+        for row in self.db.execute("SELECT client_id, last_requested FROM client_authorizations"
+                                   " WHERE authorized=1 AND approved_at IS NULL").fetchall():
+            self.db.execute("UPDATE client_authorizations SET approved_at=?, approved_by=? WHERE client_id=?",
+                            (row["last_requested"], "legacy approval (pre-1.0.2)", row["client_id"]))
+            self._audit(row["client_id"], "legacy_approval_kept", "migration", "approved before verification methods existed")
         self.db.execute("INSERT OR IGNORE INTO meta(k,v) VALUES('schema',?)", (str(SCHEMA),))
         self.db.execute("INSERT OR IGNORE INTO meta(k,v) VALUES('created_at',?)", (str(_now()),))
 
@@ -177,7 +188,15 @@ class Ledger:
         return row["v"] if row else None
 
     # ------------------------------------------------------------------ client enrollment
-    # authorized: 1 approved, 0 pending (never approved), -1 revoked. Only exactly 1 is trusted.
+    # authorized: 1 approved, 0 not approved. Revocation is authorized=0 *with* revoked_at set,
+    # never a negative value: horus_background 1.0.1 (the rollback target) evaluates
+    # bool(authorized), so only 0/1 keep revoked clients untrusted after a downgrade.
+    @staticmethod
+    def _status(row):
+        if row["authorized"] == 1:
+            return "authorized"
+        return "revoked" if row["revoked_at"] is not None else "pending"
+
     def _client_meta(self, client):
         client = client if isinstance(client, dict) else {}
         kind = client.get("kind") if client.get("kind") in CLIENT_KINDS else None
@@ -199,27 +218,42 @@ class Ledger:
     def _valid_id(client_id):
         return isinstance(client_id, str) and 4 <= len(client_id) <= 64 and all(c.isalnum() or c == "-" for c in client_id)
 
-    def request_enrollment(self, client_id, user_id, client=None, now=None):
-        """Status of one client for one authenticated HA user; records a bounded pending request.
-
-        Returns 'authorized', 'pending', 'revoked', 'user_mismatch' or 'invalid'. Never authorizes."""
-        now = _now() if now is None else now
+    def client_status(self, client_id, user_id):
+        """Read-only trust decision: never inserts or updates anything (safe for any caller).
+        Returns 'authorized', 'pending', 'revoked', 'unknown', 'user_mismatch' or 'invalid'."""
         if not self._valid_id(client_id) or not isinstance(user_id, str) or not user_id:
             return "invalid"
-        meta = self._client_meta(client)
         row = self.db.execute("SELECT * FROM client_authorizations WHERE client_id=?", (client_id,)).fetchone()
         if row is None:
-            n = self.db.execute("SELECT COUNT(*) FROM client_authorizations WHERE authorized=0").fetchone()[0]
-            if n >= PENDING_MAX:
-                return "pending"            # bounded; nothing stored, still never trusted
+            return "unknown"
+        if row["user_id"] != user_id:
+            return "user_mismatch"
+        return self._status(row)
+
+    def request_enrollment(self, client_id, user_id, client=None, now=None):
+        """The only path that records an enrollment request (horus_background.enrollment_status).
+        Bounded globally (PENDING_MAX) and per HA user (PENDING_PER_USER): at a cap the request is
+        refused, never evicting anyone. Never authorizes."""
+        now = _now() if now is None else now
+        status = self.client_status(client_id, user_id)
+        if status == "invalid":
+            return "invalid"
+        meta = self._client_meta(client)
+        if status == "unknown":
+            total = self.db.execute("SELECT COUNT(*) FROM client_authorizations WHERE authorized=0 AND revoked_at IS NULL").fetchone()[0]
+            mine = self.db.execute("SELECT COUNT(*) FROM client_authorizations WHERE authorized=0 AND revoked_at IS NULL AND user_id=?",
+                                   (user_id,)).fetchone()[0]
+            if total >= PENDING_MAX or mine >= PENDING_PER_USER:
+                return "pending"            # refused: nothing stored, nothing evicted, never trusted
             self.db.execute(
                 "INSERT INTO client_authorizations(client_id,user_id,authorized,last_requested,first_requested,request_count,"
                 "kind,origin,platform,app,version) VALUES(?,?,0,?,?,1,?,?,?,?,?)",
                 (client_id, user_id, now, now, meta["kind"], meta["origin"], meta["platform"], meta["app"], meta["version"]))
             self._audit(client_id, "requested", user_id, meta["origin"], now)
             return "pending"
-        if row["user_id"] != user_id:
-            return "user_mismatch"          # a different HA user can never inherit an enrollment
+        if status == "user_mismatch":
+            return "user_mismatch"          # a different HA user can never inherit or refresh an enrollment
+        row = self.db.execute("SELECT last_requested FROM client_authorizations WHERE client_id=?", (client_id,)).fetchone()
         if now - (row["last_requested"] or 0) >= REQUEST_TOUCH_S:
             # Throttled write: keeps last-seen useful without a database write per call.
             self.db.execute(
@@ -227,15 +261,18 @@ class Ledger:
                 " kind=COALESCE(?,kind), origin=COALESCE(?,origin), platform=COALESCE(?,platform), app=COALESCE(?,app),"
                 " version=COALESCE(?,version) WHERE client_id=?",
                 (now, meta["kind"], meta["origin"], meta["platform"], meta["app"], meta["version"], client_id))
-        return {1: "authorized", -1: "revoked"}.get(row["authorized"], "pending")
+        return status
 
     def client_authorized(self, client_id, user_id, now=None):
-        """Backward-compatible boolean gate used by report_display."""
-        return self.request_enrollment(client_id, user_id, None, now) == "authorized"
+        """Backward-compatible boolean gate used by report_display. Read-only (review R2):
+        an unknown client calling report_display no longer creates a pending row."""
+        return self.client_status(client_id, user_id) == "authorized"
 
-    def authorize_client(self, client_id, user_id=None, allow=True, now=None, actor=None, method=None):
+    def authorize_client(self, client_id, user_id=None, allow=True, now=None, actor=None, method=None, claimed=None):
         """Administrator decision. Approval requires an existing enrollment request from that client
-        (device ownership is verified by the administrator, never inferred). allow=False revokes."""
+        and binds to *that request's* HA user (device ownership is verified by the administrator, never
+        inferred). allow=False revokes. `actor` is the authenticated identity; `claimed` is an optional
+        human label (e.g. the DBM ingress user) recorded separately in the audit detail."""
         now = _now() if now is None else now
         if not self._valid_id(client_id):
             raise ValueError("client_id required")
@@ -244,15 +281,16 @@ class Ledger:
             raise ValueError("No enrollment request from this client")
         if user_id is not None and user_id != row["user_id"]:
             raise ValueError("Client belongs to a different Home Assistant user")
+        label = "".join(c for c in str(claimed) if c.isprintable())[:40] if claimed else None
         if allow is True:
-            if method not in ("on_device", "attested", "legacy"):
+            if method not in ("on_device", "attested"):
                 raise ValueError("Verification method required")
             self.db.execute("UPDATE client_authorizations SET authorized=1, approved_at=?, approved_by=?, revoked_at=NULL"
                             " WHERE client_id=?", (now, _txt(actor, 64), client_id))
-            self._audit(client_id, "approved", actor, method, now)
+            self._audit(client_id, "approved", actor, method + ("; claimed_by=" + label if label else ""), now)
         else:
-            self.db.execute("UPDATE client_authorizations SET authorized=-1, revoked_at=? WHERE client_id=?", (now, client_id))
-            self._audit(client_id, "revoked", actor, None, now)
+            self.db.execute("UPDATE client_authorizations SET authorized=0, revoked_at=? WHERE client_id=?", (now, client_id))
+            self._audit(client_id, "revoked", actor, "claimed_by=" + label if label else None, now)
         return {"client_id": client_id, "authorized": allow is True}
 
     def forget_client(self, client_id, actor=None, now=None):
@@ -281,7 +319,7 @@ class Ledger:
             r["kind"] = r.get("kind") or (prefix if prefix in CLIENT_KINDS else "other")
         out = []
         for r in rows:
-            status = {1: "authorized", -1: "revoked"}.get(r["authorized"], "pending")
+            status = self._status(r)
             last = max(x for x in (r.get("last_requested"), r.get("last_report_ok"), r.get("telemetry_last_seen"), 0) if x is not None)
             peers = [o["client_id"] for o in rows if o["client_id"] != r["client_id"] and o["user_id"] == r["user_id"]
                      and o["kind"] == r["kind"] and r["kind"] != "other"]

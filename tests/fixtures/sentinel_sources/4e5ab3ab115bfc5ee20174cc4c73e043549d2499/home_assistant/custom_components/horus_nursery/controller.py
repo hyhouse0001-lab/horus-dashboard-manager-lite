@@ -317,6 +317,8 @@ class Controller:
         """A caregiver confirmed cooling for this exact asleep transition. The caller has
         already checked the person's control permission for the AC; the climate commands run
         under that person's own context so Home Assistant enforces it again."""
+        if not user_id:
+            return {"status": "unauthorized"}          # defence in depth: never an anonymous/system approval
         t = self.current
         if t is None or t.id != transition_id:
             return {"status": "stale_transition"}

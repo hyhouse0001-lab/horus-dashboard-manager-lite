@@ -89,11 +89,12 @@ async def async_setup(hass, config):
         except (ValueError, TypeError) as exc:
             raise HomeAssistantError(str(exc)) from exc
 
-    def actor_of(call, user):
-        # DBM calls through the Supervisor (an administrator) and names the ingress user itself.
-        named = payload(call).get("actor")
+    def identity(call, user):
+        """(authenticated identity, claimed label). The label is only a human hint supplied by an
+        administrator caller (DBM names its ingress user); it never replaces the identity."""
         base = (getattr(user, "name", None) or call.context.user_id) or "system"
-        return (str(named)[:40] + " via " + base) if isinstance(named, str) and named else base
+        claimed = payload(call).get("actor")
+        return base, (claimed if isinstance(claimed, str) and claimed else None)
 
     async def authorize_client(call):
         await require_admin(call)
@@ -107,8 +108,9 @@ async def async_setup(hass, config):
             raise HomeAssistantError("allow must be true or false")
         v = runtime()
         try:
-            return await v.run(lambda: v.ledger.authorize_client(data.get("client_id"), uid, allow,
-                                                                 actor=actor_of(call, user), method=data.get("method")))
+            actor, claimed = identity(call, user)
+            return await v.run(lambda: v.ledger.authorize_client(data.get("client_id"), uid, allow, actor=actor,
+                                                                 method=data.get("method"), claimed=claimed))
         except ValueError as exc:
             raise HomeAssistantError(str(exc)) from exc
 
@@ -117,7 +119,8 @@ async def async_setup(hass, config):
         user = await user_of(call)
         v = runtime()
         try:
-            return await v.run(lambda: v.ledger.forget_client(payload(call).get("client_id"), actor=actor_of(call, user)))
+            actor, _ = identity(call, user)
+            return await v.run(lambda: v.ledger.forget_client(payload(call).get("client_id"), actor=actor))
         except ValueError as exc:
             raise HomeAssistantError(str(exc)) from exc
 
@@ -174,7 +177,9 @@ async def async_setup(hass, config):
                     (eid, target, client["id"])).fetchone())
             if await v.run(has_frame):
                 watcher.confirm_promotion_test(eid)
-        await v.run(lambda: v.ledger.mark_report_ok(client["id"]))
+        if payload(call).get("synthetic") is not True:
+            # Synthetic test telemetry never counts as a device's last successful report.
+            await v.run(lambda: v.ledger.mark_report_ok(client["id"]))
         v.schedule_publish()
         return {"stored": stored}
 

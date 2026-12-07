@@ -26,35 +26,35 @@ import nursery_no_tv_upgrade as prior_frontend
 import promotion_test_install as velocity
 import veritas_install as v
 
-REF = "fb861ad83739c89d00442bb082e8793128d01818"
+REF = "4e5ab3ab115bfc5ee20174cc4c73e043549d2499"
 RELEASE_ID = "stabilization-ab@" + REF
 OPERATION = "stabilization_ab"
 BACKUP = Path("/data/horus-stabilization.before")
 NURSERY = "horus_nursery"
 NURSERY_SOURCE = "home_assistant/custom_components/horus_nursery/"
 FRAGMENT = b"horus_nursery:\n"
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 504798,
-    "sha256": "f417ee9082cc71c530d8acee6424b77e572d13cd808b0a4c1765884055d628a8", "register": True}]}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 505679,
+    "sha256": "561e4d5aef072738e8defba643886866c443ee3e4f1645d93daa8f8d9251c359", "register": True}]}
 PRIOR = prior_frontend.ASSET["files"][0]
 
 BEFORE = velocity.AFTER                     # installed VELOCITY natives: blink 1.5.2, background 1.0.1
 CHANGED = {
     hw.BLINK: {
-        "__init__.py": ("c10e018e3850e1108939fc963844c0001691d570", 111887),
+        "__init__.py": ("76d2a66ae92bca219598e93bf3c8c2fd9f9ebae6", 112325),
         "manifest.json": ("3f0f80485f6cecbef64de78d3e8f5e91ca9dab68", 325),
-        "services.yaml": ("20276ca55ba38e5d7ddbe2915a3980c8bc5b52a6", 3732),
-        "veritas.py": ("235d55bf672f455be769f22737363483d7234680", 59451),
+        "services.yaml": ("ae3270373647700b1e00ed8bb3eceaf99eb12535", 3984),
+        "veritas.py": ("7f0eb26fee659a6ad6e310c67e963fea20fbfc02", 62203),
     },
     v.BACKGROUND: {
-        "__init__.py": ("0ae8db9e207002da23fcb18a23d0a48704724f1a", 9398),
+        "__init__.py": ("deb3f59ee49fbadd7e56198c8fe28d4eef1f58db", 9710),
         "manifest.json": ("154be0a19bca8a47de5e8443fbfc0c236655422b", 248),
         "services.yaml": ("20d67ccd548e560f9579c398c2ad01e7a14c9d01", 5852),
     },
 }
 AFTER = {d: {**pins, **CHANGED[d]} for d, pins in BEFORE.items()}
 NURSERY_FILES = {
-    "__init__.py": ("ffe08eca0f4f42bbce137d23fd1d1e0b9a6ab457", 8609),
-    "controller.py": ("2a80402fe1bde99c4e9d4a323a01ffafb6a76e03", 18899),
+    "__init__.py": ("37b8ea5c1fe7f2e28e3ba457f8f8bbe5984d6b73", 8841),
+    "controller.py": ("ec794b2c4505ba4192466718804d6b760233bccf", 19033),
     "transition.py": ("b0a10cc1e6fe567d227ca3140682bb3264b3e8a4", 2431),
     "manifest.json": ("205c399163c543340d59a4183041bccc577b0e62", 305),
     "services.yaml": ("a8b0cfa5c44790421a8d284129957c71c6c3d030", 773),
