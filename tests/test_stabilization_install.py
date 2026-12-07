@@ -119,7 +119,31 @@ class StabilizationInstall(velocity_test.PromotionInstall):
                 raw = pinned_source(s.REF, s.SOURCES[d] + name)
                 self.assertEqual((s.hw.blob(raw), len(raw)), pin, d + "/" + name)
         self.assertEqual(pinned_source(s.REF, s.NURSERY_SOURCE + "configuration.fragment.yaml"), s.FRAGMENT)
-        self.assertEqual(s.ASSET["files"][0]["sha256"], "b605895a283cf950dd8af152c60006bfbf04afd9d291f5d83c2b8844ab847d60")
+        self.assertEqual(s.ASSET["files"][0]["sha256"], "f417ee9082cc71c530d8acee6424b77e572d13cd808b0a4c1765884055d628a8")
+        self.assertEqual(s.VERSIONS[s.NURSERY], "1.0.1")
+        self.assertIn("transition.py", s.NURSERY_FILES)
+
+    def test_awake_automation_snapshot_then_restored_on_rollback(self):
+        from test_nursery_authority import FakeHA, ORIGINAL
+        ha = FakeHA()
+        msg = s.apply(fetch, None, lambda: None, self.root, self.sbackup, api=ha, automation=ORIGINAL)
+        self.assertIn("Awake automation: recorded", msg)
+        self.assertEqual(ha.posts, [], "apply never changes the automation")
+        self.assertEqual(s.nursery_authority.complete(ha, self.sbackup), "migrated")
+        self.assertEqual(s.nursery_authority._config(ha(s.nursery_authority.PATH)), s.nursery_authority.helper_only(ORIGINAL))
+        s.restore(None, self.root, self.sbackup, api=ha)
+        self.assertEqual(s.nursery_authority._config(ha(s.nursery_authority.PATH)), ORIGINAL)
+        self.assertEqual(s.phase(None, self.root, self.sbackup), "rolled_back")
+
+    def test_rollback_refuses_if_automation_edited_and_changes_nothing(self):
+        from test_nursery_authority import FakeHA, ORIGINAL
+        ha = FakeHA()
+        s.apply(fetch, None, lambda: None, self.root, self.sbackup, api=ha, automation=ORIGINAL)
+        s.nursery_authority.complete(ha, self.sbackup)
+        ha.config["alias"] = "owner edit"
+        with self.assertRaises(ValueError):
+            s.restore(None, self.root, self.sbackup, api=ha)
+        self.assertTrue(s._matches(self.targets, s.AFTER), "nothing rolled back when the automation is ambiguous")
 
 
 if __name__ == "__main__":

@@ -6,5 +6,5 @@
   "iot_class": "calculated",
   "requirements": [],
   "after_dependencies": ["input_boolean", "media_player", "climate"],
-  "version": "1.0.0"
+  "version": "1.0.1"
 }

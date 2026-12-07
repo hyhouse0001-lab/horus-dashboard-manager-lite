@@ -55,6 +55,7 @@ import camera_presentation_upgrade
 import background_activity as background
 import client_enrollment
 import stabilization_install
+import nursery_authority
 import promotion_test_install as promotion_install
 import velocity_hotfix
 import ipad_immersive_upgrade
@@ -2016,7 +2017,10 @@ def stabilization_card():
             'VERITAS device enrollment (nothing is approved automatically; approve each device under Telemetry devices), '
             'kiosk playback health reported even when no camera is streaming, and Heru sleep/awake handled by Home Assistant '
             'itself: awake stops the Hatch and AC whichever screen or voice assistant was used; cooling still needs your '
-            'confirmation. Native 1.5.3 / 1.0.2 + horus_nursery 1.0.0 (own configuration entry); frontend stab.1. '
+            'confirmation. After the restart the existing Nanit awake automation keeps detecting verified awake and '
+            'switching Heru to awake, but stops commanding the Hatch and AC itself (horus_nursery becomes the one '
+            'authority; restored on rollback). Native 1.5.3 / 1.0.2 + horus_nursery 1.0.1 (own configuration entry); '
+            'frontend nursery.5-enroll.1-playhealth.1-nurseryctl.1. '
             'Core validation and one restart required. Full rollback snapshot first.</p>'
             + form_button("/stabilization-apply", "Approve & Apply") + '</section>')
 
@@ -2889,8 +2893,10 @@ class Handler(BaseHTTPRequestHandler):
                 require_current_advanced_action(route.path)
                 if route.path in ("/stabilization-apply", "/stabilization-rollback"):
                     try:
-                        status = (stabilization_install.apply(github_request, asset_bridge.resource, validate_reflex_suite_config)
-                                  if route.path == "/stabilization-apply" else stabilization_install.restore(asset_bridge.resource))
+                        status = (stabilization_install.apply(github_request, asset_bridge.resource, validate_reflex_suite_config,
+                                                              api=schlage_api, automation=nursery_awake_config())
+                                  if route.path == "/stabilization-apply" else
+                                  stabilization_install.restore(asset_bridge.resource, api=schlage_api))
                     except (ValueError, OSError, assets.AssetError) as exc:
                         raise BridgeError(str(exc)) from exc
                     title = "PROJECT STABILIZATION " + ("staged" if route.path == "/stabilization-apply" else "rolled back")
@@ -3631,6 +3637,23 @@ def install_nursery_awake_once():
     raise BridgeError("Nursery automation entity not verified")
 
 
+def nursery_authority_worker(sleep=time.sleep, attempts=1440):
+    """Core restarts independently of this add-on: retry the post-restart single-authority step
+    once a minute until it has run (or was deliberately skipped), at most 24 hours."""
+    for _ in range(attempts):
+        try:
+            if stabilization_phase() != "installed":
+                return "not_installed"
+            result = nursery_authority.complete(schlage_api, stabilization_install.BACKUP)
+            if result != "waiting_for_horus_nursery":
+                LOG.info("HORUS nursery single authority: %s", result)
+                return result
+        except Exception as exc:
+            LOG.warning("HORUS nursery single authority not completed: %s", type(exc).__name__)
+        sleep(60)
+    return "gave_up"
+
+
 if __name__ == "__main__":
     LOG.setLevel(logging.INFO)
     try:
@@ -3641,6 +3664,7 @@ if __name__ == "__main__":
         LOG.info("HORUS Dad iPad battery migration: %s", device_reporting.migrate_dad_ipad(schlage_api, BridgeError, time.sleep))
     except Exception as exc:
         LOG.warning("HORUS Dad iPad battery migration not verified: %s", type(exc).__name__)
+    threading.Thread(target=nursery_authority_worker, name="horus-nursery-authority", daemon=True).start()
     install_quiet_exit_once()
     install_doorbell_once()
     # Owner prefers private manual collection. Preserve curator files and allow explicit future opt-in.

@@ -58,7 +58,9 @@ REPORTER_FRESH = 30       # s: a playback reporter must have reported this recen
 PLAYBACK_SENSOR = "sensor.horus_kiosk_camera_playback"
 PLAYBACK_REPORT_TTL = 12
 PLAYBACK_HEALTH_TTL = 150          # 2.5 x the kiosk's 60 s health heartbeat
-PLAYBACK_HEALTH_STATES = ("live", "starting", "stalled", "sleeping", "offline", "throttled", "held", "not_requested", "unknown")
+PLAYBACK_HEALTH_STATES = ("live", "starting", "stalled", "sleeping", "offline", "throttled", "held", "not_requested", "unknown", "unverified")
+PLAYBACK_HEALTH_MAX_AGE_S = 30     # an observation older than this on arrival is rejected
+PLAYBACK_HEALTH_CLOCK_SKEW_S = 300 # beyond this the client clock is not trusted at all
 PLAYBACK_SETTLE = 10
 PLAYBACK_BLINK = ("camera.front_of_house_front_door_bell_live", "camera.back_of_house_back_door_live",
                   "camera.side_of_the_house_side_of_house_2", "camera.driveway_driveway_1_live",
@@ -194,6 +196,7 @@ class Watcher:
         self.kiosk_refreshes = []
         self.playback_mapping_gap = ()
         self.playback_health_report = None
+        self.playback_health_times = {"observation": None, "advancing": None, "all_verified": None}
         self.playback_health_timer = None
         self.dot_report_timer = None
         self.dot_report_at = None
@@ -1153,43 +1156,77 @@ class Watcher:
 
     def playback_health_attrs(self, now):
         rep = self.playback_health_report
+        ts = self.playback_health_times
+        base = {"health_last_observation_at": ts["observation"], "health_last_advancing_frame_at": ts["advancing"],
+                "health_last_all_verified_at": ts["all_verified"]}
         if rep is None:
-            return {"health_status": "awaiting_report", "health_fresh": False, "health_report_at": None, "health_age_s": None}
+            return {"health_status": "awaiting_report", "health_fresh": False, "health_report_at": None, "health_age_s": None, **base}
         age = max(0.0, now - rep["at"])
         fresh = age <= PLAYBACK_HEALTH_TTL
         return {"health_status": rep["status"] if fresh else "stale", "health_fresh": fresh,
                 "health_report_at": rep["at"], "health_observed_at": rep["observed_at"], "health_age_s": round(age, 1),
-                "health_mode": rep["mode"], "health_visible": rep["visible"],
+                "health_mode": rep["mode"], "health_visible": rep["visible"], "health_client": rep["client"],
                 "expected": rep["expected"], "verified_live": rep["verified_live"] if fresh else None,
-                "camera_health": rep["cameras"], **{k: v for k, v in rep["by"].items() if k != "live"},
-                "last_verified_all_live_at": self.dot_last_all_total}
+                "camera_health": rep["cameras"], **{k: v for k, v in rep["by"].items() if k != "live"}, **base}
+
+    async def playback_health_client(self, user_id, client):
+        """Only an approved VERITAS client of kind kiosk, belonging to the calling user, may
+        write the canonical kiosk playback state. Returns (verdict, client_id)."""
+        cid = client.get("id") if isinstance(client, dict) else None
+        if not user_id or not isinstance(cid, str) or not cid.startswith("kiosk-"):
+            return "unauthorized", None
+        v = self.veritas
+        if v is None or v.ledger is None:
+            return "ledger_unavailable", None
+        status = await v.run(lambda: v.ledger.request_enrollment(cid, user_id, None))
+        return ("authorized" if status == "authorized" else "unauthorized"), cid
 
     def playback_health(self, data, now=None):
-        """STABILIZATION A2: record one kiosk observation. Observability only: this path never
-        requests recovery, never touches streams and never changes the recovery checkpoint."""
+        """STABILIZATION A2 (review R2): record one kiosk observation of the *complete* managed
+        camera set. Observability only: never requests recovery and never touches recovery
+        bookkeeping (dot_last_* / SENTINEL); it keeps its own timestamps.
+
+        A camera counts toward verified_live only if the client reports it live *and* both a
+        first frame and advancing frames on a visible dashboard; anything else claiming live
+        is recorded as 'unverified'. Cameras the client omitted are recorded as 'unknown'."""
         now = time.time() if now is None else now
         if not isinstance(data, dict) or data.get("version") != 1:
             raise ValueError("Unsupported playback health report")
         cams = data.get("cameras")
-        if not isinstance(cams, dict) or not cams or len(cams) > len(PLAYBACK_CAMERAS) or any(c not in PLAYBACK_CAMERAS for c in cams):
+        if not isinstance(cams, dict) or not cams or any(c not in PLAYBACK_CAMERAS for c in cams):
             raise ValueError("Invalid fixed surveillance camera set")
-        clean = {}
-        for entity, obs in sorted(cams.items()):
-            if not isinstance(obs, dict) or obs.get("state") not in PLAYBACK_HEALTH_STATES:
-                raise ValueError("Invalid camera observation")
-            reason = obs.get("reason")
-            clean[entity] = {"state": obs["state"], "first_frame": obs.get("first_frame") is True,
-                             "advancing": obs.get("advancing") is True and obs["state"] == "live",
-                             "reason": str(reason)[:40] if isinstance(reason, str) else None}
         observed = data.get("observed_at")
         observed = observed / 1000.0 if isinstance(observed, (int, float)) and observed > 1e12 else observed
-        if not isinstance(observed, (int, float)) or abs(now - observed) > 300:
-            observed = None                     # client clock not trusted; receipt time is authoritative
+        if not isinstance(observed, (int, float)) or isinstance(observed, bool):
+            raise ValueError("Observation time required")
+        if abs(now - observed) <= PLAYBACK_HEALTH_CLOCK_SKEW_S:
+            if now - observed > PLAYBACK_HEALTH_MAX_AGE_S:
+                raise ValueError("Stale observation")
+        else:
+            observed = None                     # implausible client clock: receipt time is authoritative
+        visible = data.get("visible") is True
+        clean = {}
+        for entity in sorted(PLAYBACK_CAMERAS):
+            obs = cams.get(entity)
+            if obs is None:
+                clean[entity] = {"state": "unknown", "first_frame": False, "advancing": False, "reason": "not_reported"}
+                continue
+            if not isinstance(obs, dict) or obs.get("state") not in PLAYBACK_HEALTH_STATES or obs.get("state") == "unverified":
+                raise ValueError("Invalid camera observation")
+            first, adv = obs.get("first_frame") is True, obs.get("advancing") is True
+            reason = obs.get("reason")
+            reason = str(reason)[:40] if isinstance(reason, str) else None
+            state = obs["state"]
+            if state == "live" and not (first and adv and visible):
+                state, reason = "unverified", ("dashboard_hidden" if not visible else
+                                               "no_first_frame" if not first else "frames_not_advancing")
+            clean[entity] = {"state": state, "first_frame": first, "advancing": adv and state == "live", "reason": reason}
         by = {s: sorted(e for e, c in clean.items() if c["state"] == s) for s in PLAYBACK_HEALTH_STATES}
-        live, expected = len(by["live"]), len(clean)
-        if live == expected:
+        live, expected = len(by["live"]), len(PLAYBACK_CAMERAS)
+        if not visible:
+            status = "client_hidden"
+        elif live == expected:
             status = "all_live"
-            self.dot_last_all_total = now
         elif live:
             status = "partial"
         elif len(by["unknown"]) == expected:
@@ -1198,11 +1235,17 @@ class Watcher:
             status = "idle"
         else:
             status = "none_live"
+        ts = self.playback_health_times
+        ts["observation"] = now
+        if live:
+            ts["advancing"] = now
+        if status == "all_live":
+            ts["all_verified"] = now
         mode = data.get("mode")
+        client = data.get("client") if isinstance(data.get("client"), str) else None
         self.playback_health_report = {"at": now, "observed_at": observed, "cameras": clean, "by": by, "status": status,
-                                       "expected": expected, "verified_live": live,
-                                       "mode": mode if mode in ("on", "battery", "off") else None,
-                                       "visible": data.get("visible") is True}
+                                       "expected": expected, "verified_live": live, "client": client,
+                                       "mode": mode if mode in ("on", "battery", "off") else None, "visible": visible}
         if self.playback_health_timer is not None:
             self.playback_health_timer.cancel()
         self.playback_health_timer = self.hass.loop.call_later(PLAYBACK_HEALTH_TTL + 1, self.publish_dot_report, None, "stale")
@@ -1965,11 +2008,20 @@ def register_services(hass, watcher):
         return await watcher.playback_report(call.data.get("failed"), call.data.get("indicator_version"))
 
     async def playback_health(call):
-        # Any signed-in dashboard user (the kiosk's own account); observation only, strictly validated.
-        user = await hass.auth.async_get_user(call.context.user_id) if call.context.user_id else None
-        if user is None:
-            raise ValueError("Signed-in dashboard required")
-        return watcher.playback_health(dict(call.data))
+        # Bound to an *enrolled kiosk* VERITAS client of the calling user (review R2): a signed-in
+        # user alone cannot overwrite the canonical kiosk state. Observation only.
+        from homeassistant.exceptions import HomeAssistantError, Unauthorized
+        uid = call.context.user_id
+        user = await hass.auth.async_get_user(uid) if uid else None
+        verdict, cid = await watcher.playback_health_client(uid if user is not None else None, call.data.get("client"))
+        if verdict == "ledger_unavailable":
+            raise HomeAssistantError("HORUS VERITAS ledger is not running")
+        if verdict != "authorized":
+            raise Unauthorized()
+        try:
+            return watcher.playback_health({**dict(call.data), "client": cid})
+        except ValueError as exc:
+            raise HomeAssistantError(str(exc)) from exc
 
     async def reset_camera_health(call):
         user = await hass.auth.async_get_user(call.context.user_id) if call.context.user_id else None

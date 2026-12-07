@@ -32,8 +32,9 @@ import_battery_ledger:
 
 playback_health:
   name: Report kiosk camera playback health
-  description: Kiosk observation of every managed feed (live, starting, stalled, sleeping, offline, throttled, held, not requested, unknown), sent whether or not anything is playing. Observability only; never requests recovery.
+  description: Enrolled kiosk only (approved VERITAS client). Observation of the complete managed camera set (omitted cameras recorded as unknown), sent whether or not anything is playing. A camera counts as live only with a first frame and advancing frames on a visible dashboard. Observability only; never requests recovery or changes recovery records.
   fields:
+    client: {required: true, selector: {object: {}}}
     version: {required: true, selector: {number: {min: 1, max: 1}}}
     cameras: {required: true, selector: {object: {}}}
     observed_at: {selector: {number: {}}}

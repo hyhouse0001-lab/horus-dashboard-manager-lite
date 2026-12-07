@@ -2,9 +2,10 @@
 
   horus_blink_recovery 1.5.2 -> 1.5.3   VERITAS enrollment ledger + kiosk playback_health
   horus_background     1.0.1 -> 1.0.2   enrollment_status / authorize_client / forget_client
-  horus_nursery        new      1.0.0   backend-authoritative Heru sleep transitions
+  horus_nursery        new      1.0.1   backend-authoritative Heru sleep transitions
   configuration.yaml   + "horus_nursery:" (own entry, so a nursery fault cannot stop SENTINEL)
-  frontend             nursery.5 -> nursery.5-stab.1
+  frontend             nursery.5 -> nursery.5-enroll.1-playhealth.1-nurseryctl.1 (3 pinned deltas)
+  awake automation     converted to helper-only after restart (nursery_authority), restored on rollback
 
 Every file comes from one immutable horus-home-os commit and is verified by git blob SHA-1
 and size before anything is written. Exact predecessors are required; the rollback snapshot
@@ -20,27 +21,28 @@ from pathlib import Path
 
 import asset_manager as assets
 import household_watchdogs_install as hw
+import nursery_authority
 import nursery_no_tv_upgrade as prior_frontend
 import promotion_test_install as velocity
 import veritas_install as v
 
-REF = "42e7637635ddfec7ee71b758be761e73fb1c5c54"
+REF = "fb861ad83739c89d00442bb082e8793128d01818"
 RELEASE_ID = "stabilization-ab@" + REF
 OPERATION = "stabilization_ab"
 BACKUP = Path("/data/horus-stabilization.before")
 NURSERY = "horus_nursery"
 NURSERY_SOURCE = "home_assistant/custom_components/horus_nursery/"
 FRAGMENT = b"horus_nursery:\n"
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 504462,
-    "sha256": "b605895a283cf950dd8af152c60006bfbf04afd9d291f5d83c2b8844ab847d60", "register": True}]}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 504798,
+    "sha256": "f417ee9082cc71c530d8acee6424b77e572d13cd808b0a4c1765884055d628a8", "register": True}]}
 PRIOR = prior_frontend.ASSET["files"][0]
 
 BEFORE = velocity.AFTER                     # installed VELOCITY natives: blink 1.5.2, background 1.0.1
 CHANGED = {
     hw.BLINK: {
-        "__init__.py": ("52947e2197723c59efac54356a47e285b7a9efd4", 108767),
+        "__init__.py": ("c10e018e3850e1108939fc963844c0001691d570", 111887),
         "manifest.json": ("3f0f80485f6cecbef64de78d3e8f5e91ca9dab68", 325),
-        "services.yaml": ("14535125126e4809f04e01c60c9cdb375aee2e44", 3552),
+        "services.yaml": ("20276ca55ba38e5d7ddbe2915a3980c8bc5b52a6", 3732),
         "veritas.py": ("235d55bf672f455be769f22737363483d7234680", 59451),
     },
     v.BACKGROUND: {
@@ -51,13 +53,14 @@ CHANGED = {
 }
 AFTER = {d: {**pins, **CHANGED[d]} for d, pins in BEFORE.items()}
 NURSERY_FILES = {
-    "__init__.py": ("629120d06b6b47794be262115b2b9a8d62d5a607", 5723),
-    "controller.py": ("86a615cdbd188d9fe9d438cf16aa5ad31d9092e5", 15747),
-    "manifest.json": ("700757429fa972285b4d57d0835ef09569151ba3", 305),
-    "services.yaml": ("3465ef8773f579311707de6380c030e30d048d8c", 624),
+    "__init__.py": ("ffe08eca0f4f42bbce137d23fd1d1e0b9a6ab457", 8609),
+    "controller.py": ("2a80402fe1bde99c4e9d4a323a01ffafb6a76e03", 18899),
+    "transition.py": ("b0a10cc1e6fe567d227ca3140682bb3264b3e8a4", 2431),
+    "manifest.json": ("205c399163c543340d59a4183041bccc577b0e62", 305),
+    "services.yaml": ("a8b0cfa5c44790421a8d284129957c71c6c3d030", 773),
 }
 FRAGMENT_PIN = ("5cf0caf335af9de98326526357b2054f20210328", 15)
-VERSIONS = {hw.BLINK: "1.5.3", v.BACKGROUND: "1.0.2", NURSERY: "1.0.0"}
+VERSIONS = {hw.BLINK: "1.5.3", v.BACKGROUND: "1.0.2", NURSERY: "1.0.1"}
 SOURCES = {**velocity.SOURCES, NURSERY: NURSERY_SOURCE}
 
 
@@ -155,7 +158,7 @@ def candidates(fetch, targets):
     return result, nursery
 
 
-def apply(fetch, resource, validate, root=Path("/homeassistant"), backup=BACKUP):
+def apply(fetch, resource, validate, root=Path("/homeassistant"), backup=BACKUP, api=None, automation=None):
     if phase(resource, root, backup) != "new":
         raise ValueError("Exact VELOCITY native + nursery.5 frontend predecessor required")
     cfg, targets, nursery_dir, backup = layout(root, backup)
@@ -176,6 +179,9 @@ def apply(fetch, resource, validate, root=Path("/homeassistant"), backup=BACKUP)
         handle.write(original)
     if not snapshot_ok(backup):
         raise ValueError("Stabilization rollback snapshot did not verify")
+    # Review R2 §8: record (only) the existing awake automation; it is converted to helper-only
+    # after the restart, once horus_nursery is running (nursery_authority.complete).
+    authority = nursery_authority.snapshot(api, backup, automation) if api is not None else "not_checked"
     config_temp = new_nursery = None
     try:
         # 2. Natives (both directories prepared before either swap).
@@ -215,11 +221,12 @@ def apply(fetch, resource, validate, root=Path("/homeassistant"), backup=BACKUP)
             config_temp.unlink()
         if new_nursery is not None and new_nursery.exists():
             shutil.rmtree(new_nursery)
-    return ("Stabilization A/A2/B staged and verified (blink 1.5.3, background 1.0.2, nursery 1.0.0, "
-            "frontend stab.1). No client was authorized. Core restart required to activate.")
+    return ("Stabilization A/A2/B staged and verified (blink 1.5.3, background 1.0.2, nursery " + VERSIONS[NURSERY] + ", "
+            "frontend nurseryctl.1). No client was authorized. Awake automation: " + authority + " (converted to helper-only "
+            "after restart). Core restart required to activate.")
 
 
-def restore(resource, root=Path("/homeassistant"), backup=BACKUP):
+def restore(resource, root=Path("/homeassistant"), backup=BACKUP, api=None):
     """Exact predecessor: VELOCITY natives, no horus_nursery, original configuration.yaml, nursery.5 frontend.
     Refuses (changing nothing) if configuration.yaml was edited after staging."""
     cfg, targets, nursery_dir, backup = layout(root, backup)
@@ -229,6 +236,8 @@ def restore(resource, root=Path("/homeassistant"), backup=BACKUP):
     current = cfg.read_bytes()
     if current not in (original, _expected_config(original)):
         raise ValueError("configuration.yaml changed since staging; preserve edits and remove only the horus_nursery key manually")
+    # The original awake automation comes back first (refuses, changing nothing, if edited).
+    automation = nursery_authority.restore(api, backup) if api is not None else "not_checked"
     journal = frontend_journal()
     if journal:
         assets.check_restore(journal, resource)
@@ -266,4 +275,5 @@ def restore(resource, root=Path("/homeassistant"), backup=BACKUP):
                 temp.unlink()
     if not _matches(targets, BEFORE):
         raise ValueError("Predecessor natives did not verify after rollback")
-    return "VELOCITY natives, configuration.yaml and nursery.5 frontend restored; snapshot retained. Core restart required."
+    return ("VELOCITY natives, configuration.yaml, nursery.5 frontend and awake automation (" + automation +
+            ") restored; snapshot retained. Core restart required.")

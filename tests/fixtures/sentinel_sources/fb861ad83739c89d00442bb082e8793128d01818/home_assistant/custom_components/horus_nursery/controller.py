@@ -1,0 +1,369 @@
+"""HORUS nursery sleep-transition controller (STABILIZATION Workstream B, review round 2).
+
+Pure asyncio, no Home Assistant imports: Home Assistant is reached only through the
+adapter (state reads, service calls, clock, persistence, publication), so every path is
+unit-testable with a fake house. All entry points run on the event loop.
+
+Contract
+  * Authority: every on/off change of the effective sleep helper is one transition with a
+    monotonically increasing generation, whichever interface caused it.
+  * Ownership: only the current generation may publish the current-transition sensor or
+    write the authoritative persisted record. A superseded transition is moved to a
+    bounded history and never touches the current record again. Every snapshot carries
+    (generation, seq) so a delayed or reordered write can be detected and dropped.
+  * Serialization: one lock per device. A new transition cancels the previous transition
+    task *and* any cooling still in flight before it issues its own commands, so the
+    latest valid intent is always the last command sent.
+  * Awake: media_stop the Hatch (the only stop ha_hatch supports) and turn the AC off.
+    Asleep: start the Hatch. The AC is never turned on except by approve_cooling for the
+    current asleep transition, executed under the approving person's own HA user context
+    (Home Assistant enforces that user's entity permissions on the climate call).
+  * Manual override: a command from a signed-in person that targets the Hatch or AC by
+    any selector (entity, device or area, resolved by the adapter) after a transition
+    starts stops HORUS retries for that device, and makes a later cooling approval for
+    that transition stale. It is never undone.
+  * Verification is of *reported state*: the expected state must hold SETTLE_S inside the
+    window; reaching it at the deadline is not enough. Each step records whether a state
+    change was observed or the state was already as intended (weaker evidence). Physical
+    verification is a separate, owner-performed check.
+  * Unknown helper states never cause a transition; startup restores are ignored; a
+    transition cut off by a restart is reported as interrupted, never replayed.
+"""
+import asyncio
+
+from .transition import Transition, resolve_targets  # noqa: F401  (re-exported)
+
+HELPER = "input_boolean.horus_heru_sleeping"
+HATCH = "media_player.herus_room_hatch_media_player"
+AC = "climate.herus_room_herus_ac"
+NANIT = "sensor.horus_nanit_sleep_status"
+DEVICES = {"hatch": (HATCH, "media_player"), "ac": (AC, "climate")}
+
+COOL_TARGET_F = 65
+HATCH_DEFAULT_SOUNDS = ("WhiteNoise", "White Noise")
+VERIFY_S = 10.0          # bounded wait for the reported state
+SETTLE_S = 1.5           # the reported state must hold this long inside the window
+ATTEMPTS = 2             # one command plus one bounded retry
+POLL_S = 0.25
+APPROVAL_WINDOW_S = 300.0
+RECENT_S = 60.0          # an earlier HORUS command may still be in flight to the cloud
+HISTORY_MAX = 20
+UNSET = (None, "unknown", "unavailable")
+FAILED = ("not_confirmed", "unavailable", "unsupported", "no_sound_available")
+
+# MediaPlayerEntityFeature bits (Home Assistant core). ha_hatch exposes 89092 =
+# PLAY 16384 | STOP 4096 | SELECT_SOUND_MODE 65536 | VOLUME_SET 4 | VOLUME_STEP 1024 | SELECT_SOURCE 2048.
+F_VOLUME_SET, F_STOP, F_PLAY, F_SELECT_SOUND_MODE = 4, 4096, 16384, 65536
+
+
+class Controller:
+    def __init__(self, adapter, options=None):
+        self.a = adapter
+        o = options or {}
+        self.hatch_enabled = o.get("hatch_enabled", True)
+        self.hatch_sound = o.get("hatch_sound")           # None: keep the device's current sound
+        self.hatch_volume = o.get("hatch_volume")         # None: keep the device's current volume
+        self.generation = 0
+        self.current = None
+        self.last = None
+        self.history = []                                 # superseded / finished, newest last
+        self.task = None
+        self.cooling = None                               # (transition, task) for one in-flight approval
+        self.started = False                              # set once Home Assistant has fully started
+        self.our_contexts = set()
+        self.last_cmd = {}                                # entity -> time HORUS last commanded it
+        self.locks = {d: asyncio.Lock() for d in DEVICES}
+
+    # ------------------------------------------------------------------ events (event loop only)
+    def on_helper(self, old, new, user_id=None, context_id=None, parent_id=None):
+        """One state_changed event of the sleep helper. Returns the new Transition or None."""
+        if not self.started or old in UNSET or new not in ("on", "off") or old == new:
+            return None
+        if context_id in self.our_contexts:
+            return None
+        self.generation = max(self.generation, int((self.last or {}).get("generation") or 0)) + 1
+        t = Transition(self.generation, "asleep" if new == "on" else "awake",
+                       "manual" if user_id else "automatic", user_id, self.a.now(), context_id)
+        previous = self.current
+        self.current = t                              # ownership moves before anything else runs
+        if previous is not None:
+            if previous.outcome == "in_progress":
+                previous.superseded = True
+                previous.outcome = "superseded"
+                previous.finished = self.a.now()
+            self._archive(previous)
+        old_task, old_cooling = self.task, self.cooling
+        for task in (old_task, old_cooling[1] if old_cooling else None):
+            if task is not None and not task.done():
+                task.cancel()
+        self.cooling = None
+        self._publish(t)
+        self.task = self.a.create_task(self._run(t, [x for x in (old_task, old_cooling and old_cooling[1]) if x]))
+        return t
+
+    def on_service_call(self, domain, service, entity_ids, context_id, user_id=None, at=None):
+        """A command from a signed-in person (not HORUS, not an automation) to a managed device
+        after the current transition started is a deliberate manual override for that device."""
+        t = self.current
+        if context_id in self.our_contexts or t is None or not user_id:
+            return
+        ids = set(entity_ids or ())
+        for device, (entity, dom) in DEVICES.items():
+            if entity in ids and domain == dom:
+                t.overrides[device] = (self.a.now() if at is None else at, service)
+                s = t.steps.get(device)
+                if s and s["outcome"] in ("pending", "in_progress", "awaiting_approval"):
+                    s["outcome"] = "manual_override"
+                    s["override"] = service
+                self._publish(t)
+
+    def interrupted(self, saved):
+        """Startup: the persisted current record; if it was in progress a restart cut it off."""
+        if isinstance(saved, dict) and saved.get("outcome") == "in_progress":
+            saved = {**saved, "outcome": "interrupted", "finished_at": self.a.now(), "seq": int(saved.get("seq") or 0) + 1}
+            saved["steps"] = {k: {**s, "outcome": "interrupted" if s.get("outcome") in ("pending", "in_progress") else s.get("outcome")}
+                              for k, s in (saved.get("steps") or {}).items()}
+        self.last = saved if isinstance(saved, dict) else None
+        if self.last:
+            self.generation = int(self.last.get("generation") or 0)
+            self.a.publish(self.last)
+            self.a.save(self.last)
+        return self.last
+
+    # ------------------------------------------------------------------ ownership
+    def _publish(self, t):
+        """Only the current generation may touch the current sensor and authoritative record."""
+        if t is not self.current:
+            return False
+        t.seq += 1
+        snap = t.snapshot()
+        self.a.publish(snap)
+        self.a.save(snap)
+        return True
+
+    def _archive(self, t):
+        self.history.append(t.snapshot())
+        del self.history[:-HISTORY_MAX]
+        self.a.record_history(self.history[-1])
+
+    def _alive(self, t, device=None, since=None):
+        if self.current is not t or t.superseded:
+            return False
+        if device is None:
+            return True
+        ov = t.overrides.get(device)
+        return ov is None or (since is not None and ov[0] < since)
+
+    def _state(self, entity):
+        s = self.a.state(entity)
+        return (None, {}) if s is None else s
+
+    def _recent(self, entity, t):
+        at = self.last_cmd.get(entity)
+        return at is not None and at < t.started + 1e-6 and self.a.now() - at < RECENT_S
+
+    async def _call(self, domain, service, data, user_id=None):
+        ctx = self.a.new_context(user_id)
+        self.our_contexts.add(ctx)
+        if len(self.our_contexts) > 400:
+            self.our_contexts = set(list(self.our_contexts)[-200:])
+        self.last_cmd[data.get("entity_id")] = self.a.now()
+        try:
+            await self.a.call(domain, service, data, ctx)
+            return True
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:                      # recorded, never raised past the controller
+            return type(exc).__name__
+
+    async def _verify(self, t, device, entity, ok, since):
+        """True only if ok() held continuously for SETTLE_S inside the window. Reaching the
+        expected state at (or after) the deadline is not verification."""
+        deadline = self.a.now() + VERIFY_S
+        held_since = None
+        while True:
+            if not self._alive(t, device, since):
+                return None
+            state, attrs = self._state(entity)
+            now = self.a.now()
+            if ok(state, attrs):
+                held_since = now if held_since is None else held_since
+                if now - held_since >= SETTLE_S:
+                    return True
+            else:
+                held_since = None
+            if now >= deadline:
+                return False
+            await self.a.sleep(POLL_S)
+
+    async def _command(self, t, device, intended, plan, ok, user_id=None, since=None):
+        """Serialized per device. plan(state, attrs) -> [(domain, service, data)] or a reason."""
+        entity = DEVICES[device][0]
+        s = t.step(device, intended, "in_progress", **({"approved_by": user_id} if user_id else {}))
+        self._publish(t)
+        async with self.locks[device]:
+            for attempt in range(ATTEMPTS):
+                if not self._alive(t, device, since):
+                    break
+                state, attrs = self._state(entity)
+                if state in UNSET:
+                    s.update(outcome="unavailable", observed=state)
+                    break
+                calls = plan(state, attrs)
+                if isinstance(calls, str):
+                    s.update(outcome=calls, observed=state)
+                    break
+                before = state
+                s["attempts"] = attempt + 1
+                failure = None
+                for domain, service, data in calls:
+                    if not self._alive(t, device, since):
+                        break
+                    res = await self._call(domain, service, {"entity_id": entity, **data}, user_id)
+                    if res is not True:
+                        failure = res
+                        break
+                if failure:
+                    s["error"] = failure
+                    continue
+                verified = await self._verify(t, device, entity, ok, since)
+                s["observed"] = self._state(entity)[0]
+                if verified:
+                    s.update(outcome="verified", verified_by="reported_state",
+                             evidence="unchanged_reported_state" if (not calls or ok(before, attrs)) else "state_change_observed")
+                    break
+        if s["outcome"] == "in_progress":
+            s["outcome"] = ("superseded" if t.superseded or self.current is not t else
+                            "manual_override" if device in t.overrides else "not_confirmed")
+        self._publish(t)
+        return s["outcome"]
+
+    # ------------------------------------------------------------------ transitions
+    async def _hatch_stop(self, t):
+        def plan(state, attrs):
+            if not (attrs.get("supported_features", 0) & F_STOP):
+                return "unsupported"
+            return [("media_player", "media_stop", {})]       # always: idle can be stale after a play
+        return await self._command(t, "hatch", "stopped", plan, lambda st, a: st in ("idle", "off", "standby"))
+
+    async def _hatch_start(self, t):
+        def plan(state, attrs):
+            features = attrs.get("supported_features", 0)
+            if state == "playing" and not self._recent(HATCH, t):
+                return []
+            if not features & F_PLAY:
+                return "unsupported"
+            modes = attrs.get("sound_mode_list") or []
+            current = attrs.get("sound_mode")
+            want = self.hatch_sound if self.hatch_sound in modes else current if current in modes else \
+                next((m for m in HATCH_DEFAULT_SOUNDS if m in modes), None)
+            if want is None:
+                return "no_sound_available"
+            calls = []
+            if self.hatch_volume is not None and features & F_VOLUME_SET:
+                calls.append(("media_player", "volume_set", {"volume_level": float(self.hatch_volume)}))
+            if want != current and features & F_SELECT_SOUND_MODE:
+                calls.append(("media_player", "select_sound_mode", {"sound_mode": want}))
+            calls.append(("media_player", "media_play", {}))
+            return calls
+        return await self._command(t, "hatch", "playing", plan, lambda st, a: st == "playing")
+
+    async def _ac_off(self, t):
+        def plan(state, attrs):
+            return [] if state == "off" and not self._recent(AC, t) else [("climate", "set_hvac_mode", {"hvac_mode": "off"})]
+        return await self._command(t, "ac", "off", plan, lambda st, a: st == "off")
+
+    async def _run(self, t, predecessors=()):
+        try:
+            # Let cancelled predecessors release their device locks before commanding anything.
+            if predecessors:
+                await asyncio.gather(*predecessors, return_exceptions=True)
+            if t.direction == "awake":
+                jobs = [self._ac_off(t)]
+                if self.hatch_enabled:
+                    jobs.append(self._hatch_stop(t))
+                else:
+                    t.step("hatch", "stopped", "disabled")
+                await asyncio.gather(*jobs)
+            else:
+                t.step("ac", "unchanged_until_approved", "awaiting_approval")
+                if self.hatch_enabled:
+                    await self._hatch_start(t)
+                else:
+                    t.step("hatch", "playing", "disabled")
+        except asyncio.CancelledError:
+            if self.current is t and not t.superseded:
+                t.outcome = "interrupted"
+                t.finished = self.a.now()
+                self._publish(t)
+            raise
+        if self.current is t and t.outcome == "in_progress":
+            t.outcome = self._summarize(t)
+            t.finished = self.a.now()
+            self._publish(t)
+            self.last = t.snapshot()
+
+    @staticmethod
+    def _summarize(t):
+        outcomes = [s["outcome"] for s in t.steps.values()]
+        if any(o in FAILED for o in outcomes):
+            return "failed" if not any(o == "verified" for o in outcomes) else "partial"
+        if any(o == "manual_override" for o in outcomes):
+            return "overridden"
+        return "verified"
+
+    # ------------------------------------------------------------------ cooling approval
+    async def approve_cooling(self, transition_id, user_id=None):
+        """A caregiver confirmed cooling for this exact asleep transition. The caller has
+        already checked the person's control permission for the AC; the climate commands run
+        under that person's own context so Home Assistant enforces it again."""
+        t = self.current
+        if t is None or t.id != transition_id:
+            return {"status": "stale_transition"}
+        if t.direction != "asleep" or self._state(HELPER)[0] != "on":
+            return {"status": "not_asleep"}
+        if self.a.now() - t.started > APPROVAL_WINDOW_S:
+            return {"status": "approval_expired"}
+        if "ac" in t.overrides:
+            return {"status": "manual_override"}      # a person already decided; never overwritten
+        if self.cooling is not None and self.cooling[0] is t and not self.cooling[1].done():
+            return {"status": "in_progress"}
+        step = t.steps.get("ac")
+        if step and step["outcome"] not in ("awaiting_approval", "not_confirmed"):
+            return {"status": "already_" + step["outcome"]}
+        state, attrs = self._state(AC)
+        unit = attrs.get("temperature_unit")
+        lo, hi = attrs.get("min_temp"), attrs.get("max_temp")
+        if (state in UNSET or "cool" not in (attrs.get("hvac_modes") or []) or (unit not in (None, "°F"))
+                or not isinstance(lo, (int, float)) or not isinstance(hi, (int, float)) or not lo <= COOL_TARGET_F <= hi):
+            t.step("ac", "cool_65", "unavailable", approved_by=user_id)
+            self._publish(t)
+            return {"status": "unavailable"}
+
+        def plan(state, attrs):
+            calls = []
+            if state != "cool":
+                calls.append(("climate", "set_hvac_mode", {"hvac_mode": "cool"}))
+            if attrs.get("temperature") != COOL_TARGET_F:
+                calls.append(("climate", "set_temperature", {"temperature": COOL_TARGET_F}))
+            return calls
+        approved_at = self.a.now()
+        task = self.a.create_task(self._command(t, "ac", "cool_65", plan,
+                                                lambda st, a: st == "cool" and a.get("temperature") == COOL_TARGET_F,
+                                                user_id=user_id, since=approved_at))
+        self.cooling = (t, task)
+        try:
+            # Shielded: if Home Assistant cancels the service call, the device sequence still
+            # completes and publishes its verified outcome. Only a newer transition cancels it.
+            outcome = await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if task.cancelled() and self.current is not t:
+                return {"status": "superseded"}       # e.g. Heru woke: the newer transition owns the AC
+            raise
+        finally:
+            if self.cooling is not None and self.cooling[1] is task:
+                self.cooling = None
+        if self.current is t and t.outcome not in ("in_progress", "superseded"):
+            t.outcome = self._summarize(t)
+            self._publish(t)
+        return {"status": outcome}
