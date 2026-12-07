@@ -3469,8 +3469,89 @@ def install_doorbell_once():
         LOG.warning("Doorbell script installation not verified: %s", type(exc).__name__)
 
 
+
+NURSERY_AWAKE_ID = "horus_nursery_nanit_awake_shutdown"
+NURSERY_AWAKE_ENTITY = "automation.horus_nursery_automatic_awake_shutdown"
+NURSERY_AWAKE_MARKER = "/data/horus_nursery_nanit_awake_shutdown.installed"
+NURSERY_STATUS = "sensor.horus_nanit_sleep_status"
+NURSERY_HELPER = "input_boolean.horus_heru_sleeping"
+NURSERY_AC = "climate.herus_room_herus_ac"
+NURSERY_HATCH = "media_player.herus_room_hatch_media_player"
+
+
+def nursery_awake_config():
+    """Only verified awake transitions, independent of the browser."""
+    def action(service, entity, data=None):
+        item = {"action": service, "target": {"entity_id": entity}, "continue_on_error": True}
+        if data is not None:
+            item["data"] = data
+        return item
+
+    def state(entity, value):
+        return {"condition": "state", "entity_id": entity, "state": value}
+
+    hatch_stop = action("media_player.media_stop", NURSERY_HATCH)
+    ac_off = action("climate.set_hvac_mode", NURSERY_AC, {"hvac_mode": "off"})
+    return {
+        "alias": "HORUS Nursery Automatic Awake Shutdown",
+        "description": "Owner-requested nursery shutdown on a verified Nanit awake transition. Explicit Hatch stop even if idle.",
+        "mode": "restart",
+        "triggers": [{"trigger": "state", "entity_id": NURSERY_STATUS, "to": "awake"}],
+        "conditions": [{"condition": "template", "value_template":
+            "{{ trigger is defined and trigger.from_state is not none and trigger.to_state is not none "
+            "and trigger.from_state.state not in ['unknown','unavailable','awake'] "
+            "and trigger.to_state.attributes.get('live_state_verified') == true }}"}],
+        "actions": [
+            {"parallel": [action("input_boolean.turn_off", NURSERY_HELPER), ac_off, hatch_stop]},
+            {"delay": "00:00:03"},
+            state(NURSERY_STATUS, "awake"), state(NURSERY_HELPER, "off"),
+            # Idle can be false telemetry. A second explicit stop is bounded to this transition.
+            {"parallel": [hatch_stop, {"if": [{"condition": "template", "value_template":
+                "{{ states('climate.herus_room_herus_ac') != 'off' }}"}], "then": [ac_off]}]},
+            {"action": "homeassistant.update_entity", "data": {"entity_id": [NURSERY_AC, NURSERY_HATCH]},
+             "continue_on_error": True},
+        ],
+    }
+
+
+def install_nursery_awake_once():
+    """Install only the fixed, requested automation; never overwrite edits or recreate deletion."""
+    if os.path.exists(NURSERY_AWAKE_MARKER):
+        return "already recorded"
+    path = "config/automation/config/" + NURSERY_AWAKE_ID
+    expected = nursery_awake_config()
+    current = schlage_api(path, missing=True)
+    def config(raw):
+        if not isinstance(raw, dict):
+            return None
+        value = raw.get("config", raw)
+        return {k: v for k, v in value.items() if k != "id"} if isinstance(value, dict) else None
+    if current is None:
+        if schlage_api("states/" + NURSERY_AWAKE_ENTITY, missing=True) is not None:
+            raise BridgeError("Nursery automation entity collision; preserved")
+        schlage_api(path, "POST", expected)
+    elif config(current) != expected:
+        raise BridgeError("Existing nursery automation differs; preserved")
+    if config(schlage_api(path, missing=True)) != expected:
+        raise BridgeError("Nursery automation configuration not verified")
+    for _ in range(5):
+        live = schlage_api("states/" + NURSERY_AWAKE_ENTITY, missing=True)
+        if isinstance(live, dict) and live.get("attributes", {}).get("id") == NURSERY_AWAKE_ID:
+            if live.get("state") != "on":
+                raise BridgeError("Nursery automation not enabled; preserve owner state")
+            with open(NURSERY_AWAKE_MARKER, "x", encoding="utf-8") as marker:
+                marker.write(NURSERY_AWAKE_ID)
+            return "installed and enabled"
+        time.sleep(1)
+    raise BridgeError("Nursery automation entity not verified")
+
+
 if __name__ == "__main__":
     LOG.setLevel(logging.INFO)
+    try:
+        LOG.info("HORUS nursery awake automation: %s", install_nursery_awake_once())
+    except Exception as exc:
+        LOG.warning("HORUS nursery awake automation not verified: %s", type(exc).__name__)
     try:
         LOG.info("HORUS Dad iPad battery migration: %s", device_reporting.migrate_dad_ipad(schlage_api, BridgeError, time.sleep))
     except Exception as exc:

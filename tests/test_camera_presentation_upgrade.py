@@ -136,7 +136,7 @@ class Pins(unittest.TestCase):
 
     def test_manifest_version_and_dockerfile(self):
         root = pathlib.Path(__file__).resolve().parents[1] / "horus_dashboard_manager"
-        self.assertIn("version: 0.3.75", (root / "config.yaml").read_text())
+        self.assertIn("version: 0.3.76", (root / "config.yaml").read_text())
         self.assertIn("COPY camera_presentation_upgrade.py /camera_presentation_upgrade.py", (root / "Dockerfile").read_text())
 
 
