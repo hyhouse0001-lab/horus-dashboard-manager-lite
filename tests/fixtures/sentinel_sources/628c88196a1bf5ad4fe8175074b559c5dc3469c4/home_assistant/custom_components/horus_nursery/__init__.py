@@ -189,7 +189,10 @@ async def async_setup(hass, config):
         user = await hass.auth.async_get_user(ctx.user_id)
         if user is None or not user.is_active:
             return
-        allowed = {e for e in ids if e == "all" or user.is_admin or user.permissions.check_entity(e, POLICY_CONTROL)}
+        # "all" reaches only the entities this person may control (HA skips the rest silently), so it is
+        # expanded to the managed devices and checked like any explicit target.
+        targets = (set(ids) - {"all"}) | ({HATCH, AC} if "all" in ids else set())
+        allowed = {e for e in targets if user.is_admin or user.permissions.check_entity(e, POLICY_CONTROL)}
         if allowed:
             ctl.on_service_call(domain, service, allowed, ctx.id, ctx.user_id, at=at)
 

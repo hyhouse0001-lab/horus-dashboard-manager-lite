@@ -266,6 +266,8 @@ class Controller:
                 held_since = None
             if now >= deadline and cand is None:     # a pending candidate is resolved before any retry
                 return False
+            if now >= deadline + 2 * SETTLE_S:      # hard cap: a device flapping faster than SETTLE_S
+                return False                         # never holds the lock or the transition open
             await self.a.sleep(POLL_S)
 
     async def _command(self, t, device, intended, plan, ok, user_id=None, since=None):

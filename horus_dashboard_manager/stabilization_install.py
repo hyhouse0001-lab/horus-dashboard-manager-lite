@@ -26,7 +26,7 @@ import nursery_no_tv_upgrade as prior_frontend
 import promotion_test_install as velocity
 import veritas_install as v
 
-REF = "527b988851d02c56fdf888f784b3f164122bb345"
+REF = "628c88196a1bf5ad4fe8175074b559c5dc3469c4"
 RELEASE_ID = "stabilization-ab@" + REF
 OPERATION = "stabilization_ab"
 BACKUP = Path("/data/horus-stabilization.before")
@@ -53,8 +53,8 @@ CHANGED = {
 }
 AFTER = {d: {**pins, **CHANGED[d]} for d, pins in BEFORE.items()}
 NURSERY_FILES = {
-    "__init__.py": ("e995fe57da1c8a68e50ca695265dd49b06d6d216", 11943),
-    "controller.py": ("284e1bfcdcd76db48ce8a30601cb2538aec2d935", 25612),
+    "__init__.py": ("d360cbc5dabbd1e563473d064b03a480d8e94f81", 12200),
+    "controller.py": ("fcb081c3222ae018a0abbc7014aa998c6dd48919", 25814),
     "reconcile.py": ("e2c4d11f2b175f38bab8601aa2133bc09a4d8404", 5260),
     "transition.py": ("d09e49ea35539cabf59b41b90614638f63575114", 2918),
     "manifest.json": ("205c399163c543340d59a4183041bccc577b0e62", 305),
