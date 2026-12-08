@@ -30,8 +30,11 @@ Contract
     transition cut off by a restart is reported as interrupted, never replayed.
 """
 import asyncio
+import logging
 
 from . import reconcile
+
+_LOG = logging.getLogger(__name__)
 from .transition import Transition, resolve_targets  # noqa: F401  (re-exported)
 
 HELPER = "input_boolean.horus_heru_sleeping"
@@ -355,13 +358,20 @@ class Controller:
                     jobs.append(self._hatch_stop(t))
                 else:
                     t.step("hatch", "stopped", "disabled")
-                await asyncio.gather(*jobs)
+                results = await asyncio.gather(*jobs, return_exceptions=True)   # one failure never orphans the other
+                if any(isinstance(r, Exception) for r in results):
+                    raise next(r for r in results if isinstance(r, Exception))
             else:
                 t.step("ac", "unchanged_until_approved", "awaiting_approval")
                 if self.hatch_enabled:
                     await self._hatch_start(t)
                 else:
                     t.step("hatch", "playing", "disabled")
+        except Exception:                               # an internal error is reported, never left in_progress
+            _LOG.exception("HORUS nursery transition %s failed internally", t.id)
+            for step in t.steps.values():
+                if step["outcome"] in ("pending", "in_progress"):
+                    step.update(outcome="not_confirmed", error="internal_error")
         except asyncio.CancelledError:
             if self.current is t and not t.superseded:
                 t.outcome = "interrupted"

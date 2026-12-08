@@ -180,7 +180,18 @@ async def async_setup(hass, config):
             _LOG.debug("HORUS nursery: could not resolve service targets", exc_info=True)
             return
         if ids:
-            ctl.on_service_call(domain, data.get("service"), ids, event.context.id, event.context.user_id)
+            # EVENT_CALL_SERVICE fires before Home Assistant checks the caller's permissions, so only
+            # targets this person may actually control count as their override (a refused call by a
+            # read-only user must never change HORUS's safety behaviour).
+            hass.async_create_task(attribute(domain, data.get("service"), ids, event.context, adapter.now()))
+
+    async def attribute(domain, service, ids, ctx, at):
+        user = await hass.auth.async_get_user(ctx.user_id)
+        if user is None or not user.is_active:
+            return
+        allowed = {e for e in ids if e == "all" or user.is_admin or user.permissions.check_entity(e, POLICY_CONTROL)}
+        if allowed:
+            ctl.on_service_call(domain, service, allowed, ctx.id, ctx.user_id, at=at)
 
     @callback
     def on_device(event):
@@ -213,8 +224,8 @@ async def async_setup(hass, config):
         tid = call.data.get("transition_id")
         if not isinstance(tid, str) or not 8 <= len(tid) <= 40:
             return {"status": "invalid"}
-        target = call.data.get("target_f")                 # the setpoint the person was shown, if sent
-        if target is not None and (isinstance(target, bool) or not isinstance(target, (int, float))):
+        target = call.data.get("target_f")                 # required: the setpoint the person was shown
+        if isinstance(target, bool) or not isinstance(target, (int, float)):
             return {"status": "invalid"}
         return await ctl.approve_cooling(tid, uid, target_f=target)
 
