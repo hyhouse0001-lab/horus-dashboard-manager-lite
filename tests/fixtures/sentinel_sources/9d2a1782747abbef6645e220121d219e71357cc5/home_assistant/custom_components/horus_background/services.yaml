@@ -1,0 +1,87 @@
+get_history:
+  name: Get background activity history
+  description: Read-only. Chronological ledger of motion events (source, HA receipt, HORUS decision, display per client) plus gallery and default-background records. Bounded pagination (limit <= 500; follow next_offset).
+  fields:
+    start: {description: "ISO-8601 or epoch seconds (default: end - hours)", example: "2026-12-03T20:00:00-05:00", selector: {text: {}}}
+    end: {description: "ISO-8601 or epoch seconds (default: now)", selector: {text: {}}}
+    hours: {description: "Window length when start is omitted (default 1, max 744)", selector: {number: {min: 0.25, max: 744, step: 0.25}}}
+    camera: {description: "Camera key filter (doorbell, back, side, drivel, driver, cellar, backhouse, fronthouse, heru, front)", selector: {text: {}}}
+    client: {description: "Client (device) id filter", selector: {text: {}}}
+    source: {description: "blink | heru | reolink", selector: {text: {}}}
+    synthetic: {description: "true = synthetic test events only; false = real events only; omit for both", selector: {boolean: {}}}
+    offset: {description: "Pagination offset", selector: {number: {min: 0, max: 100000}}}
+    limit: {description: "Page size (1-500, default 100)", selector: {number: {min: 1, max: 500}}}
+    include_backgrounds: {description: "Include gallery / default-restoration records (default true)", selector: {boolean: {}}}
+get_summary:
+  name: Get background activity summary
+  description: Read-only. Counts (source events, HA receipts, confirmed promotions, failures, suppressions, missing events), latency average/median/P95/max, clients and the last reconciliation.
+  fields:
+    start: {description: "ISO-8601 or epoch seconds", selector: {text: {}}}
+    end: {description: "ISO-8601 or epoch seconds", selector: {text: {}}}
+    hours: {description: "Window length (default 1, max 744)", selector: {number: {min: 0.25, max: 744, step: 0.25}}}
+    camera: {description: "Camera key filter", selector: {text: {}}}
+    client: {description: "Client id filter", selector: {text: {}}}
+get_reconciliation:
+  name: Get reconciliation result
+  description: Read-only. Latest (or given) reconciliation run with source coverage, findings (red/amber/gray/info) and incidents (new/ongoing/recovered). Paginated findings.
+  fields:
+    run_id: {description: "Run id (default latest)", selector: {number: {min: 1, max: 100000000}}}
+    severity: {description: "red | amber | gray | info", selector: {text: {}}}
+    offset: {description: "Findings offset", selector: {number: {min: 0, max: 100000}}}
+    limit: {description: "Findings page size (1-500)", selector: {number: {min: 1, max: 500}}}
+run_reconciliation:
+  name: Run reconciliation now
+  description: Administrator or system only. Reads the independent sources once (Blink cloud clip history, Nanit cloud events, Reolink recording index) and reconciles the window (default last hour). Never wakes or streams a camera.
+  fields:
+    start: {description: "ISO-8601 or epoch seconds", selector: {text: {}}}
+    end: {description: "ISO-8601 or epoch seconds", selector: {text: {}}}
+    hours: {description: "Window length (default 1, max 744)", selector: {number: {min: 0.25, max: 744, step: 0.25}}}
+report_display:
+  name: Report dashboard display telemetry
+  description: Used by HORUS dashboard clients only (heartbeat and background display episodes). Not for manual use.
+  fields:
+    client: {description: "{id, kind, layout, session, version, visible, home, connected}", selector: {object: {}}}
+    records: {description: "Up to 40 display episodes", selector: {object: {}}}
+    synthetic: {description: "Marks synthetic test telemetry", selector: {boolean: {}}}
+
+authorize_client:
+  name: Approve or revoke a display telemetry client
+  description: Administrator only. Approve a client that has already requested enrollment, after verifying the device, or revoke it. Does not grant admin privileges.
+  fields:
+    client_id: {required: true, selector: {text: {}}}
+    allow: {default: true, selector: {boolean: {}}}
+    method:
+      description: How device ownership was verified (required to approve)
+      selector: {select: {options: [on_device, attested]}}
+    user_id:
+      description: Optional. Must match the Home Assistant user that requested enrollment.
+      selector: {text: {}}
+    actor:
+      description: Optional label of the person approving (recorded in the audit history)
+      selector: {text: {}}
+forget_client:
+  name: Remove a pending or revoked telemetry client
+  description: Administrator only. Removes a stale or duplicate enrollment request. Approved clients must be revoked first.
+  fields:
+    client_id: {required: true, selector: {text: {}}}
+    actor: {selector: {text: {}}}
+get_client_requests:
+  name: List display telemetry clients
+  description: Administrator only. Pending, approved and revoked clients with device details, freshness, possible duplicates and the last 100 audit entries.
+enrollment_status:
+  name: Display telemetry enrollment status
+  description: Any signed-in dashboard. Returns authorized, pending, revoked or refused (enrollment queue full) for this client and records a bounded pending request. Never grants access.
+  fields:
+    client: {required: true, selector: {object: {}}}
+
+promotion_test:
+  name: Test Blink live background promotion
+  description: Administrator or trusted system only. Synthetic test of one Blink camera through the existing standby backdrop, no real motion notification. One active test, bounded expiry, genuine motion preempts. Cancel releases the test.
+  fields:
+    camera:
+      description: Camera key (required unless cancel is true)
+      selector: {select: {options: [doorbell, back, side, drivel, driver, cellar, backhouse, fronthouse]}}
+    cancel:
+      description: Cancel the current synthetic test
+      default: false
+      selector: {boolean: {}}
