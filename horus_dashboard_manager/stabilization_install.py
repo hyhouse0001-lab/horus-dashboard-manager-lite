@@ -26,7 +26,7 @@ import nursery_no_tv_upgrade as prior_frontend
 import promotion_test_install as velocity
 import veritas_install as v
 
-REF = "eee8aad6451c5499ff4f4bd76cafa86a9cf93f43"
+REF = "deadd3b4649d47fd490b2f3e9431953daf0e6218"
 RELEASE_ID = "stabilization-ab@" + REF
 OPERATION = "stabilization_ab"
 BACKUP = Path("/data/horus-stabilization.before")
