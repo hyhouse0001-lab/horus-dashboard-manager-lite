@@ -43,6 +43,7 @@ class Transition:
         self.steps = {}
         self.overrides = {}                   # device -> (time, service): attributed person commands
         self.external = {}                    # device -> (time, state): unattributed external changes
+        self.candidates = {}                  # device -> (state, since): external change not yet persistent
         self.superseded = False
         self.outcome = "in_progress"
         self.seq = 0

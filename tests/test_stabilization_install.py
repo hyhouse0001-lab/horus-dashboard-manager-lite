@@ -119,7 +119,7 @@ class StabilizationInstall(velocity_test.PromotionInstall):
                 raw = pinned_source(s.REF, s.SOURCES[d] + name)
                 self.assertEqual((s.hw.blob(raw), len(raw)), pin, d + "/" + name)
         self.assertEqual(pinned_source(s.REF, s.NURSERY_SOURCE + "configuration.fragment.yaml"), s.FRAGMENT)
-        self.assertEqual(s.ASSET["files"][0]["sha256"], "86cfc40a9fa5a2ad2343d882dcd7a284ee2246794a83c934eb7b37b657942fee")
+        self.assertEqual(s.ASSET["files"][0]["sha256"], "a68deed03238570f5eb0156ceafdc9b42de413e341ed94364180919154edc554")
         self.assertEqual(s.VERSIONS[s.NURSERY], "1.0.1")
         self.assertIn("transition.py", s.NURSERY_FILES)
         # Final round: every horus_nursery module at REF is pinned and installed (reconcile.py included).

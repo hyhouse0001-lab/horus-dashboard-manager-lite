@@ -343,6 +343,8 @@ class Ledger:
         now = _now() if now is None else now
         if not self._valid_id(client_id):
             raise ValueError("client_id required")
+        if not isinstance(allow, bool):              # never a revocation (or approval) by type coercion
+            raise ValueError("allow must be true or false")
         row = self.db.execute(ENROLL_JOIN + " WHERE a.client_id=?", (client_id,)).fetchone()
         if row is None:
             raise ValueError("No enrollment request from this client")

@@ -16,8 +16,26 @@ sent recently (by this or an earlier transition) could have produced exactly tha
 which case it is a delayed acknowledgment of HORUS. External intent stops HORUS retries for
 that device and is reported as `external_change`, never as a verified manual command.
 
+Only *unacknowledged* HORUS commands explain a state: once the device has been seen in the state
+a command produces, that command can no longer account for a later change to it (so a caregiver's
+app change shortly after an acknowledged HORUS command is still recognised as theirs). A candidate
+external change must also persist for the settle time before it is acted on (controller), so a
+brief cloud bounce or transient state is not mistaken for intent.
+
 Pure functions; no Home Assistant imports.
 """
+
+# Generic services that change a device the way a person would. Anything else in these domains
+# (homeassistant.update_entity / reload_config_entry, scene.create / delete) changes nothing.
+ATTRIBUTED = {"homeassistant": ("turn_on", "turn_off", "toggle"), "scene": ("turn_on", "apply")}
+
+# Momentary states that are never intent.
+TRANSIENT = ("buffering",)
+
+
+def attributed(domain, service, device_domain):
+    """True if a person's call of domain.service can change a device of device_domain."""
+    return domain == device_domain or service in ATTRIBUTED.get(domain, ())
 
 # States each HORUS step is trying to reach. None = HORUS is not driving the device (the AC
 # during an asleep transition is untouched until a caregiver approves cooling).
@@ -47,9 +65,24 @@ def produced_states(domain, service, data):
 
 
 def explained(effects, entity, state, now, window):
-    """effects: iterable of (entity, states, at). True if a HORUS command within `window`
-    seconds could have produced `state` on `entity` (a delayed acknowledgment)."""
-    return any(e == entity and state in states and now - at <= window for e, states, at in effects)
+    """effects: iterable of [entity, states, at, acked]. True if an unacknowledged HORUS command
+    within `window` seconds could have produced `state` on `entity` (a delayed acknowledgment)."""
+    return any(e == entity and state in states and now - at <= window and not acked
+               for e, states, at, acked in effects)
+
+
+def conflicting(effects, entity, intended, now, window):
+    """True while an unacknowledged HORUS command (e.g. a superseded transition's) that produces a
+    state outside `intended` may still land on `entity`: success cannot be claimed yet."""
+    return any(e == entity and states and not set(states) & set(intended or ()) and now - at <= window and not acked
+               for e, states, at, acked in effects)
+
+
+def observe(effects, entity, state):
+    """The device was seen in `state`: every HORUS command that produces it is now acknowledged."""
+    for eff in effects:
+        if eff[0] == entity and state in eff[1]:
+            eff[3] = True
 
 
 def classify(device, step, new_state, entity, effects, now, window):
@@ -57,7 +90,7 @@ def classify(device, step, new_state, entity, effects, now, window):
 
     Returns "ack" (moved to the intended state), "horus_echo" (a state some recent HORUS
     command produces), "external" (newer intent from outside HORUS) or "ignore"."""
-    if step is None or new_state in (None, "unknown", "unavailable"):
+    if step is None or new_state in (None, "unknown", "unavailable") or new_state in TRANSIENT:
         return "ignore"
     intended = INTENDED.get((device, step.get("intended")), ())
     if intended is None:

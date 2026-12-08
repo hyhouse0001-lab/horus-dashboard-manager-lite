@@ -3,6 +3,7 @@ approve_cooling:
   description: Only a person with Home Assistant control permission on the nursery AC (the climate commands also run under that person's own context). After the dashboard's "Turn on Heru's AC at 65°F in Cool mode?" confirmation, cools the nursery AC for the current asleep transition, verified against its reported state. Rejected if the transition is no longer current, Heru is no longer asleep, a person changed the AC manually meanwhile, or more than five minutes have passed.
   fields:
     transition_id: {required: true, selector: {text: {}}}
+    target_f: {required: false, description: "The cooling setpoint (°F) the person confirmed; refused (target_mismatch) unless it is the backend's setpoint.", selector: {number: {min: 50, max: 90}}}
 status:
   name: Nursery transition status
   description: Read-only. Current or last sleep transition with per-device intended and observed outcomes.

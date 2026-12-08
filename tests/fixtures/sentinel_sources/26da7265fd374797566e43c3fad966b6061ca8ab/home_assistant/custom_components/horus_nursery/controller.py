@@ -111,7 +111,7 @@ class Controller:
             return
         ids = set(entity_ids or ())
         for device, (entity, dom) in DEVICES.items():
-            if (entity in ids or "all" in ids) and domain in (dom, "homeassistant", "scene"):
+            if (entity in ids or "all" in ids) and reconcile.attributed(domain, service, dom):
                 t.overrides[device] = (self.a.now() if at is None else at, service)
                 s = t.steps.get(device)
                 if s and s["outcome"] in ("pending", "in_progress", "awaiting_approval"):
@@ -137,6 +137,13 @@ class Controller:
         if not live and not (s["outcome"] == "verified" and now - (t.finished or now) <= RECENT_S):
             return None
         verdict = reconcile.classify(device, s, new, entity, self.effects, now, RECENT_S)
+        if verdict in ("ack", "horus_echo"):
+            reconcile.observe(self.effects, entity, new)
+        if verdict == "external" and s["outcome"] in ("pending", "in_progress"):
+            # A step HORUS is still driving: only a change that persists (checked in _verify) stops it.
+            t.candidates[device] = (new, now)
+            return "candidate"
+        t.candidates.pop(device, None)
         if verdict == "external":
             self._external(t, device, s, new, now)
         elif verdict == "horus_echo" and s["outcome"] == "verified":
@@ -214,7 +221,7 @@ class Controller:
                 del self.our_contexts[old]
         self.last_cmd[data.get("entity_id")] = self.a.now()
         self.effects = [e for e in self.effects if self.a.now() - e[2] <= RECENT_S][-50:]
-        self.effects.append((data.get("entity_id"), reconcile.produced_states(domain, service, data), self.a.now()))
+        self.effects.append([data.get("entity_id"), reconcile.produced_states(domain, service, data), self.a.now(), False])
         try:
             await self.a.call(domain, service, data, ctx)
             return True
@@ -234,16 +241,27 @@ class Controller:
                 return None
             state, attrs = self._state(entity)
             now = self.a.now()
-            if state != prev and self.on_device_state(entity, prev, state) == "external":
-                return None                          # newer external intent: never reversed
+            if state != prev:
+                self.on_device_state(entity, prev, state)
             prev = state
+            cand = t.candidates.get(device)
+            if cand is not None and cand[0] != state:
+                t.candidates.pop(device, None)       # a bounce, not intent
+                cand = None
+            if cand is not None and now - cand[1] >= SETTLE_S:
+                t.candidates.pop(device, None)
+                self._external(t, device, t.steps[device], state, now)
+                return None                          # newer external intent: never reversed
             if ok(state, attrs):
                 held_since = now if held_since is None else held_since
+                intended = reconcile.INTENDED.get((device, t.steps[device].get("intended"))) or ()
                 if now - held_since >= SETTLE_S:
-                    return True
+                    if not reconcile.conflicting(self.effects, entity, intended, now, RECENT_S):
+                        return True
+                    t.steps[device]["waiting_for"] = "older_horus_command"   # out-of-order delivery possible
             else:
                 held_since = None
-            if now >= deadline:
+            if now >= deadline and cand is None:     # a pending candidate is resolved before any retry
                 return False
             await self.a.sleep(POLL_S)
 
@@ -280,6 +298,7 @@ class Controller:
                 verified = await self._verify(t, device, entity, ok, since)
                 s["observed"] = self._state(entity)[0]
                 if verified:
+                    s.pop("waiting_for", None)
                     s.update(outcome="verified", verified_by="reported_state",
                              evidence="unchanged_reported_state" if (not calls or ok(before, attrs)) else "state_change_observed")
                     break
@@ -367,12 +386,14 @@ class Controller:
         return "verified"
 
     # ------------------------------------------------------------------ cooling approval
-    async def approve_cooling(self, transition_id, user_id=None):
+    async def approve_cooling(self, transition_id, user_id=None, target_f=None):
         """A caregiver confirmed cooling for this exact asleep transition. The caller has
         already checked the person's control permission for the AC; the climate commands run
         under that person's own context so Home Assistant enforces it again."""
         if not user_id:
             return {"status": "unauthorized"}          # defence in depth: never an anonymous/system approval
+        if target_f is not None and target_f != COOL_TARGET_F:
+            return {"status": "target_mismatch"}       # the person confirmed a different setpoint: nothing sent
         t = self.current
         if t is None or t.id != transition_id:
             return {"status": "stale_transition"}

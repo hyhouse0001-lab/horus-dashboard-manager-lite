@@ -105,7 +105,9 @@ def scene_members(hass, domain, service, service_data, ids):
     attribute; scene.apply / scene.create carry their entities inline."""
     if domain != "scene":
         return ids
-    members = set(((service_data or {}).get("entities") or {}).keys()) if service in ("apply", "create") else set()
+    if service not in ("turn_on", "apply"):            # scene.create / delete / reload change no device
+        return []
+    members = set(((service_data or {}).get("entities") or {}).keys()) if service == "apply" else set()
     for sid in ids:
         st = hass.states.get(sid)
         if sid.startswith("scene.") and st is not None:
@@ -211,7 +213,10 @@ async def async_setup(hass, config):
         tid = call.data.get("transition_id")
         if not isinstance(tid, str) or not 8 <= len(tid) <= 40:
             return {"status": "invalid"}
-        return await ctl.approve_cooling(tid, uid)
+        target = call.data.get("target_f")                 # the setpoint the person was shown, if sent
+        if target is not None and (isinstance(target, bool) or not isinstance(target, (int, float))):
+            return {"status": "invalid"}
+        return await ctl.approve_cooling(tid, uid, target_f=target)
 
     async def status(call):
         # Same boundary as the entities it reports: a signed-in user needs read permission on both
