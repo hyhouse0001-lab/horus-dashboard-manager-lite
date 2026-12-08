@@ -144,7 +144,8 @@ class Controller:
             reconcile.observe(self.effects, entity, new)
         if verdict == "external" and s["outcome"] in ("pending", "in_progress"):
             # A step HORUS is still driving: only a change that persists (checked in _verify) stops it.
-            t.candidates[device] = (new, now)
+            if t.candidates.get(device, (None,))[0] != new:   # the poller and the listener see the same change:
+                t.candidates[device] = (new, now)              # keep its first-seen time, never restart the clock
             return "candidate"
         t.candidates.pop(device, None)
         if verdict == "external":
