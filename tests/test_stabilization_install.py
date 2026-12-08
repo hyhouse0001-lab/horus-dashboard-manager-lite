@@ -119,9 +119,15 @@ class StabilizationInstall(velocity_test.PromotionInstall):
                 raw = pinned_source(s.REF, s.SOURCES[d] + name)
                 self.assertEqual((s.hw.blob(raw), len(raw)), pin, d + "/" + name)
         self.assertEqual(pinned_source(s.REF, s.NURSERY_SOURCE + "configuration.fragment.yaml"), s.FRAGMENT)
-        self.assertEqual(s.ASSET["files"][0]["sha256"], "4c6044a1827395dec59b6f7de09e5ffbb8c28ecd04883655ba5b5751e82c5680")
+        self.assertEqual(s.ASSET["files"][0]["sha256"], "86cfc40a9fa5a2ad2343d882dcd7a284ee2246794a83c934eb7b37b657942fee")
         self.assertEqual(s.VERSIONS[s.NURSERY], "1.0.1")
         self.assertIn("transition.py", s.NURSERY_FILES)
+        # Final round: every horus_nursery module at REF is pinned and installed (reconcile.py included).
+        src = pathlib.Path(__file__).parent / "fixtures" / "sentinel_sources" / s.REF / s.NURSERY_SOURCE
+        self.assertEqual(set(s.NURSERY_FILES), {f.name for f in src.iterdir()} - {"configuration.fragment.yaml"})
+        for name, pin in s.NURSERY_FILES.items():
+            raw = pinned_source(s.REF, s.NURSERY_SOURCE + name)
+            self.assertEqual((s.hw.blob(raw), len(raw)), pin, name)
 
     def test_awake_automation_snapshot_then_restored_on_rollback(self):
         from test_nursery_authority import FakeHA, ORIGINAL

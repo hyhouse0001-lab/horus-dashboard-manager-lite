@@ -40,7 +40,8 @@ class Transition:
         self.started = now
         self.finished = None
         self.steps = {}
-        self.overrides = {}                   # device -> (time, service)
+        self.overrides = {}                   # device -> (time, service): attributed person commands
+        self.external = {}                    # device -> (time, state): unattributed external changes
         self.superseded = False
         self.outcome = "in_progress"
         self.seq = 0
@@ -54,4 +55,5 @@ class Transition:
         return {"generation": self.generation, "seq": self.seq, "transition_id": self.id, "direction": self.direction,
                 "source": self.source, "user_id": self.user_id, "requested_at": self.started,
                 "finished_at": self.finished, "outcome": self.outcome,
-                "steps": {k: dict(v) for k, v in self.steps.items()}, "overrides": sorted(self.overrides)}
+                "steps": {k: dict(v) for k, v in self.steps.items()}, "overrides": sorted(self.overrides),
+                "external": {k: v[1] for k, v in self.external.items()}}

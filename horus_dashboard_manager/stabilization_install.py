@@ -26,15 +26,15 @@ import nursery_no_tv_upgrade as prior_frontend
 import promotion_test_install as velocity
 import veritas_install as v
 
-REF = "644364b025cb76ddc34a8a412b2a5c28993a57b7"
+REF = "eee8aad6451c5499ff4f4bd76cafa86a9cf93f43"
 RELEASE_ID = "stabilization-ab@" + REF
 OPERATION = "stabilization_ab"
 BACKUP = Path("/data/horus-stabilization.before")
 NURSERY = "horus_nursery"
 NURSERY_SOURCE = "home_assistant/custom_components/horus_nursery/"
 FRAGMENT = b"horus_nursery:\n"
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 506336,
-    "sha256": "4c6044a1827395dec59b6f7de09e5ffbb8c28ecd04883655ba5b5751e82c5680", "register": True}]}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 507079,
+    "sha256": "86cfc40a9fa5a2ad2343d882dcd7a284ee2246794a83c934eb7b37b657942fee", "register": True}]}
 PRIOR = prior_frontend.ASSET["files"][0]
 
 BEFORE = velocity.AFTER                     # installed VELOCITY natives: blink 1.5.2, background 1.0.1
@@ -53,9 +53,10 @@ CHANGED = {
 }
 AFTER = {d: {**pins, **CHANGED[d]} for d, pins in BEFORE.items()}
 NURSERY_FILES = {
-    "__init__.py": ("37b8ea5c1fe7f2e28e3ba457f8f8bbe5984d6b73", 8841),
-    "controller.py": ("ec794b2c4505ba4192466718804d6b760233bccf", 19033),
-    "transition.py": ("b0a10cc1e6fe567d227ca3140682bb3264b3e8a4", 2431),
+    "__init__.py": ("774e3ec077ede80298068ceb56c549d6e957c1e5", 10267),
+    "controller.py": ("67669a5d6558f315b14cad0747cf7dccad8f75fc", 22095),
+    "reconcile.py": ("9896ce27b645219013979f0b137f559b13c46683", 3490),
+    "transition.py": ("7e498ef084a5521968d6e20c0aa970452c07da34", 2635),
     "manifest.json": ("205c399163c543340d59a4183041bccc577b0e62", 305),
     "services.yaml": ("a8b0cfa5c44790421a8d284129957c71c6c3d030", 773),
 }

@@ -17,7 +17,7 @@ import time
 
 from homeassistant.core import Context, CoreState, SupportsResponse, callback
 
-from .controller import AC, HATCH, HELPER, NANIT, Controller, resolve_targets
+from .controller import AC, COOL_TARGET_F, HATCH, HELPER, NANIT, Controller, resolve_targets
 
 DOMAIN = "horus_nursery"
 VERSION = "1.0.1"
@@ -78,7 +78,8 @@ class HassAdapter:
         nanit = self.hass.states.get(NANIT)
         helper = self.hass.states.get(HELPER)
         attrs = {"friendly_name": "HORUS Nursery Transition", "icon": "mdi:baby-face-outline",
-                 "component_version": VERSION, **{k: v for k, v in snap.items() if k != "outcome"},
+                 "component_version": VERSION, "cool_target_f": COOL_TARGET_F,
+                 **{k: v for k, v in snap.items() if k != "outcome"},
                  "effective_sleep_state": helper.state if helper is not None else None,
                  "nanit_status": nanit.state if nanit is not None else None,
                  "nanit_live_state_verified": (nanit.attributes.get("live_state_verified") is True) if nanit is not None else False}
@@ -94,6 +95,22 @@ class HassAdapter:
     def record_history(self, snap):
         self._history = (self._history + [snap])[-20:]
         self.history_store.async_delay_save(lambda: {"transitions": list(self._history)}, 5.0)
+
+
+def scene_members(hass, domain, service, service_data, ids):
+    """Entities a scene call will change: scene.turn_on expands each scene's `entity_id`
+    attribute; scene.apply / scene.create carry their entities inline."""
+    if domain != "scene":
+        return ids
+    members = set(((service_data or {}).get("entities") or {}).keys()) if service in ("apply", "create") else set()
+    for sid in ids:
+        st = hass.states.get(sid)
+        if sid.startswith("scene.") and st is not None:
+            members.update(m for m in (st.attributes.get("entity_id") or []) if isinstance(m, str))
+    return sorted(members)
+
+
+ATTRIBUTED_DOMAINS = ("media_player", "climate", "homeassistant", "scene")
 
 
 def targets_of(hass, service_data):
@@ -149,10 +166,11 @@ async def async_setup(hass, config):
     def on_call(event):
         data = event.data or {}
         domain = data.get("domain")
-        if domain not in ("media_player", "climate") or not event.context.user_id or ctl.current is None:
+        if domain not in ATTRIBUTED_DOMAINS or not event.context.user_id or ctl.current is None:
             return
         try:
-            ids = targets_of(hass, data.get("service_data") or {})
+            sd = data.get("service_data") or {}
+            ids = scene_members(hass, domain, data.get("service"), sd, targets_of(hass, sd))
         except Exception:                                # never break the event bus
             _LOG.debug("HORUS nursery: could not resolve service targets", exc_info=True)
             return
@@ -160,11 +178,21 @@ async def async_setup(hass, config):
             ctl.on_service_call(domain, data.get("service"), ids, event.context.id, event.context.user_id)
 
     @callback
+    def on_device(event):
+        # Unattributed changes (Hatch app, Hatch Alexa skill, buttons, vendor apps) are only
+        # visible as state; the controller reconciles them and never issues a command here.
+        old, new = event.data.get("old_state"), event.data.get("new_state")
+        ctl.on_device_state(event.data.get("entity_id"), old.state if old else None,
+                            new.state if new else None, context_id=event.context.id,
+                            user_id=event.context.user_id)
+
+    @callback
     def started(_event=None):
         # Restored states at startup are never transitions: listen only once HA is running.
         ctl.started = True
 
     async_track_state_change_event(hass, [HELPER], on_helper)
+    async_track_state_change_event(hass, [HATCH, AC], on_device)
     hass.bus.async_listen(EVENT_CALL_SERVICE, on_call)
     if hass.state == CoreState.running:
         started()

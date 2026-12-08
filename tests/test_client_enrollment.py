@@ -12,18 +12,18 @@ import manager
 
 # The four production rows observed December 7 (all pending), plus one revoked.
 ROWS = [
-    {"client_id": "kiosk-mx8e0qvn38hx", "user_id": "u1", "status": "pending", "kind": "kiosk", "origin": None,
+    {"client_id": "kiosk-zz00test0001", "user_id": "u1", "status": "pending", "kind": "kiosk", "origin": None,
      "first_requested": 1796500000, "last_requested": 1796600000, "possible_duplicates": []},
-    {"client_id": "iphone-4fdd6802840d", "user_id": "u1", "status": "pending", "kind": "iphone",
+    {"client_id": "iphone-zz00test0002", "user_id": "u1", "status": "pending", "kind": "iphone",
      "origin": "https://example.ui.nabu.casa", "platform": "iPhone", "app": "HA app",
-     "possible_duplicates": ["iphone-mx8ighyhhbzh"]},
-    {"client_id": "iphone-mx8ighyhhbzh", "user_id": "u1", "status": "pending", "kind": "iphone", "stale": True,
-     "possible_duplicates": ["iphone-4fdd6802840d"]},
-    {"client_id": "ipad-mx9k1whc0akk", "user_id": "u1", "status": "authorized", "kind": "ipad",
+     "possible_duplicates": ["iphone-zz00test0003"]},
+    {"client_id": "iphone-zz00test0003", "user_id": "u1", "status": "pending", "kind": "iphone", "stale": True,
+     "possible_duplicates": ["iphone-zz00test0002"]},
+    {"client_id": "ipad-zz00test0004", "user_id": "u1", "status": "authorized", "kind": "ipad",
      "approved_at": 1796600000, "approved_by": "Horus via Supervisor", "last_report_ok": 1796600100},
     {"client_id": "other-abc123", "user_id": "u1", "status": "revoked", "kind": "other", "revoked_at": 1796600000},
 ]
-AUDIT = [{"at": 1796600000, "client_id": "ipad-mx9k1whc0akk", "action": "approved", "actor": "Horus", "detail": "on_device"}]
+AUDIT = [{"at": 1796600000, "client_id": "ipad-zz00test0004", "action": "approved", "actor": "Horus", "detail": "on_device"}]
 
 
 def form(**kw):
@@ -42,7 +42,7 @@ class Render(unittest.TestCase):
         self.assertIn("No activity for 14 days", out)
         self.assertIn("one ID per address", out)
         self.assertIn("Audit history", out)
-        self.assertIn("approved ipad-mx9k1whc0akk by Horus (on_device)", out)
+        self.assertIn("approved ipad-zz00test0004 by Horus (on_device)", out)
         self.assertEqual(out.count('action="client-revoke"'), 1, "only the approved client can be revoked")
         self.assertEqual(out.count('action="client-forget"'), 4)
 
@@ -81,19 +81,19 @@ class Render(unittest.TestCase):
 
 class Parse(unittest.TestCase):
     def test_on_device_requires_the_device_itself(self):
-        cid = "kiosk-mx8e0qvn38hx"
+        cid = "kiosk-zz00test0001"
         with self.assertRaises(ce.EnrollmentError):
             ce.parse("/client-approve", form(client_id=cid, method="on_device", device=""))
         with self.assertRaises(ce.EnrollmentError):
-            ce.parse("/client-approve", form(client_id=cid, method="on_device", device="ipad-mx9k1whc0akk"))
+            ce.parse("/client-approve", form(client_id=cid, method="on_device", device="ipad-zz00test0004"))
         self.assertEqual(ce.parse("/client-approve", form(client_id=cid, method="on_device", device=cid)),
                          ("authorize_client", {"client_id": cid, "allow": True, "method": "on_device"}))
 
     def test_attested_requires_confirmation(self):
-        cid = "iphone-4fdd6802840d"
+        cid = "iphone-zz00test0002"
         with self.assertRaises(ce.EnrollmentError):
             ce.parse("/client-approve", form(client_id=cid, method="attested", confirm="000000"))
-        self.assertEqual(ce.parse("/client-approve", form(client_id=cid, method="attested", confirm="02840d"))[1]["method"], "attested")
+        self.assertEqual(ce.parse("/client-approve", form(client_id=cid, method="attested", confirm="st0002"))[1]["method"], "attested")
 
     def test_no_method_no_approval_and_bad_input(self):
         with self.assertRaises(ce.EnrollmentError):
@@ -135,7 +135,7 @@ class Handler(unittest.TestCase):
         self.assertIn(('<script nonce="' + nonce + '">').encode(), body)
 
     def test_post_approve_calls_service_with_actor(self):
-        cid = "kiosk-mx8e0qvn38hx"
+        cid = "kiosk-zz00test0001"
         body = urlencode({"csrf": manager.CSRF, "client_id": cid, "method": "on_device", "device": cid}).encode()
         h = self.handler("/client-approve", body, {"X-Remote-User-Display-Name": "Horus"})
         with patch.object(manager, "ha_service", return_value={"clients": [], "audit": []}) as svc:
@@ -145,7 +145,7 @@ class Handler(unittest.TestCase):
         self.assertEqual(h.respond.call_args.args[0], 200)
 
     def test_post_rejects_bad_csrf_and_unverified_device(self):
-        cid = "kiosk-mx8e0qvn38hx"
+        cid = "kiosk-zz00test0001"
         for fields in ({"csrf": "wrong", "client_id": cid, "method": "on_device", "device": cid},
                        {"csrf": manager.CSRF, "client_id": cid, "method": "on_device", "device": "ipad-x123"}):
             h = self.handler("/client-approve", urlencode(fields).encode())

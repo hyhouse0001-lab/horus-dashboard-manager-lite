@@ -31,6 +31,7 @@ Contract
 """
 import asyncio
 
+from . import reconcile
 from .transition import Transition, resolve_targets  # noqa: F401  (re-exported)
 
 HELPER = "input_boolean.horus_heru_sleeping"
@@ -72,6 +73,7 @@ class Controller:
         self.started = False                              # set once Home Assistant has fully started
         self.our_contexts = set()
         self.last_cmd = {}                                # entity -> time HORUS last commanded it
+        self.effects = []                                 # (entity, states a HORUS command can produce, at)
         self.locks = {d: asyncio.Lock() for d in DEVICES}
 
     # ------------------------------------------------------------------ events (event loop only)
@@ -109,13 +111,51 @@ class Controller:
             return
         ids = set(entity_ids or ())
         for device, (entity, dom) in DEVICES.items():
-            if entity in ids and domain == dom:
+            if entity in ids and domain in (dom, "homeassistant", "scene"):
                 t.overrides[device] = (self.a.now() if at is None else at, service)
                 s = t.steps.get(device)
                 if s and s["outcome"] in ("pending", "in_progress", "awaiting_approval"):
                     s["outcome"] = "manual_override"
                     s["override"] = service
                 self._publish(t)
+
+    def on_device_state(self, entity, old, new, context_id=None, user_id=None):
+        """A state change of a managed device with no HORUS context. Attributed person commands are
+        already overrides; anything else is reconciled (reconcile.classify): a change away from
+        HORUS's intent that no recent HORUS command explains is newer external intent."""
+        t = self.current
+        device = {HATCH: "hatch", AC: "ac"}.get(entity)
+        if t is None or device is None or old == new or old in UNSET or context_id in self.our_contexts:
+            return None
+        if device in t.overrides:
+            return "attributed"
+        s = t.steps.get(device)
+        if s is None:
+            return None
+        now = self.a.now()
+        live = s["outcome"] in ("pending", "in_progress", "awaiting_approval")
+        if not live and not (s["outcome"] == "verified" and now - (t.finished or now) <= RECENT_S):
+            return None
+        verdict = reconcile.classify(device, s, new, entity, self.effects, now, RECENT_S)
+        if verdict == "external":
+            self._external(t, device, s, new, now)
+        elif verdict == "horus_echo" and s["outcome"] == "verified":
+            # An older, superseded HORUS command landed after this step verified (out-of-order cloud
+            # delivery). Never left as a false success; never "corrected" automatically either, since a
+            # person using the vendor app at the same moment would look identical.
+            s.update(outcome="not_confirmed", reverted={"state": new, "at": now, "cause": "late_horus_command"})
+            if t.outcome not in ("in_progress", "superseded", "interrupted"):
+                t.outcome = self._summarize(t)
+            self._publish(t)
+        return verdict
+
+    def _external(self, t, device, s, state, now):
+        t.external[device] = (now, state)
+        if s["outcome"] in ("pending", "in_progress", "awaiting_approval"):
+            s.update(outcome="external_change", external_state=state)
+        else:
+            s["changed_after"] = {"state": state, "at": now}
+        self._publish(t)
 
     def interrupted(self, saved):
         """Startup: the persisted current record; if it was in progress a restart cut it off."""
@@ -151,7 +191,7 @@ class Controller:
             return False
         if device is None:
             return True
-        ov = t.overrides.get(device)
+        ov = t.overrides.get(device) or t.external.get(device)
         return ov is None or (since is not None and ov[0] < since)
 
     def _state(self, entity):
@@ -168,6 +208,8 @@ class Controller:
         if len(self.our_contexts) > 400:
             self.our_contexts = set(list(self.our_contexts)[-200:])
         self.last_cmd[data.get("entity_id")] = self.a.now()
+        self.effects = [e for e in self.effects if self.a.now() - e[2] <= RECENT_S][-50:]
+        self.effects.append((data.get("entity_id"), reconcile.produced_states(domain, service, data), self.a.now()))
         try:
             await self.a.call(domain, service, data, ctx)
             return True
@@ -181,11 +223,15 @@ class Controller:
         expected state at (or after) the deadline is not verification."""
         deadline = self.a.now() + VERIFY_S
         held_since = None
+        prev = self._state(entity)[0]
         while True:
             if not self._alive(t, device, since):
                 return None
             state, attrs = self._state(entity)
             now = self.a.now()
+            if state != prev and self.on_device_state(entity, prev, state) == "external":
+                return None                          # newer external intent: never reversed
+            prev = state
             if ok(state, attrs):
                 held_since = now if held_since is None else held_since
                 if now - held_since >= SETTLE_S:
@@ -234,7 +280,8 @@ class Controller:
                     break
         if s["outcome"] == "in_progress":
             s["outcome"] = ("superseded" if t.superseded or self.current is not t else
-                            "manual_override" if device in t.overrides else "not_confirmed")
+                            "manual_override" if device in t.overrides else
+                            "external_change" if device in t.external else "not_confirmed")
         self._publish(t)
         return s["outcome"]
 
@@ -310,6 +357,8 @@ class Controller:
             return "failed" if not any(o == "verified" for o in outcomes) else "partial"
         if any(o == "manual_override" for o in outcomes):
             return "overridden"
+        if any(o == "external_change" for o in outcomes):
+            return "external_change"
         return "verified"
 
     # ------------------------------------------------------------------ cooling approval
@@ -328,6 +377,8 @@ class Controller:
             return {"status": "approval_expired"}
         if "ac" in t.overrides:
             return {"status": "manual_override"}      # a person already decided; never overwritten
+        if "ac" in t.external:
+            return {"status": "external_change"}      # the AC changed outside HORUS: a newer decision wins
         if self.cooling is not None and self.cooling[0] is t and not self.cooling[1].done():
             return {"status": "in_progress"}
         step = t.steps.get("ac")
