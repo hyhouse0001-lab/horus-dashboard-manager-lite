@@ -70,7 +70,7 @@ get_client_requests:
   description: Administrator only. Pending, approved and revoked clients with device details, freshness, possible duplicates and the last 100 audit entries.
 enrollment_status:
   name: Display telemetry enrollment status
-  description: Any signed-in dashboard. Returns authorized, pending or revoked for this client and records a bounded pending request. Never grants access.
+  description: Any signed-in dashboard. Returns authorized, pending, revoked or refused (enrollment queue full) for this client and records a bounded pending request. Never grants access.
   fields:
     client: {required: true, selector: {object: {}}}
 

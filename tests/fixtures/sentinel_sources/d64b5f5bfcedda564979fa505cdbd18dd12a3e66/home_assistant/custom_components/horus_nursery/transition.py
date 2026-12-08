@@ -9,7 +9,8 @@ def resolve_targets(service_data, device_entities, area_entities):
     """Entity ids a service call touches, whichever target selector it used.
 
     device_entities(device_id) / area_entities(area_id) -> iterable of entity ids
-    (area lookup must include entities of devices in that area). "all" matches all."""
+    (area lookup must include entities of devices in that area). HA's "all" (entity_id, device_id or
+    area_id) is returned as the literal "all", which the controller treats as matching every device."""
     out = set()
     sd = service_data if isinstance(service_data, dict) else {}
 
@@ -23,9 +24,9 @@ def resolve_targets(service_data, device_entities, area_entities):
     for e in items("entity_id"):
         out.add(e)
     for d in items("device_id"):
-        out.update(device_entities(d) or ())
+        out.update(("all",) if d == "all" else device_entities(d) or ())
     for a in items("area_id"):
-        out.update(area_entities(a) or ())
+        out.update(("all",) if a == "all" else area_entities(a) or ())
     return out
 
 

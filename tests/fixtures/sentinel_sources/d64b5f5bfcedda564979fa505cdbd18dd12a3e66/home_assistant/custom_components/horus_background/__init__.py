@@ -147,7 +147,9 @@ async def async_setup(hass, config):
         status = await v.run(lambda: v.ledger.request_enrollment(client.get("id"), uid, client))
         if status == "user_mismatch":
             status = "pending"
-        return {"schema": "horus_veritas_enrollment_v1", "client_id": client.get("id"), "status": status}
+        cid = client.get("id")
+        return {"schema": "horus_veritas_enrollment_v1", "client_id": cid if isinstance(cid, str) and status != "invalid" else None,
+                "status": status}
 
     async def report_display(call):
         # Authenticated is not the same as trusted: explicitly enroll each device/user.

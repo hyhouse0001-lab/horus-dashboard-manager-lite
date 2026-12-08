@@ -1766,6 +1766,9 @@ class Watcher:
         if self.dot_report_timer is not None:
             self.dot_report_timer.cancel()
             self.dot_report_timer = None
+        if self.playback_health_timer is not None:     # never publishes after shutdown
+            self.playback_health_timer.cancel()
+            self.playback_health_timer = None
         STREAM_LOG.removeHandler(self.handler)
         for name in API_LOGGERS:
             logging.getLogger(name).removeHandler(self.api_handler)

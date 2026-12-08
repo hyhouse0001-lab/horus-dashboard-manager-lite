@@ -71,7 +71,7 @@ class Controller:
         self.task = None
         self.cooling = None                               # (transition, task) for one in-flight approval
         self.started = False                              # set once Home Assistant has fully started
-        self.our_contexts = set()
+        self.our_contexts = {}                            # context id -> None, insertion-ordered (oldest first)
         self.last_cmd = {}                                # entity -> time HORUS last commanded it
         self.effects = []                                 # (entity, states a HORUS command can produce, at)
         self.locks = {d: asyncio.Lock() for d in DEVICES}
@@ -111,7 +111,7 @@ class Controller:
             return
         ids = set(entity_ids or ())
         for device, (entity, dom) in DEVICES.items():
-            if entity in ids and domain in (dom, "homeassistant", "scene"):
+            if (entity in ids or "all" in ids) and domain in (dom, "homeassistant", "scene"):
                 t.overrides[device] = (self.a.now() if at is None else at, service)
                 s = t.steps.get(device)
                 if s and s["outcome"] in ("pending", "in_progress", "awaiting_approval"):
@@ -163,6 +163,10 @@ class Controller:
             saved = {**saved, "outcome": "interrupted", "finished_at": self.a.now(), "seq": int(saved.get("seq") or 0) + 1}
             saved["steps"] = {k: {**s, "outcome": "interrupted" if s.get("outcome") in ("pending", "in_progress") else s.get("outcome")}
                               for k, s in (saved.get("steps") or {}).items()}
+        if isinstance(saved, dict):
+            # An approval prompt cannot outlive the transition it belonged to (approval now answers stale_transition).
+            saved["steps"] = {k: {**s, "outcome": "expired"} if s.get("outcome") == "awaiting_approval" else s
+                              for k, s in (saved.get("steps") or {}).items()}
         self.last = saved if isinstance(saved, dict) else None
         if self.last:
             self.generation = int(self.last.get("generation") or 0)
@@ -204,9 +208,10 @@ class Controller:
 
     async def _call(self, domain, service, data, user_id=None):
         ctx = self.a.new_context(user_id)
-        self.our_contexts.add(ctx)
-        if len(self.our_contexts) > 400:
-            self.our_contexts = set(list(self.our_contexts)[-200:])
+        self.our_contexts[ctx] = None
+        if len(self.our_contexts) > 400:                  # drop the oldest only; the newest (in flight) always stay
+            for old in list(self.our_contexts)[:200]:
+                del self.our_contexts[old]
         self.last_cmd[data.get("entity_id")] = self.a.now()
         self.effects = [e for e in self.effects if self.a.now() - e[2] <= RECENT_S][-50:]
         self.effects.append((data.get("entity_id"), reconcile.produced_states(domain, service, data), self.a.now()))
@@ -385,9 +390,10 @@ class Controller:
         if step and step["outcome"] not in ("awaiting_approval", "not_confirmed"):
             return {"status": "already_" + step["outcome"]}
         state, attrs = self._state(AC)
-        unit = attrs.get("temperature_unit")
+        # Climate state attributes are in HA's configured unit system and normally carry no unit.
+        unit = attrs.get("temperature_unit") or getattr(self.a, "temperature_unit", lambda: None)()
         lo, hi = attrs.get("min_temp"), attrs.get("max_temp")
-        if (state in UNSET or "cool" not in (attrs.get("hvac_modes") or []) or (unit not in (None, "°F"))
+        if (state in UNSET or "cool" not in (attrs.get("hvac_modes") or []) or (unit != "°F")
                 or not isinstance(lo, (int, float)) or not isinstance(hi, (int, float)) or not lo <= COOL_TARGET_F <= hi):
             t.step("ac", "cool_65", "unavailable", approved_by=user_id)
             self._publish(t)
@@ -414,8 +420,13 @@ class Controller:
                 return {"status": "superseded"}       # e.g. Heru woke: the newer transition owns the AC
             raise
         finally:
-            if self.cooling is not None and self.cooling[1] is task:
+            # A cancelled service call leaves the shielded task running: keep it tracked (so a newer
+            # transition can still cancel it) until it actually finishes.
+            if task.done() and self.cooling is not None and self.cooling[1] is task:
                 self.cooling = None
+            elif not task.done():
+                task.add_done_callback(lambda _t: setattr(self, "cooling", None)
+                                       if self.cooling is not None and self.cooling[1] is _t else None)
         if self.current is t and t.outcome not in ("in_progress", "superseded"):
             t.outcome = self._summarize(t)
             self._publish(t)

@@ -70,6 +70,9 @@ class HassAdapter:
     def now(self):
         return time.time()
 
+    def temperature_unit(self):
+        return self.hass.config.units.temperature_unit
+
     async def sleep(self, seconds):
         import asyncio
         await asyncio.sleep(seconds)
@@ -130,7 +133,7 @@ def targets_of(hass, service_data):
 
 
 async def async_setup(hass, config):
-    from homeassistant.auth.permissions.const import POLICY_CONTROL
+    from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
     from homeassistant.const import EVENT_CALL_SERVICE, EVENT_HOMEASSISTANT_STARTED
     from homeassistant.exceptions import Unauthorized
     from homeassistant.helpers.event import async_track_state_change_event
@@ -149,7 +152,7 @@ async def async_setup(hass, config):
         ctl.history = list(adapter._history)
         ctl.interrupted(await store.async_load())
     except Exception:
-        _LOG.warning("HORUS nursery: previous transition record unreadable; starting clean")
+        _LOG.warning("HORUS nursery: previous transition record unreadable; starting clean", exc_info=True)
     if ctl.last is None:
         adapter.publish({"outcome": "idle", "generation": 0, "seq": 0, "transition_id": None, "direction": None, "steps": {}})
 
@@ -211,6 +214,14 @@ async def async_setup(hass, config):
         return await ctl.approve_cooling(tid, uid)
 
     async def status(call):
+        # Same boundary as the entities it reports: a signed-in user needs read permission on both
+        # nursery devices (automations and the supervisor, with no user, keep access).
+        uid = call.context.user_id
+        if uid:
+            user = await hass.auth.async_get_user(uid)
+            if user is None or not user.is_active or not all(
+                    user.permissions.check_entity(e, POLICY_READ) for e in (HATCH, AC)):
+                raise Unauthorized(context=call.context, permission=POLICY_READ)
         cur = ctl.current.snapshot() if ctl.current is not None else ctl.last
         return {"version": VERSION, "transition": cur, "history": ctl.history[-10:],
                 "hatch": adapter.state(HATCH), "ac": adapter.state(AC)}

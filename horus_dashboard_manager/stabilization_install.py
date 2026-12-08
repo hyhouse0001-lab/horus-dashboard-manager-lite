@@ -26,7 +26,7 @@ import nursery_no_tv_upgrade as prior_frontend
 import promotion_test_install as velocity
 import veritas_install as v
 
-REF = "deadd3b4649d47fd490b2f3e9431953daf0e6218"
+REF = "d64b5f5bfcedda564979fa505cdbd18dd12a3e66"
 RELEASE_ID = "stabilization-ab@" + REF
 OPERATION = "stabilization_ab"
 BACKUP = Path("/data/horus-stabilization.before")
@@ -40,23 +40,23 @@ PRIOR = prior_frontend.ASSET["files"][0]
 BEFORE = velocity.AFTER                     # installed VELOCITY natives: blink 1.5.2, background 1.0.1
 CHANGED = {
     hw.BLINK: {
-        "__init__.py": ("5f1ec8e695673cf5e698494619296d334b872d0a", 112925),
+        "__init__.py": ("a67532571e79e07a66528b03ce108b51a485ba45", 113107),
         "manifest.json": ("3f0f80485f6cecbef64de78d3e8f5e91ca9dab68", 325),
         "services.yaml": ("ae3270373647700b1e00ed8bb3eceaf99eb12535", 3984),
-        "veritas.py": ("da3f43e7660d83de300c8943edd159bd9d9f371b", 65518),
+        "veritas.py": ("c312180b5641b153c77d9789d9464419043519fb", 68667),
     },
     v.BACKGROUND: {
-        "__init__.py": ("0bfacedafa9da513f9fb4fe0e3b419dfcd33e1da", 10116),
+        "__init__.py": ("27233e72bdee82080f16d5d42b368feb680c910e", 10208),
         "manifest.json": ("154be0a19bca8a47de5e8443fbfc0c236655422b", 248),
-        "services.yaml": ("20d67ccd548e560f9579c398c2ad01e7a14c9d01", 5852),
+        "services.yaml": ("5dd3f5f0dc94497c7aed2e22fc7fea60c19a394d", 5885),
     },
 }
 AFTER = {d: {**pins, **CHANGED[d]} for d, pins in BEFORE.items()}
 NURSERY_FILES = {
-    "__init__.py": ("774e3ec077ede80298068ceb56c549d6e957c1e5", 10267),
-    "controller.py": ("67669a5d6558f315b14cad0747cf7dccad8f75fc", 22095),
+    "__init__.py": ("096d061dcac83aa5484e85cd8703ed0e9ea56be2", 10907),
+    "controller.py": ("bedf92942aa7bfc725beb9839958377e2e6fa794", 23195),
     "reconcile.py": ("9896ce27b645219013979f0b137f559b13c46683", 3490),
-    "transition.py": ("7e498ef084a5521968d6e20c0aa970452c07da34", 2635),
+    "transition.py": ("006dc2c76d6cd47a4d44807dcf7dbb9dfdc575c8", 2809),
     "manifest.json": ("205c399163c543340d59a4183041bccc577b0e62", 305),
     "services.yaml": ("a8b0cfa5c44790421a8d284129957c71c6c3d030", 773),
 }
