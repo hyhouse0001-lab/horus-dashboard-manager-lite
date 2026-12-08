@@ -38,6 +38,7 @@ LATENCY_LIMIT_S = {"blink": 45.0, "heru": 3.0, "reolink": 10.0}
 PAGE_MAX = 500
 SOURCES = ("blink", "heru", "reolink")
 CLIENT_KINDS = ("kiosk", "iphone", "ipad", "other")
+CLIENT_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
 PENDING_MAX = 100              # bounded untrusted enrollment requests (all users)
 PENDING_PER_USER = 10          # one HA user cannot exhaust the global cap
 REQUEST_TOUCH_S = 60.0         # at most one last-requested write per client per minute
@@ -255,7 +256,9 @@ class Ledger:
 
     @staticmethod
     def _valid_id(client_id):
-        return isinstance(client_id, str) and 4 <= len(client_id) <= 64 and all(c.isalnum() or c == "-" for c in client_id)
+        # ASCII letters, digits, '-', '_' and '.' (every id 1.0.1 frontends generate, and any legacy
+        # id with '_' or '.'), 4-64 characters. Never slashes, spaces, quotes or control characters.
+        return isinstance(client_id, str) and 4 <= len(client_id) <= 64 and all(c in CLIENT_ID_CHARS for c in client_id)
 
     def client_status(self, client_id, user_id):
         """Read-only trust decision: never inserts or updates anything (safe for any caller).
@@ -289,32 +292,8 @@ class Ledger:
             return "invalid"
         meta = self._client_meta(client)
         if status == "unknown":
-            pending = ("SELECT COUNT(*) FROM client_authorizations a LEFT JOIN client_enrollment e ON e.client_id=a.client_id"
-                       " WHERE a.authorized=0 AND e.revoked_at IS NULL")
-            total = self.db.execute(pending).fetchone()[0]
-            mine = self.db.execute(pending + " AND a.user_id=?", (user_id,)).fetchone()[0]
-            if total >= PENDING_MAX or mine >= PENDING_PER_USER:
-                # Refused: nothing stored, nothing evicted, never trusted. The device is told "refused"
-                # (it keeps re-asking on its bounded schedule) and the administrator sees the refusal
-                # (get_client_requests "refused"). Bookkeeping is throttled per client.
-                last = self.refused_requests()["last"] or {}
-                if last.get("client_id") != client_id or not isinstance(last.get("at"), (int, float)) \
-                        or not 0 <= now - last["at"] < REQUEST_TOUCH_S:
-                    with self._tx():
-                        self.db.execute("INSERT INTO meta(k,v) VALUES('refused_requests','1') ON CONFLICT(k) DO UPDATE SET"
-                                        " v=CAST(CAST(v AS INTEGER)+1 AS TEXT)")
-                        self.db.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('last_refused', ?)",
-                                        (json.dumps({"client_id": client_id, "user_id": user_id, "at": now,
-                                                     "reason": "global_cap" if total >= PENDING_MAX else "user_cap"}),))
-                return "refused"
-            with self._tx():
-                self.db.execute("INSERT INTO client_authorizations(client_id,user_id,authorized,last_requested) VALUES(?,?,0,?)",
-                                (client_id, user_id, now))
-                self.db.execute("INSERT OR REPLACE INTO client_enrollment(client_id,first_requested,request_count,kind,origin,"
-                                "platform,app,version) VALUES(?,?,1,?,?,?,?,?)",
-                                (client_id, now, meta["kind"], meta["origin"], meta["platform"], meta["app"], meta["version"]))
-                self._audit(client_id, "requested", user_id, meta["origin"], now)
-            return "pending"
+            with self._tx():                               # cap check and insert are one atomic step
+                return self._new_request(client_id, user_id, meta, now)
         if status == "user_mismatch":
             return "user_mismatch"          # a different HA user can never inherit or refresh an enrollment
         row = self.db.execute("SELECT last_requested FROM client_authorizations WHERE client_id=?", (client_id,)).fetchone()
@@ -329,6 +308,32 @@ class Ledger:
                     " origin=COALESCE(?,origin), platform=COALESCE(?,platform), app=COALESCE(?,app), version=COALESCE(?,version)"
                     " WHERE client_id=?", (meta["kind"], meta["origin"], meta["platform"], meta["app"], meta["version"], client_id))
         return status
+
+    def _new_request(self, client_id, user_id, meta, now):
+        pending = ("SELECT COUNT(*) FROM client_authorizations a LEFT JOIN client_enrollment e ON e.client_id=a.client_id"
+                   " WHERE a.authorized=0 AND e.revoked_at IS NULL")
+        total = self.db.execute(pending).fetchone()[0]
+        mine = self.db.execute(pending + " AND a.user_id=?", (user_id,)).fetchone()[0]
+        if total >= PENDING_MAX or mine >= PENDING_PER_USER:
+            # Refused: nothing stored, nothing evicted, never trusted. The device is told "refused"
+            # (it keeps re-asking on its bounded schedule) and the administrator sees the refusal
+            # (get_client_requests "refused"). Bookkeeping is throttled per client.
+            last = self.refused_requests()["last"] or {}
+            if last.get("client_id") != client_id or not isinstance(last.get("at"), (int, float)) \
+                    or not 0 <= now - last["at"] < REQUEST_TOUCH_S:
+                self.db.execute("INSERT INTO meta(k,v) VALUES('refused_requests','1') ON CONFLICT(k) DO UPDATE SET"
+                                " v=CAST(CAST(v AS INTEGER)+1 AS TEXT)")
+                self.db.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('last_refused', ?)",
+                                (json.dumps({"client_id": client_id, "user_id": user_id, "at": now,
+                                             "reason": "global_cap" if total >= PENDING_MAX else "user_cap"}),))
+            return "refused"
+        self.db.execute("INSERT INTO client_authorizations(client_id,user_id,authorized,last_requested) VALUES(?,?,0,?)",
+                        (client_id, user_id, now))
+        self.db.execute("INSERT OR REPLACE INTO client_enrollment(client_id,first_requested,request_count,kind,origin,"
+                        "platform,app,version) VALUES(?,?,1,?,?,?,?,?)",
+                        (client_id, now, meta["kind"], meta["origin"], meta["platform"], meta["app"], meta["version"]))
+        self._audit(client_id, "requested", user_id, meta["origin"], now)
+        return "pending"
 
     def client_authorized(self, client_id, user_id, now=None):
         """Backward-compatible boolean gate used by report_display. Read-only (review R2):

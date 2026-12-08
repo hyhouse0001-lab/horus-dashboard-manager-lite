@@ -26,15 +26,15 @@ import nursery_no_tv_upgrade as prior_frontend
 import promotion_test_install as velocity
 import veritas_install as v
 
-REF = "26da7265fd374797566e43c3fad966b6061ca8ab"
+REF = "d2dc3c049552d63f69eebe9f062a2a22bc34e6e3"
 RELEASE_ID = "stabilization-ab@" + REF
 OPERATION = "stabilization_ab"
 BACKUP = Path("/data/horus-stabilization.before")
 NURSERY = "horus_nursery"
 NURSERY_SOURCE = "home_assistant/custom_components/horus_nursery/"
 FRAGMENT = b"horus_nursery:\n"
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 507706,
-    "sha256": "a68deed03238570f5eb0156ceafdc9b42de413e341ed94364180919154edc554", "register": True}]}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 507662,
+    "sha256": "ab6b6424c73ba242f891c5c1d0a7cb131ee90f75b86cd7f58f8c22e82df9f4de", "register": True}]}
 PRIOR = prior_frontend.ASSET["files"][0]
 
 BEFORE = velocity.AFTER                     # installed VELOCITY natives: blink 1.5.2, background 1.0.1
@@ -43,7 +43,7 @@ CHANGED = {
         "__init__.py": ("a67532571e79e07a66528b03ce108b51a485ba45", 113107),
         "manifest.json": ("3f0f80485f6cecbef64de78d3e8f5e91ca9dab68", 325),
         "services.yaml": ("ae3270373647700b1e00ed8bb3eceaf99eb12535", 3984),
-        "veritas.py": ("ee9173faaad13427510e416d9d106a99e05d669d", 68832),
+        "veritas.py": ("54783bf2b948d38c85447019cbd4589434f47cfa", 69156),
     },
     v.BACKGROUND: {
         "__init__.py": ("27233e72bdee82080f16d5d42b368feb680c910e", 10208),
@@ -54,7 +54,7 @@ CHANGED = {
 AFTER = {d: {**pins, **CHANGED[d]} for d, pins in BEFORE.items()}
 NURSERY_FILES = {
     "__init__.py": ("02e54eebec89a0e3ba690c76acb7d7970ca5b9c4", 11282),
-    "controller.py": ("455001e87ca15513e2adb7354a663b9303f281ec", 24607),
+    "controller.py": ("2fe24f6c125e0141eeca0e601cd28b19eabd7a68", 24958),
     "reconcile.py": ("e2c4d11f2b175f38bab8601aa2133bc09a4d8404", 5260),
     "transition.py": ("d09e49ea35539cabf59b41b90614638f63575114", 2918),
     "manifest.json": ("205c399163c543340d59a4183041bccc577b0e62", 305),

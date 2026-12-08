@@ -383,6 +383,10 @@ class Controller:
             return "overridden"
         if any(o == "external_change" for o in outcomes):
             return "external_change"
+        if any(o in ("pending", "in_progress") for o in outcomes):
+            return "in_progress"                       # e.g. approved cooling still verifying; re-summarized when done
+        if any(o == "awaiting_approval" for o in outcomes):
+            return "awaiting_approval"                 # never "verified" while the AC decision is open
         return "verified"
 
     # ------------------------------------------------------------------ cooling approval
