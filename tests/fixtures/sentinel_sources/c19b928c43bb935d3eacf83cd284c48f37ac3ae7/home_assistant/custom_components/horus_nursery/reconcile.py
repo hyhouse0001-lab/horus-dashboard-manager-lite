@@ -79,9 +79,16 @@ def conflicting(effects, entity, intended, now, window):
 
 
 def observe(effects, entity, state):
-    """The device was seen in `state`: every HORUS command that produces it is now acknowledged."""
+    """The device was seen in `state`: every HORUS command that produces it is now acknowledged, and so
+    is every older HORUS command to that device — once a newer command is seen applied, an older one
+    can no longer excuse a later change (a caregiver's vendor-app change is then theirs, never a
+    "delayed HORUS acknowledgment" to be reversed)."""
+    hits = [eff for eff in effects if eff[0] == entity and state in eff[1]]
+    if not hits:
+        return
+    newest = max(eff[2] for eff in hits)
     for eff in effects:
-        if eff[0] == entity and state in eff[1]:
+        if eff[0] == entity and eff[2] <= newest:
             eff[3] = True
 
 
