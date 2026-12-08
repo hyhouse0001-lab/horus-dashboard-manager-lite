@@ -26,15 +26,15 @@ import nursery_no_tv_upgrade as prior_frontend
 import promotion_test_install as velocity
 import veritas_install as v
 
-REF = "628c88196a1bf5ad4fe8175074b559c5dc3469c4"
+REF = "9fa5a0cd16d50d9d5ff40a85df4fbd709d34d85d"
 RELEASE_ID = "stabilization-ab@" + REF
 OPERATION = "stabilization_ab"
 BACKUP = Path("/data/horus-stabilization.before")
 NURSERY = "horus_nursery"
 NURSERY_SOURCE = "home_assistant/custom_components/horus_nursery/"
 FRAGMENT = b"horus_nursery:\n"
-ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 508052,
-    "sha256": "ecf4348d54144c41007a0de9914b92a4be941b239aea2fe682dac68b9c130552", "register": True}]}
+ASSET = {"ref": REF, "files": [{"path": "horus-security-kiosk.js", "size": 508369,
+    "sha256": "31a0828ea8e02c9e2daf4a459c8233e3648bef702e583ef28f161deea712d42c", "register": True}]}
 PRIOR = prior_frontend.ASSET["files"][0]
 
 BEFORE = velocity.AFTER                     # installed VELOCITY natives: blink 1.5.2, background 1.0.1
