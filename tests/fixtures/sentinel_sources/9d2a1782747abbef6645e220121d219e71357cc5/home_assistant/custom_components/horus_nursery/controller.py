@@ -122,13 +122,19 @@ class Controller:
                     s["override"] = service
                 self._publish(t)
 
-    def on_device_state(self, entity, old, new, context_id=None, user_id=None):
+    def on_device_state(self, entity, old, new, context_id=None, user_id=None, old_target=None, new_target=None):
         """A state change of a managed device with no HORUS context. Attributed person commands are
         already overrides; anything else is reconciled (reconcile.classify): a change away from
-        HORUS's intent that no recent HORUS command explains is newer external intent."""
+        HORUS's intent that no recent HORUS command explains is newer external intent.
+
+        For the AC, a setpoint change with the mode unchanged (Frigidaire app, thermostat buttons)
+        is a caregiver decision too: old_target/new_target are reconcile.setpoint() values."""
         t = self.current
         device = {HATCH: "hatch", AC: "ac"}.get(entity)
-        if t is None or device is None or old == new or old in UNSET or context_id in self.our_contexts:
+        setpoint_only = (device == "ac" and old == new and old not in UNSET and old_target is not None
+                         and new_target is not None and old_target != new_target)
+        if t is None or device is None or (old == new and not setpoint_only) or old in UNSET \
+                or context_id in self.our_contexts:
             return None
         if device in t.overrides:
             return "attributed"
@@ -139,17 +145,23 @@ class Controller:
         live = s["outcome"] in ("pending", "in_progress", "awaiting_approval")
         if not live and not (s["outcome"] == "verified" and now - (t.finished or now) <= RECENT_S):
             return None
-        verdict = reconcile.classify(device, s, new, entity, self.effects, now, RECENT_S)
-        if verdict in ("ack", "horus_echo"):
-            reconcile.observe(self.effects, entity, new)
+        if setpoint_only:
+            verdict = reconcile.classify_setpoint(s, new_target, entity, self.effects, now, RECENT_S, COOL_TARGET_F)
+            if verdict in ("ack", "horus_echo"):
+                reconcile.observe(self.effects, entity, reconcile.setpoint_token(new_target))
+        else:
+            verdict = reconcile.classify(device, s, new, entity, self.effects, now, RECENT_S)
+            if verdict in ("ack", "horus_echo"):
+                reconcile.observe(self.effects, entity, new)
+        key = (new, new_target) if device == "ac" else new
         if verdict == "external" and s["outcome"] in ("pending", "in_progress"):
             # A step HORUS is still driving: only a change that persists (checked in _verify) stops it.
-            if t.candidates.get(device, (None,))[0] != new:   # the poller and the listener see the same change:
-                t.candidates[device] = (new, now)              # keep its first-seen time, never restart the clock
+            if t.candidates.get(device, (None,))[0] != key:   # the poller and the listener see the same change:
+                t.candidates[device] = (key, now)              # keep its first-seen time, never restart the clock
             return "candidate"
         t.candidates.pop(device, None)
         if verdict == "external":
-            self._external(t, device, s, new, now)
+            self._external(t, device, s, new, now, target=new_target if setpoint_only else None)
         elif verdict == "horus_echo" and s["outcome"] == "verified":
             # An older, superseded HORUS command landed after this step verified (out-of-order cloud
             # delivery). Never left as a false success; never "corrected" automatically either, since a
@@ -160,12 +172,13 @@ class Controller:
             self._publish(t)
         return verdict
 
-    def _external(self, t, device, s, state, now):
+    def _external(self, t, device, s, state, now, target=None):
         t.external[device] = (now, state)
+        extra = {"external_setpoint": list(target)} if target is not None else {}
         if s["outcome"] in ("pending", "in_progress", "awaiting_approval"):
-            s.update(outcome="external_change", external_state=state)
+            s.update(outcome="external_change", external_state=state, **extra)
         else:
-            s["changed_after"] = {"state": state, "at": now}
+            s["changed_after"] = {"state": state, "at": now, **extra}
         self._publish(t)
 
     def interrupted(self, saved):
@@ -239,22 +252,26 @@ class Controller:
         expected state at (or after) the deadline is not verification."""
         deadline = self.a.now() + VERIFY_S
         held_since = None
-        prev = self._state(entity)[0]
+        prev, prev_attrs = self._state(entity)
+        prev_target = reconcile.setpoint(prev_attrs) if device == "ac" else None
         while True:
             if not self._alive(t, device, since):
                 return None
             state, attrs = self._state(entity)
             now = self.a.now()
-            if state != prev:
-                self.on_device_state(entity, prev, state)
-            prev = state
+            target = reconcile.setpoint(attrs) if device == "ac" else None
+            if state != prev or target != prev_target:
+                self.on_device_state(entity, prev, state, old_target=prev_target, new_target=target)
+            prev, prev_target = state, target
+            key = (state, target) if device == "ac" else state
             cand = t.candidates.get(device)
-            if cand is not None and cand[0] != state:
+            if cand is not None and cand[0] != key:
                 t.candidates.pop(device, None)       # a bounce, not intent
                 cand = None
             if cand is not None and now - cand[1] >= SETTLE_S:
                 t.candidates.pop(device, None)
-                self._external(t, device, t.steps[device], state, now)
+                self._external(t, device, t.steps[device], state, now,
+                               target=target if device == "ac" and state == prev else None)
                 return None                          # newer external intent: never reversed
             if ok(state, attrs):
                 held_since = now if held_since is None else held_since

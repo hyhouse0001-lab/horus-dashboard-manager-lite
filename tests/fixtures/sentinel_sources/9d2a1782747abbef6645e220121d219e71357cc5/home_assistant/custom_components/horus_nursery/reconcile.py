@@ -55,13 +55,46 @@ PRODUCES = {
 }
 
 
+SETPOINT_ATTRS = ("temperature", "target_temp_low", "target_temp_high")
+
+
+def setpoint(attrs):
+    """The caregiver-settable target of a climate entity, normalised, or None if not reported.
+    Telemetry (current_temperature, humidity, fan speed reports) is deliberately excluded."""
+    vals = []
+    for key in SETPOINT_ATTRS:
+        v = (attrs or {}).get(key)
+        vals.append(round(float(v), 1) if isinstance(v, (int, float)) and not isinstance(v, bool) else None)
+    return None if all(v is None for v in vals) else tuple(vals)
+
+
+def setpoint_token(target):
+    return "setpoint:%s" % (target,)
+
+
 def produced_states(domain, service, data):
     if (domain, service) in PRODUCES:
         return PRODUCES[(domain, service)]
     if (domain, service) == ("climate", "set_hvac_mode"):
         mode = (data or {}).get("hvac_mode")
         return (mode,) if isinstance(mode, str) else ()
-    return ()                                  # volume_set / set_temperature do not change the state
+    if (domain, service) == ("climate", "set_temperature"):
+        # Not a state: recorded so HORUS's own setpoint change is recognised as its acknowledgment.
+        return (setpoint_token(setpoint(data)),) if setpoint(data) is not None else ()
+    return ()                                  # volume_set does not change the state
+
+
+def classify_setpoint(step, target, entity, effects, now, window, cool_target):
+    """An attribute-only change of the AC's setpoint (mode unchanged), e.g. from the Frigidaire app.
+    "ack" if it is HORUS's own cooling target, "horus_echo" if an unacknowledged HORUS command set
+    exactly it, otherwise "external": a newer caregiver decision that HORUS must not overwrite."""
+    if step is None or target is None:
+        return "ignore"
+    if step.get("intended") == "cool_65" and target[0] == round(float(cool_target), 1):
+        return "ack"
+    if explained(effects, entity, setpoint_token(target), now, window):
+        return "horus_echo"
+    return "external"
 
 
 def explained(effects, entity, state, now, window):
@@ -75,6 +108,7 @@ def conflicting(effects, entity, intended, now, window):
     """True while an unacknowledged HORUS command (e.g. a superseded transition's) that produces a
     state outside `intended` may still land on `entity`: success cannot be claimed yet."""
     return any(e == entity and states and not set(states) & set(intended or ()) and now - at <= window and not acked
+               and not all(str(x).startswith("setpoint:") for x in states)      # setpoints are not states
                for e, states, at, acked in effects)
 
 

@@ -17,6 +17,7 @@ import time
 
 from homeassistant.core import Context, CoreState, SupportsResponse, callback
 
+from . import reconcile
 from .controller import AC, COOL_TARGET_F, HATCH, HELPER, NANIT, Controller, resolve_targets
 
 DOMAIN = "horus_nursery"
@@ -201,9 +202,12 @@ async def async_setup(hass, config):
         # Unattributed changes (Hatch app, Hatch Alexa skill, buttons, vendor apps) are only
         # visible as state; the controller reconciles them and never issues a command here.
         old, new = event.data.get("old_state"), event.data.get("new_state")
+        # Setpoint changes are attribute-only state_changed events: pass the setpoints too.
         ctl.on_device_state(event.data.get("entity_id"), old.state if old else None,
                             new.state if new else None, context_id=event.context.id,
-                            user_id=event.context.user_id)
+                            user_id=event.context.user_id,
+                            old_target=reconcile.setpoint(getattr(old, "attributes", None)) if old else None,
+                            new_target=reconcile.setpoint(getattr(new, "attributes", None)) if new else None)
 
     @callback
     def started(_event=None):
