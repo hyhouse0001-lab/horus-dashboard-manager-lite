@@ -74,6 +74,26 @@ class Install(unittest.TestCase):
                 n.apply(None, lambda: None, self.root, self.backup)
         self.assertTrue(n.hw.installed_matches(self.target, n.BEFORE))
 
+    def test_snapshot_is_atomic(self):
+        # Review #9: an interrupted earlier snapshot never becomes the rollback copy.
+        partial = self.backup.with_name(self.backup.name + ".partial")
+        partial.mkdir()
+        (partial / "__init__.py").write_bytes(b"half")
+        n.apply(None, lambda: None, self.root, self.backup)
+        self.assertFalse(partial.exists())
+        self.assertTrue(n.snapshot_ok(self.backup))
+
+    def test_failed_snapshot_leaves_nothing(self):
+        real = n.hw.installed_matches
+        def matches(target, pins):
+            return False if target.name.endswith(".partial") else real(target, pins)
+        with patch.object(n.hw, "installed_matches", side_effect=matches):
+            with self.assertRaises(ValueError):
+                n.apply(None, lambda: None, self.root, self.backup)
+        self.assertFalse(self.backup.exists())
+        self.assertFalse(self.backup.with_name(self.backup.name + ".partial").exists())
+        self.assertTrue(real(self.target, n.BEFORE))
+
     def test_restore_refuses_edits_after_install(self):
         n.apply(None, lambda: None, self.root, self.backup)
         (self.target / "ingest.py").write_bytes(b"# edited\n")

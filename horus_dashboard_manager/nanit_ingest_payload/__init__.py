@@ -29,7 +29,6 @@ async def async_setup(hass, config):
     seeded = False
     ready = False
     local_ready = False
-    local_covered_until = 0.0
     last_published = 0.0
     last_test = -math.inf
     store = Store(hass, 1, DOMAIN + ".timing")
@@ -45,7 +44,6 @@ async def async_setup(hass, config):
     except Exception:
         arbiter = Arbiter()
         LOG.warning("HORUS_NANIT_MOTION cloud cursor storage unavailable; new cursor started")
-    out_of_order = 0
     # Seed same-motion matching from REFLEX events that survived the restart in the timing ledger.
     for r in ledger.rows:
         if r.get("detector") == "reflex" and r.get("synthetic") is False:
@@ -59,11 +57,11 @@ async def async_setup(hass, config):
         latest_real, latest_test = ledger.latest(False), ledger.latest(True)
         hass.states.async_set(timing_sensor, "ready", {"friendly_name":"HORUS REFLEX timing diagnostics",
             "source":"reflex_timing_v1","latest_real":latest_real,"latest_test":latest_test,"retained_events":len(ledger.rows),
-            "cloud_arbitration":{"counts":dict(arbiter.counts),"out_of_order_local":out_of_order,
+            "cloud_arbitration":{"counts":dict(arbiter.counts),
                 "match_window_s":MATCH_S,"fresh_s":FRESH_S,
                 "recent":[{**d,"cloud_at":iso(d["cloud_at"]),"seen_at":iso(d["seen_at"])} for d in list(arbiter.decisions)[-10:]]}})
         store.async_delay_save(ledger.snapshot, 1)
-        cloud_store.async_delay_save(arbiter.snapshot, 1)
+        cloud_store.async_delay_save(arbiter.snapshot, 0)   # narrow the crash-replay window (review #7)
 
     async def authorized(call, admin=False):
         user = await hass.auth.async_get_user(call.context.user_id) if call.context.user_id else None
@@ -73,20 +71,14 @@ async def async_setup(hass, config):
 
     @callback
     def publish(status, at=None, received=None, detector="cloud", synthetic=False, sample_at=None, decision_at=None, provenance=None):
-        nonlocal last_published, out_of_order
-        promotable=True
+        nonlocal last_published
         if at is not None and not synthetic:
-            if at<=last_published:
-                if provenance is None:
-                    # A local event older than the last published one: counted, never silent.
-                    out_of_order+=1
-                    LOG.warning("HORUS_NANIT_MOTION out-of-order %s event not republished", detector)
-                    return None
-                promotable=False      # a cloud fallback older than a newer local event: recorded, not promoted
-            last_published=max(last_published,at)
+            # Never move the stream backwards: callers record the reason (arbiter decisions).
+            if at<=last_published:return None
+            last_published=at
         attrs={"friendly_name":"HORUS Nanit motion event","source":DOMAIN,"ready":status=="ready","detector":detector}
         if provenance is not None:
-            attrs.update(provenance=provenance,promotable=promotable)
+            attrs["provenance"]=provenance
         row=None
         if received is not None and at is not None:
             row=ledger.begin(at=at,received=received,detector=detector,synthetic=synthetic,
@@ -114,15 +106,27 @@ async def async_setup(hass, config):
         decided=sum(arbiter.counts.values())
         published=False
         for at,d in arbiter.judge(coordinator.data,now,local_ready):
-            row=publish("ready",at,now,detector="cloud",provenance={"kind":"cloud_fallback","reason":d["reason"],
-                        "cloud_seen_at":iso(d["seen_at"]),"cloud_age_s":d["age_s"]})
+            if at<=last_published:
+                # A newer motion is already on the stream: publishing this older one would move the
+                # dashboard backwards. Recorded, not published.
+                arbiter.reclassify(d,"superseded_by_newer","newer_motion_already_published")
+                continue
+            try:
+                row=publish("ready",at,now,detector="cloud",provenance={"kind":"cloud_fallback","reason":d["reason"],
+                            "cloud_reported_at":iso(d["cloud_reported_at"]),"cloud_seen_at":iso(d["seen_at"]),"cloud_age_s":d["age_s"]})
+            except Exception:
+                LOG.exception("HORUS_NANIT_MOTION cloud fallback publication failed")
+                arbiter.reclassify(d,"publish_failed","exception")
+                continue
             d["event_id"]=row["id"] if row else None
-            published=published or row is not None
-            LOG.info("HORUS_NANIT_MOTION cloud fallback published (%s)",d["reason"])
+            if row is not None:
+                arbiter.note_fallback(at,row["id"])
+                published=True
+                LOG.info("HORUS_NANIT_MOTION cloud fallback published (%s)",d["reason"])
         if not published and not old_ready and not local_ready:
             # No event on startup or coordinator recovery; no stale replay.
             publish("ready")
-        if sum(arbiter.counts.values())!=decided:
+        if sum(arbiter.counts.values())!=decided or published:
             save_ledger()
 
     @callback
@@ -165,11 +169,10 @@ async def async_setup(hass, config):
 
     @callback
     def local_health(healthy):
-        nonlocal local_ready,local_covered_until
+        nonlocal local_ready
         previous=local_ready
         local_ready=healthy
         if healthy:
-            local_covered_until=time.time()
             if not previous:publish("ready",detector="reflex")
         elif previous:
             publish("ready" if ready else "waiting")
@@ -177,9 +180,23 @@ async def async_setup(hass, config):
     @callback
     def local_motion(at, sample_at=None):
         if local_ready:
-            row=publish("ready",at,time.time(),detector="reflex",sample_at=sample_at,decision_at=at)
+            now=time.time()
+            fallback=arbiter.local_matches_fallback(at)
+            if fallback is not None:
+                # The cloud reported this motion first and it is already on the stream: one motion,
+                # one promotion. Recorded with the matched fallback id; still usable for matching.
+                arbiter.note_local(at,fallback[1],now)
+                arbiter.record("local_after_fallback","cloud_reported_first",at,now,matched=fallback)
+                save_ledger()
+                return
+            row=publish("ready",at,now,detector="reflex",sample_at=sample_at,decision_at=at)
             if row is not None:
-                arbiter.note_local(at,row["id"],time.time())
+                arbiter.note_local(at,row["id"],now)
+            else:
+                arbiter.note_local(at,None,now)
+                arbiter.record("local_out_of_order","older_than_published",at,now)
+                LOG.warning("HORUS_NANIT_MOTION out-of-order reflex event not republished")
+                save_ledger()
 
     async def test_motion(call):
         nonlocal last_test

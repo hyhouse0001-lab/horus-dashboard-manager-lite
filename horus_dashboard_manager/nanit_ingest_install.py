@@ -21,9 +21,9 @@ VERSION = "1.3.0"
 BACKUP = Path("/data/horus-nanit-ingest.before")
 BEFORE = dict(sentinel.NANIT_PINS)                         # installed SENTINEL horus_nanit_motion 1.2.1
 AFTER = {                                              # exact 1.3.0, independent of the bundled files
-    "__init__.py": ("577cbdf95e968bee8c1b74f2194d9c8acf4107b8", 10425),
+    "__init__.py": ("3fd30004e18acb654bc75f73a0b5cfc8a091c2d1", 11392),
     "manifest.json": ("275760c2a7dea52ca6ad9088181f3280356697dc", 316),
-    "ingest.py": ("3e9f42a30278d4e7e656e0f80e6e8e1337531ab8", 5754),
+    "ingest.py": ("f4bb79b5374276b098b5c52800ee18fb13adf4bd", 7853),
     "reflex.py": BEFORE["reflex.py"], "timing.py": BEFORE["timing.py"], "services.yaml": BEFORE["services.yaml"],
 }
 RELEASE_ID = "nanit-ingest@" + VERSION
@@ -76,11 +76,17 @@ def apply(resource, validate, root=Path("/homeassistant"), backup=BACKUP):
     if not hw.installed_matches(target, BEFORE):
         raise ValueError("horus_nanit_motion changed before snapshot")
     if not snapshot_ok(backup):
-        backup.mkdir(mode=0o700)
+        # Atomic snapshot (review #9): written and verified in a sibling, then renamed into place.
+        temp = backup.with_name(backup.name + ".partial")
+        if temp.exists():
+            shutil.rmtree(temp)
+        temp.mkdir(mode=0o700)
         for name in BEFORE:
-            (backup / name).write_bytes((target / name).read_bytes())
-        if not snapshot_ok(backup):
+            (temp / name).write_bytes((target / name).read_bytes())
+        if not hw.installed_matches(temp, BEFORE):
+            shutil.rmtree(temp)
             raise ValueError("Nanit ingestion rollback snapshot did not verify")
+        temp.rename(backup)
     prepared = displaced = None
     try:
         prepared = hw._write_dir(target.parent, ".horus-nanit-ingest-", files)
@@ -119,7 +125,7 @@ def restore(resource=None, root=Path("/homeassistant"), backup=BACKUP):
     finally:
         if prepared.exists():
             shutil.rmtree(prepared)
-    shutil.rmtree(displaced)
-    if not hw.installed_matches(target, BEFORE):
-        raise ValueError("Predecessor did not verify after rollback")
+    if not hw.installed_matches(target, BEFORE):          # verify before discarding the displaced copy
+        raise ValueError("Predecessor did not verify after rollback; displaced copy kept at " + displaced.name)
+    shutil.rmtree(displaced, ignore_errors=True)
     return "horus_nanit_motion 1.2.1 restored exactly; snapshot retained. Core restart required."

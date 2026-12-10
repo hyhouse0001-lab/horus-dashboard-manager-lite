@@ -29,13 +29,18 @@ DECISIONS_MAX = 40
 
 def cloud_events(events, now):
     """[(key, timestamp)] for every valid MOTION message, oldest first."""
-    out = []
+    out, occ = [], {}
     for e in events if isinstance(events, (list, tuple)) else ():
         ts = getattr(e, "timestamp", None)
         if (str(getattr(e, "event_type", "")).upper() == "MOTION" and type(ts) in (int, float)
                 and math.isfinite(ts) and 0 < ts <= now + 5):
             ident = getattr(e, "id", None)
-            out.append(("id:%s" % ident if ident is not None else "ts:%.3f" % ts, float(ts)))
+            if ident is None:
+                n = occ[ts] = occ.get(ts, 0) + 1          # id-less: exact timestamp + occurrence
+                key = "ts:%r#%d" % (float(ts), n)
+            else:
+                key = "id:%s" % ident
+            out.append((key, float(ts)))
     return sorted(out, key=lambda x: x[1])
 
 
@@ -48,10 +53,12 @@ class Arbiter:
         self.seen = deque((k for k in saved.get("seen", []) if isinstance(k, str)), maxlen=SEEN_MAX)
         self._seen_set = set(self.seen)
         self.local = deque(maxlen=512)            # (detected_at, event_id) of real REFLEX events
+        self.fallbacks = deque(maxlen=128)        # (detected_at, event_id) of published cloud fallbacks
         self.decisions = deque(maxlen=DECISIONS_MAX)
         counts = saved.get("counts") if isinstance(saved.get("counts"), dict) else {}
         self.counts = {k: int(counts.get(k, 0)) for k in
-                       ("published_fallback", "duplicate_of_local", "stale", "startup_seed", "reflex_missed")}
+                       ("published_fallback", "duplicate_of_local", "stale", "startup_seed", "reflex_missed",
+                        "superseded_by_newer", "local_after_fallback", "local_out_of_order", "publish_failed")}
 
     def snapshot(self):
         return {"cursor": self.cursor, "seen": list(self.seen), "counts": dict(self.counts)}
@@ -61,9 +68,33 @@ class Arbiter:
         while self.local and now - self.local[0][0] > LOCAL_KEEP_S:
             self.local.popleft()
 
-    def _match(self, at):
+    def note_fallback(self, at, event_id):
+        self.fallbacks.append((float(at), event_id))
+
+    def local_matches_fallback(self, at):
+        """A REFLEX detection of a motion the cloud fallback already published (cloud reported
+        first). Returns the fallback (offset, id, at) or None."""
+        return self._match(at, self.fallbacks)
+
+    def record(self, outcome, reason, at, now, matched=None, event_id=None):
+        """Decision for something judged outside judge() (local events, publish failures)."""
+        self.counts[outcome] += 1
+        self.decisions.append({"cloud_at": at, "seen_at": now, "age_s": round(now - at, 1), "outcome": outcome,
+                               "reason": reason, "matched_event_id": matched[1] if matched else None,
+                               "matched_offset_s": round(matched[2] - at, 1) if matched else None,
+                               "event_id": event_id})
+
+    def reclassify(self, d, outcome, reason):
+        """Final outcome decided at publication time (superseded / publish_failed)."""
+        self.counts[d["outcome"]] -= 1
+        if d["outcome"] == "published_fallback" and d["reason"] == "reflex_no_detection":
+            self.counts["reflex_missed"] -= 1
+        self.counts[outcome] += 1
+        d["outcome"], d["reason"] = outcome, reason
+
+    def _match(self, at, pool=None):
         best = None
-        for t, ident in self.local:
+        for t, ident in (self.local if pool is None else pool):
             d = abs(t - at)
             if d <= MATCH_S and (best is None or d < best[0]):
                 best = (d, ident, t)
@@ -78,14 +109,15 @@ class Arbiter:
     def judge(self, events, now, local_ready):
         """Returns [(timestamp, decision)] to publish, oldest first; records every decision."""
         found = cloud_events(events, now)
-        first = self.cursor is None
+        first = self.cursor is None                  # first successful observation (even an empty poll)
         out = []
         for key, at in found:
             if key in self._seen_set:
                 continue
             self._remember(key)
             age = now - at
-            if first:
+            if first and at < self.started:
+                # Already in Nanit's list before this observer started: never replayed.
                 outcome, reason, match = "startup_seed", "no_persisted_cursor", None
             elif age > FRESH_S:
                 # Happened before this observer started: HORUS was down (restart gap). Otherwise the
@@ -109,8 +141,9 @@ class Arbiter:
                  "matched_offset_s": round(match[2] - at, 1) if match else None}
             self.decisions.append(d)
             if outcome == "published_fallback":
-                out.append((at, d))
-        if found:
-            newest = found[-1][1]
-            self.cursor = newest if self.cursor is None else max(self.cursor, newest)
+                d["cloud_reported_at"] = at
+                out.append((min(at, now), d))             # a cloud clock running ahead never leads
+        newest = found[-1][1] if found else None
+        base = self.cursor if self.cursor is not None else self.started
+        self.cursor = base if newest is None else max(base, newest)
         return out
