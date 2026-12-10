@@ -35,6 +35,7 @@ COPY client_enrollment.py /client_enrollment.py
 COPY promotion_test_install.py /promotion_test_install.py
 COPY stabilization_install.py /stabilization_install.py
 COPY veritas_nanit_install.py /veritas_nanit_install.py
+COPY nanit_ingest_install.py /nanit_ingest_install.py
 COPY nursery_authority.py /nursery_authority.py
 COPY velocity_hotfix.py /velocity_hotfix.py
 COPY ipad_immersive_upgrade.py /ipad_immersive_upgrade.py
@@ -49,6 +50,7 @@ COPY nursery_no_tv_upgrade.py /nursery_no_tv_upgrade.py
 COPY guardian_reflow_upgrade.py /guardian_reflow_upgrade.py
 COPY sentinel_illuminated.py /sentinel_illuminated.py
 COPY sentinel_payload/ /sentinel_payload/
+COPY nanit_ingest_payload/ /nanit_ingest_payload/
 COPY gallery_ingest_install.py /gallery_ingest_install.py
 COPY gallery_ingest_payload/ /gallery_ingest_payload/
 COPY sports_record_upgrade.py /sports_record_upgrade.py

@@ -121,12 +121,13 @@ def effective(installers, chain):
     for name in chain:                                   # newest first
         pins = installers.get(name, {})
         if out["frontend"] is None and pins.get("frontend_files"):
-            out["frontend"] = {"installer": name, "home_os_ref": pins["home_os_ref"], "files": pins["frontend_files"]}
+            out["frontend"] = {"installer": name, "home_os_ref": pins.get("home_os_ref"), "files": pins["frontend_files"]}
         for comp in pins.get("components", []):
-            out["components"].setdefault(comp, {"installer": name, "home_os_ref": pins["home_os_ref"]})
+            out["components"].setdefault(comp, {"installer": name, "home_os_ref": pins.get("home_os_ref"),
+                                                **({"bundled_payload": True} if pins.get("bundled_payload") else {})})
     for name, pins in installers.items():                # independent (non-chain) installers
         for comp in pins.get("components", []):
-            out["components"].setdefault(comp, {"installer": name, "home_os_ref": pins["home_os_ref"], "independent": True})
+            out["components"].setdefault(comp, {"installer": name, "home_os_ref": pins.get("home_os_ref"), "independent": True})
         for frag in pins.get("config_fragments", []):
             out["config_fragments"][frag] = name
     used = {v["installer"] for v in out["components"].values()} | ({out["frontend"]["installer"]} if out["frontend"] else set())
@@ -152,9 +153,19 @@ def main():
                 consts.setdefault(mod, {})[node.targets[0].id] = node.value.value
     for path in sorted(PKG.glob("*.py")):
         pins = module_pins(path)
-        if pins.get("home_os_ref"):
-            src = sources[path.stem]
-            pins["components"] = installed_components(src, known, consts)
+        src = sources[path.stem]
+        top = {t.id: n.value for n in ast.parse(src).body if isinstance(n, ast.Assign)
+               for t in n.targets if isinstance(t, ast.Name)}
+        domain = literal(top["DOMAIN"]) if "DOMAIN" in top else None
+        bundled = ("PAYLOAD" in top and isinstance(domain, str) and re.fullmatch(r"horus_[a-z_]+", domain) is not None
+                   and bool(set(top) & INSTALL_NAMES))
+        if pins.get("home_os_ref") or bundled:
+            # Bundled-payload installers (payload shipped inside this add-on, no horus-home-os ref)
+            # are releases too and must appear in the manifest (review: nanit_ingest_install).
+            pins.setdefault("home_os_ref", None)
+            if bundled:
+                pins["bundled_payload"] = True
+            pins["components"] = sorted(set(installed_components(src, known, consts)) | ({domain} if bundled else set()))
             pins["config_fragments"] = FRAGMENT_RE.findall(src)
             pins["imports"] = sorted({a.name for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Import) for a in n.names})
             installers[path.stem] = pins
@@ -165,7 +176,7 @@ def main():
         name = re.search(r"^name:\s*\"?([^\"\n]+)", text, re.M)
         ver = re.search(r"^version:\s*\"?([^\"\n]+)", text, re.M)
         addons[cfg.parent.name] = {"name": name and name.group(1).strip(), "version": ver and ver.group(1).strip()}
-    refs = sorted({p["home_os_ref"] for p in installers.values()})
+    refs = sorted({p["home_os_ref"] for p in installers.values() if p.get("home_os_ref")})
     json.dump({"schema": "horus_production_manifest_v2", "dbm_repo": "hyhouse0001-lab/horus-dashboard-manager-lite",
                "dbm_commit": dbm_commit, "dbm_version": version and version.group(1),
                "home_os_repo": "hyhouse0001-lab/horus-home-os", "addons": addons,

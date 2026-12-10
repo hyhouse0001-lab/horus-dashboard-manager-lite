@@ -33,6 +33,10 @@ class Manifest(unittest.TestCase):
                          else self.e["frontend"]["installer"])
         self.assertEqual(len(self.e["frontend"]["files"]), 1)
 
+    def test_bundled_payload_release_is_reported(self):
+        self.assertTrue(self.m["installers"]["nanit_ingest_install"]["bundled_payload"])
+        self.assertEqual(self.e["components"]["horus_nanit_motion"]["installer"], "nanit_ingest_install")
+
     def test_fragments_and_independent_installers(self):
         self.assertEqual(self.e["config_fragments"].get("horus_watchdogs"), "household_watchdogs_install")
         self.assertTrue(self.e["components"]["horus_watchdogs"].get("independent"))
