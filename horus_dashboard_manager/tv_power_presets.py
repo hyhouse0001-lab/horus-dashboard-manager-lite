@@ -40,8 +40,14 @@ def presets():
         }
     for room,entity in {'living_room':'living_room_living_room_ac','dining_room':'dining_room_dining_room_ac','my_bedroom':'bedroom_my_bedroom_ac','heru_room':'herus_room_herus_ac','guest_room':'guest_bedroom_guest_room_ac'}.items():
         entity='climate.'+entity
-        result['horus_ac_'+room+'_set']={'alias':'HORUS '+room+' absolute setpoint','mode':'restart','fields':{key:{'required':True} for key in ('temperature','expected','expected_mode')},'sequence':[
-            {'condition':'template','value_template':"{{ states('hen') == expected_mode and expected_mode not in ['off','unknown','unavailable','heat_cool'] and state_attr('hen','temperature') == expected and temperature is number and temperature >= [60,state_attr('hen','min_temp')|float(60)]|max and temperature <= [90,state_attr('hen','max_temp')|float(90)]|min }}".replace('hen',entity)},
-            *([{'condition':'template','value_template':"{{ states('sensor.horus_nursery_transition') == 'idle' or state_attr('sensor.horus_nursery_transition','finished_at') is not none }}"}] if room=='heru_room' else []),
-            {'action':'climate.set_temperature','target':{'entity_id':entity},'data':{'temperature':'{{ temperature }}'}}]}
+        check="{{ states('__ENTITY__') == expected_mode and expected_mode not in ['off','unknown','unavailable','heat_cool'] and state_attr('__ENTITY__','temperature') == expected and temperature is number and temperature >= [60,state_attr('__ENTITY__','min_temp')|float(60)]|max and temperature <= [90,state_attr('__ENTITY__','max_temp')|float(90)]|min }}".replace('__ENTITY__',entity)
+        conditions=[{'condition':'template','value_template':check}]
+        if room=='heru_room':conditions.append({'condition':'template','value_template':"{{ states('sensor.horus_nursery_transition') in ['idle','verified','failed','cancelled','superseded','partial','interrupted','rejected','expired'] }}"})
+        result['horus_ac_'+room+'_set']={'alias':'HORUS '+room+' absolute setpoint','mode':'restart','fields':{key:{'required':True,'selector':({'text':{}} if key=='expected_mode' else {'number':{'min':60,'max':90,'step':1}})} for key in ('temperature','expected','expected_mode')},'sequence':[
+            {'variables':{'receipt':{'outcome':'rejected','reason':'state_limits_or_nursery_ownership_changed'}}},
+            {'choose':[{'conditions':conditions,'sequence':[
+                {'action':'climate.set_temperature','target':{'entity_id':entity},'data':{'temperature':'{{ temperature }}'}},
+                {'variables':{'receipt':{'outcome':'submitted','temperature':'{{ temperature }}'}}}]}],
+             'default':[{'variables':{'receipt':{'outcome':'rejected','reason':'state_limits_or_nursery_ownership_changed'}}}]},
+            {'stop':'Setpoint request processed','response_variable':'receipt'}]}
     return result

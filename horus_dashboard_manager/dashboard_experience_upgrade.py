@@ -6,12 +6,12 @@ import asset_manager as assets
 import stabilization_install as prior
 from tv_power_presets import presets
 
-REF = '4202c6acada71f6e5a11e87f35726b94355b0261'
+REF = 'df9ef3c03291ed8db76bfcdfe3a473ac1825acc1'
 RELEASE_ID = 'dashboard-experience-1@' + REF
 OPERATION = 'dashboard_experience'
 BACKUP = Path('/data/horus-dashboard-experience.json')
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 516914,
-    'sha256': '78e4337ef00dcddfe1d52511cbc81cd2a9fe4cbda70e3c88ba72dee18661816d', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 517968,
+    'sha256': '45546eb2d9f9dcbf86ba5b5df354a3c50d096a0abdcad31ab5e974f24b03e8a3', 'register': True}]}
 PRIOR = prior.ASSET['files'][0]
 
 def config(value):
