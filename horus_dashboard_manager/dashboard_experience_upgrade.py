@@ -6,12 +6,12 @@ import asset_manager as assets
 import stabilization_install as prior
 from tv_power_presets import presets
 
-REF = 'df9ef3c03291ed8db76bfcdfe3a473ac1825acc1'
+REF = '6d973e3e9dd24ad0e03754f53fd43a7bd3a3aab9'
 RELEASE_ID = 'dashboard-experience-1@' + REF
 OPERATION = 'dashboard_experience'
 BACKUP = Path('/data/horus-dashboard-experience.json')
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 517968,
-    'sha256': '45546eb2d9f9dcbf86ba5b5df354a3c50d096a0abdcad31ab5e974f24b03e8a3', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 518062,
+    'sha256': 'a12c3e8f1cd608c2a3a5e04f21222b4a168c0c7f7d1f7c3e8ed2052d5756fee9', 'register': True}]}
 PRIOR = prior.ASSET['files'][0]
 
 def config(value):
@@ -70,8 +70,23 @@ def apply(fetch, resource, script, refresh):
         r['journal'] = journal;save(r)
         assets.verify(ASSET,resource);assets.finish(journal)
         r['status']='installed';save(r)
-    except Exception:
-        restore(resource,script)
+    except Exception as original:
+        # assets.install writes its journal before mutation and normally self-restores.
+        # Retain its exact journal if an interrupted or failed self-restore left it pending.
+        if not r.get('journal'):
+            matches=[name for name in assets.pending()
+                     if assets.load(name).get('context',{}).get('operation') == OPERATION
+                     and [x.get('item') for x in assets.load(name).get('entries',[])] == ASSET['files']]
+            if len(matches)==1:
+                r['journal']=matches[0];save(r)
+            elif matches:
+                r['status']='recovery_required';save(r)
+                raise ValueError('Ambiguous release journals; original failure: '+type(original).__name__) from original
+        try:
+            restore(resource,script)
+        except Exception as recovery:
+            r['status']='recovery_required';r['original_error']=type(original).__name__;r['recovery_error']=type(recovery).__name__;save(r)
+            raise ValueError('Release failed and rollback requires recovery: '+type(original).__name__+' / '+type(recovery).__name__) from original
         raise
     refresh()
     return 'Dashboard experience and device scripts installed and verified. No Core restart. No Alexa devices restarted.'
@@ -80,6 +95,10 @@ def restore(resource, script):
     r = record()
     if not r or r.get('ref') != REF:
         raise ValueError('Verified rollback record required')
+    for k,v in presets().items():
+        actual=script(k)
+        if actual is not None and not same_script(actual,v):
+            raise ValueError('TV script changed outside release; refusing destructive rollback')
     if r.get('journal'):
         assets.check_restore(r['journal'],resource);assets.restore(r['journal'],resource)
     for k,v in presets().items():

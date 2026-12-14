@@ -46,5 +46,22 @@ class Install(unittest.TestCase):
             if not key.endswith('_tv_power'):continue
             self.assertEqual(doc['mode'],'restart');self.assertEqual(doc['trace']['stored_traces'],20)
             data=json.dumps(doc)
-            for forbidden in ('toggle','KEY_POWER','remote.send_command','homepod','alexa'):self.assertNotIn(forbidden,data)
+            for forbidden in ('toggle','homepod','alexa'):self.assertNotIn(forbidden,data)
+            self.assertNotIn('KEY_POWER\"',data)
             for required in ('request_id','last_reported','repeat.index <= 6'):self.assertIn(required,data)
+    def test_recovers_own_pending_asset_journal_after_install_raises(self):
+        pending=[]
+        def broken(*args,**kwargs):
+            pending.append('journal');raise ValueError('mid install')
+        with patch.object(e,'phase',return_value='new'),patch.object(e.assets,'plan',return_value=[self.entry]),patch.object(e.assets,'install',side_effect=broken),patch.object(e.assets,'pending',side_effect=lambda:list(pending)),patch.object(e.assets,'load',return_value={'context':{'operation':e.OPERATION},'entries':[{'item':e.ASSET['files'][0]}]}),patch.object(e.assets,'check_restore'),patch.object(e.assets,'restore',side_effect=lambda *a:pending.clear()):
+            with self.assertRaisesRegex(ValueError,'mid install'):e.apply(None,None,self.script,lambda:self.fail('refresh after failure'))
+        self.assertEqual(e.record()['journal'],'journal');self.assertEqual(e.record()['status'],'rolled_back');self.assertFalse(self.scripts)
+    def test_original_and_recovery_errors_are_retained(self):
+        original=self.script
+        def script(k,method='GET',document=None):
+            if method=='DELETE':raise OSError('script API unavailable')
+            return original(k,method,document)
+        with patch.object(e,'phase',return_value='new'),patch.object(e.assets,'plan',return_value=[self.entry]),patch.object(e.assets,'install',side_effect=ValueError('asset failure')),patch.object(e.assets,'pending',return_value=[]):
+            with self.assertRaisesRegex(ValueError,'rollback requires recovery') as error:e.apply(None,None,script,lambda:None)
+        self.assertIsInstance(error.exception.__cause__,ValueError)
+        self.assertEqual(e.record()['status'],'recovery_required');self.assertEqual(e.record()['original_error'],'ValueError');self.assertEqual(e.record()['recovery_error'],'OSError')

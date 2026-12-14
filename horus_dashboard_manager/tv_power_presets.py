@@ -20,18 +20,19 @@ def presets():
             'fields': {'request_id': {'required': True, 'selector': {'text': {}}}, 'desired': {'required': True, 'selector': {'select': {'options': ['on','off']}}}},
             'sequence': [
                 {'condition': 'template', 'value_template': "{{ desired in ['on','off'] }}"},
-                {'variables': {'started': '{{ now().isoformat() }}', 'sources': sources}},
+                {'variables': {'started': '{{ now().isoformat() }}', 'sources': [sources[-1]] if room=='living' else sources, 'controls':[sources[-1],'remote.living_room_the_tv_in_the_living_room_3'] if room=='living' else sources}},
+                {'variables':{'methods':"{% set ns=namespace(items=[]) %}{% for id in controls %}{% if (id.startswith('remote.') and desired == 'off') or (not id.startswith('remote.') and state_attr(id,'supported_features')|int(0)|bitwise_and(128 if desired == 'on' else 256)) %}{% set ns.items=ns.items+[id] %}{% endif %}{% endfor %}{{ ns.items }}"}},
                 {'repeat': {
                     'while': [
-                        {'condition': 'template', 'value_template': '{{ (now()-as_datetime(started)).total_seconds() < 60 and repeat.index <= 6 }}'},
+                        {'condition': 'template', 'value_template': '{{ (now()-as_datetime(started)).total_seconds() < 60 and repeat.index <= 6 and methods|length > 0 }}'},
                         {'condition': 'template', 'value_template': '{{ not (' + confirmed[3:-3] + ') }}'},
                     ],
                     'sequence': [
-                        {'variables': {'method': '{{ sources[(repeat.index-1) % (sources|length)] }}'}},
+                        {'variables': {'method': '{{ methods[(repeat.index-1) % (methods|length)] }}'}},
                         {'event': 'horus_tv_command_audit', 'event_data': {'room': room, 'request_id': '{{ request_id }}', 'outcome': 'attempt', 'method': '{{ method }}', 'desired': '{{ desired }}', 'attempt': '{{ repeat.index }}'}},
-                        {'if': [{'condition': 'template', 'value_template': "{{ states(method) not in ['unknown','unavailable'] and (state_attr(method,'supported_features')|int(0)|bitwise_and(128 if desired == 'on' else 256)) != 0 }}"}],
-                         'then': [{'action': 'media_player.turn_{{ desired }}', 'target': {'entity_id': '{{ method }}'}, 'continue_on_error': True}]},
-                        {'wait_template': confirmed, 'timeout': {'seconds': '{{ [10, [0, 60-(now()-as_datetime(started)).total_seconds()]|max]|min }}'}, 'continue_on_timeout': True},
+                        {'if': [{'condition': 'template', 'value_template': "{{ states(method) not in ['unknown','unavailable'] and ((method.startswith('remote.') and desired == 'off') or (state_attr(method,'supported_features')|int(0)|bitwise_and(128 if desired == 'on' else 256)) != 0) }}"}],
+                         'then': [{'choose':[{'conditions':[{'condition':'template','value_template':"{{ method.startswith('remote.') and desired == 'off' }}"}],'sequence':[{'action':'remote.send_command','target':{'entity_id':'{{ method }}'},'data':{'command':'KEY_POWEROFF','num_repeats':1},'continue_on_error':True}]}],'default':[{'action': 'media_player.turn_{{ desired }}', 'target': {'entity_id': '{{ method }}'}, 'continue_on_error': True}]}]},
+                        {'wait_template': confirmed, 'timeout': {'seconds': '{{ [5+repeat.index*2, [0, 60-(now()-as_datetime(started)).total_seconds()]|max]|min }}'}, 'continue_on_timeout': True},
                     ]}},
                 {'event': 'horus_tv_command_audit', 'event_data': {'room': room, 'request_id': '{{ request_id }}', 'desired': '{{ desired }}', 'outcome': "{{ 'confirmed' if (" + confirmed[3:-3] + ") else 'failed' }}"}},
                 {'variables': {'receipt': {'request_id': '{{ request_id }}','desired': '{{ desired }}','outcome': "{{ 'confirmed' if (" + confirmed[3:-3] + ") else 'failed' }}"}}},
