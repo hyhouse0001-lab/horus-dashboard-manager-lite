@@ -30,7 +30,7 @@ class Install(unittest.TestCase):
         refresh=[]
         with patch.object(e,'phase',return_value='new'),patch.object(e.assets,'plan',return_value=[self.entry]),patch.object(e.assets,'install',return_value='journal'),patch.object(e.assets,'verify'),patch.object(e.assets,'finish'):
             e.apply(None,None,self.script,lambda:refresh.append(True))
-        self.assertEqual(e.record()['status'],'installed');self.assertEqual(len(self.scripts),2);self.assertEqual(refresh,[True])
+        self.assertEqual(e.record()['status'],'installed');self.assertEqual(len(self.scripts),7);self.assertEqual(refresh,[True])
         self.assertTrue(all(m in ('GET','POST') for _,m in self.calls))
         with patch.object(e.assets,'check_restore'),patch.object(e.assets,'restore'):e.restore(None,self.script)
         self.assertEqual(self.scripts,{})
@@ -41,8 +41,9 @@ class Install(unittest.TestCase):
         self.assertEqual(self.scripts[key],{'alias':'Owner edited'})
     def test_fixed_explicit_shared_scripts(self):
         import json
-        scripts=e.presets();self.assertEqual(set(scripts),{'horus_bedroom_tv_power','horus_living_tv_power'})
-        for doc in scripts.values():
+        scripts=e.presets();self.assertEqual(len(scripts),7)
+        for key,doc in scripts.items():
+            if not key.endswith('_tv_power'):continue
             self.assertEqual(doc['mode'],'restart');self.assertEqual(doc['trace']['stored_traces'],20)
             data=json.dumps(doc)
             for forbidden in ('toggle','KEY_POWER','remote.send_command','homepod','alexa'):self.assertNotIn(forbidden,data)

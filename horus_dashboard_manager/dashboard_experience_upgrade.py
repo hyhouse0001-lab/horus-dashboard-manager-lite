@@ -6,12 +6,12 @@ import asset_manager as assets
 import stabilization_install as prior
 from tv_power_presets import presets
 
-REF = '903a80f67f2c125421dc17f8fe5f4a9757aa8f56'
+REF = '4202c6acada71f6e5a11e87f35726b94355b0261'
 RELEASE_ID = 'dashboard-experience-1@' + REF
 OPERATION = 'dashboard_experience'
 BACKUP = Path('/data/horus-dashboard-experience.json')
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 518463,
-    'sha256': '7a68855db547ef49cea78cd3425ef933373d4eb2bf43d678feeb33ec91c64ff1', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 516914,
+    'sha256': '78e4337ef00dcddfe1d52511cbc81cd2a9fe4cbda70e3c88ba72dee18661816d', 'register': True}]}
 PRIOR = prior.ASSET['files'][0]
 
 def config(value):
@@ -74,7 +74,7 @@ def apply(fetch, resource, script, refresh):
         restore(resource,script)
         raise
     refresh()
-    return 'Dashboard experience and TV scripts installed and verified. No Core restart. No Alexa devices restarted.'
+    return 'Dashboard experience and device scripts installed and verified. No Core restart. No Alexa devices restarted.'
 
 def restore(resource, script):
     r = record()

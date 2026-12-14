@@ -2349,7 +2349,7 @@ def experience_phase():
 def experience_card():
     return ('<section class="card"><h3>Dashboard experience and device reliability</h3><p>'
             'Instant AC setpoints, individual Alexa restart icons, premium More cards and verified TV power. '
-            'Installs two fixed TV scripts and one exact frontend asset. No Core restart. '
+            'Installs seven fixed device scripts and one exact frontend asset. No Core restart. '
             'Installation does not restart Alexa devices or change TV/AC power. Verified backup and rollback retained.</p>'
             + form_button('/dashboard-experience-apply', 'Approve & Apply') + '</section>')
 
