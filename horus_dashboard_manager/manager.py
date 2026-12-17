@@ -2964,8 +2964,11 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 require_current_advanced_action(route.path)
                 if route.path in ('/dashboard-experience-apply','/dashboard-experience-rollback'):
-                    status = (dashboard_experience_upgrade.apply(github_request, asset_bridge.resource, script_request, schlage_api, refresh_kiosk_after_apply, nursery_awake_config())
-                              if route.path.endswith('-apply') else dashboard_experience_upgrade.restore(asset_bridge.resource, script_request, schlage_api, refresh_kiosk_after_apply))
+                    try:
+                        status = (dashboard_experience_upgrade.apply(github_request, asset_bridge.resource, script_request, schlage_api, refresh_kiosk_after_apply, nursery_awake_config())
+                                  if route.path.endswith('-apply') else dashboard_experience_upgrade.restore(asset_bridge.resource, script_request, schlage_api, refresh_kiosk_after_apply))
+                    except (ValueError, OSError, assets.AssetError) as exc:
+                        raise BridgeError(str(exc)) from exc
                     title = 'Dashboard experience release'
                     message = '<p>' + html.escape(status) + '</p>'
                 elif route.path in ("/veritas-nanit-apply", "/veritas-nanit-rollback"):

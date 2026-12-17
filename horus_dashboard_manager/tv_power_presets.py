@@ -33,10 +33,11 @@ def _tv(room, source, remote):
         'then': [{'action': 'media_player.turn_{{ desired }}', 'target': {'entity_id': source}, 'continue_on_error': True}]}
     attempt = [primary]
     if remote:
-        # One discrete KEY_POWEROFF at most, and only while both integrations still say the TV is on:
-        # on a set that treats the key as a toggle, a repeat or a blind press could turn it back on.
+        # One discrete KEY_POWEROFF at most: third attempt, at least 16 s after the first explicit off, and
+        # only while the cloud and the local integration (polled every ~10 s) both still say the TV is on.
+        # A set that is already shutting down has had time to report, so a toggle-like key cannot wake it.
         attempt = [{'choose': [{
-            'conditions': [_template("repeat.index == 2 and desired == 'off' and states('%s') in %s and states('%s') == 'on'" % (source, ON, remote))],
+            'conditions': [_template("repeat.index == 3 and desired == 'off' and states('%s') in %s and states('%s') == 'on'" % (source, ON, remote))],
             'sequence': [{'action': 'remote.send_command', 'target': {'entity_id': remote},
                           'data': {'command': 'KEY_POWEROFF', 'num_repeats': 1}, 'continue_on_error': True}]}],
             'default': [primary]}]
