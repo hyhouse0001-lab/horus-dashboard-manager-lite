@@ -18,7 +18,8 @@ class Install(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         p=patch.object(e,'BACKUP',Path(self.tmp.name)/'backup.json');p.start();self.addCleanup(p.stop)
-        self.scripts={};self.calls=[];self.automation=copy.deepcopy(HELPER_ONLY);self.enabled='on';self.fail_delete=False
+        self.scripts={};self.calls=[];self.automation=copy.deepcopy(HELPER_ONLY);self.enabled='on';self.fail_delete=False;self.reloading=0
+        p=patch.object(e.time,'sleep');p.start();self.addCleanup(p.stop)
         self.entry={'before':e.PRIOR['sha256'],'old':e.assets.desired(e.PRIOR),'item':e.ASSET['files'][0]}
 
     def script(self,k,method='GET',document=None):
@@ -30,12 +31,16 @@ class Install(unittest.TestCase):
 
     def api(self,path,method='GET',document=None,missing=False):
         if path.startswith('states/'):
-            self.assertEqual(path,'states/'+e.authority.ENTITY);return {'state':self.enabled}
+            if path=='states/'+e.authority.NURSERY_SENSOR:return {'state':'verified','attributes':{'component_version':'1.0.1'}}
+            self.assertEqual(path,'states/'+e.authority.ENTITY)
+            if self.reloading:self.reloading-=1;return None
+            return {'state':self.enabled,'attributes':{'id':e.authority.AUTOMATION_ID}}
         self.assertEqual(path,'config/automation/config/horus_nursery_nanit_awake_shutdown')
         if method=='POST':
-            self.calls.append(('automation','POST'));self.automation=copy.deepcopy(document);return {}
+            self.calls.append(('automation','POST'));self.automation=copy.deepcopy(document);self.reloading=self.reload_after_post;return {}
         return None if self.automation is None else {'id':'horus_nursery_nanit_awake_shutdown',**copy.deepcopy(self.automation)}
 
+    reload_after_post=0
     def patched(self,**assets):
         stack=ExitStack()
         stack.enter_context(patch.object(e,'phase',return_value='new'))
@@ -59,6 +64,30 @@ class Install(unittest.TestCase):
                 e.restore(None,self.script,self.api,lambda:refreshed.append('rollback'))
             self.assertEqual(self.scripts,{});self.assertEqual(self.automation,before)
             self.assertEqual(e.record()['status'],'rolled_back');self.assertEqual(refreshed,['apply','rollback'])
+
+    def test_waits_for_the_automation_reload_then_gives_up_safely(self):
+        self.reload_after_post=4
+        with self.patched():self.apply()
+        self.assertEqual(e.record()['status'],'installed')
+        e.BACKUP.unlink();self.scripts={};self.automation=copy.deepcopy(HELPER_ONLY);self.reload_after_post=99;self.reloading=0
+        with self.patched(),self.assertRaisesRegex(ValueError,'not running'):self.apply()
+        self.assertEqual((self.scripts,self.automation),({},HELPER_ONLY))
+
+    def test_stabilization_migration_never_overwrites_the_shared_stop(self):
+        # nursery_authority.complete() runs at every DBM start; it must leave this release's automation alone
+        # whether or not its own migration had already happened.
+        for before in (HELPER_ONLY,ORIGINAL):
+            with tempfile.TemporaryDirectory() as backup:
+                self.automation=copy.deepcopy(ORIGINAL);self.reloading=0
+                self.assertEqual(e.authority.snapshot(self.api,backup,ORIGINAL),'recorded')
+                self.automation=copy.deepcopy(before);self.scripts={}
+                with self.patched():self.apply()
+                self.calls.clear()
+                self.assertEqual(e.authority.complete(self.api,backup),'skipped_owner_modified')
+                with self.assertRaises(e.authority.AuthorityError):e.authority.restore(self.api,backup)
+                self.assertEqual(self.automation,e.awake.config());self.assertEqual(self.writes(),[])
+                with self.patched():e.restore(None,self.script,self.api)
+                self.assertEqual(self.automation,before)
 
     def test_every_script_collision_refused_before_any_write(self):
         for key in e.presets():

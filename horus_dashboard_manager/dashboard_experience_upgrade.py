@@ -7,6 +7,7 @@ No Core restart: Home Assistant reloads scripts and automations through its own 
 """
 import json
 import os
+import time
 from pathlib import Path
 import asset_manager as assets
 import nursery_authority as authority
@@ -55,6 +56,16 @@ def set_automation(api, document):
     if automation(api) != document:
         raise ValueError('Nursery awake automation did not verify')
 
+def enabled(api, attempts=1, sleep=None):
+    # Home Assistant re-creates the entity while it reloads the automation, so allow it a few seconds.
+    for attempt in range(attempts):
+        live = api('states/' + authority.ENTITY, missing=True)
+        if isinstance(live, dict) and live.get('state') == 'on' and (live.get('attributes') or {}).get('id') == authority.AUTOMATION_ID:
+            return True
+        if attempt + 1 < attempts:
+            (sleep or time.sleep)(1)
+    return False
+
 def phase(resource, script, api):
     """'new' | 'installed' | 'superseded' | 'waiting' | 'recovery_required'."""
     r = record()
@@ -83,8 +94,7 @@ def apply(fetch, resource, script, api, refresh, original):
     before = automation(api)
     if before not in (original, authority.helper_only(original)):
         raise ValueError('Nursery awake automation was edited or removed; preserved, nothing changed')
-    live = api('states/' + authority.ENTITY, missing=True)
-    if not isinstance(live, dict) or live.get('state') != 'on':
+    if not enabled(api):
         raise ValueError('Nursery awake automation is not enabled; preserved, nothing changed')
     r = {'status':'staging','automation':before,'journal':None,'ref':REF}
     save(r)
@@ -95,8 +105,7 @@ def apply(fetch, resource, script, api, refresh, original):
             if not same_script(script(k),v):
                 raise ValueError('Device script installation did not verify')
         set_automation(api, awake.config())
-        live = api('states/' + authority.ENTITY, missing=True)
-        if not isinstance(live, dict) or live.get('state') != 'on':
+        if not enabled(api, 10):
             raise ValueError('Nursery awake automation is not running after the change')
         journal = assets.install(ASSET, assets.digest(assets.canonical(entries)), fetch, resource, {'operation':OPERATION})
         r['journal'] = journal;save(r)
