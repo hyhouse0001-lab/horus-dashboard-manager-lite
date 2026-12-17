@@ -111,6 +111,9 @@ class Install(unittest.TestCase):
         self.assertEqual(self.scripts,{});self.assertEqual(self.automation,HELPER_ONLY);self.assertEqual(e.record()['status'],'rolled_back')
 
     def test_external_edits_block_rollback_without_partial_changes(self):
+        # An addition alone is an owner edit too.
+        key=next(iter(e.presets()));self.assertTrue(e.same_script(e.presets()[key],e.presets()[key]))
+        self.assertFalse(e.same_script({**e.presets()[key],'icon':'mdi:television'},e.presets()[key]))
         for key in [*e.presets(),'automation']:
             e.save({'ref':e.REF,'status':'installed','journal':'j','automation':HELPER_ONLY})
             self.scripts=copy.deepcopy(e.presets());self.automation=e.awake.config()

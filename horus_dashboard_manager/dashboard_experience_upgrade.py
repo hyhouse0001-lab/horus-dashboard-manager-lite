@@ -28,8 +28,8 @@ def config(value):
     return value.get('config', value) if isinstance(value, dict) else None
 
 def same_script(value, expected):
-    actual = config(value)
-    return isinstance(actual, dict) and all(actual.get(k) == v for k, v in expected.items())
+    # Exact, not a subset: an owner who adds so much as an icon has edited the script.
+    return config(value) == expected
 
 def record():
     if BACKUP.is_symlink():
