@@ -1,67 +1,162 @@
 import copy
+import json
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'horus_dashboard_manager'))
 import dashboard_experience_upgrade as e
+import manager
+
+ORIGINAL = manager.nursery_awake_config()
+HELPER_ONLY = e.authority.helper_only(ORIGINAL)
+
 
 class Install(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         p=patch.object(e,'BACKUP',Path(self.tmp.name)/'backup.json');p.start();self.addCleanup(p.stop)
-        self.scripts={};self.calls=[]
-        def script(k,method='GET',document=None):
-            self.calls.append((k,method))
-            if method=='POST':self.scripts[k]=copy.deepcopy(document)
-            if method=='DELETE':self.scripts.pop(k,None)
-            return copy.deepcopy(self.scripts.get(k))
-        self.script=script
+        self.scripts={};self.calls=[];self.automation=copy.deepcopy(HELPER_ONLY);self.enabled='on';self.fail_delete=False
         self.entry={'before':e.PRIOR['sha256'],'old':e.assets.desired(e.PRIOR),'item':e.ASSET['files'][0]}
-    def test_collision_refused_before_write(self):
-        key=next(iter(e.presets()));self.scripts[key]={'alias':'Owner script'}
-        with patch.object(e,'phase',return_value='new'),patch.object(e.assets,'plan',return_value=[self.entry]):
-            with self.assertRaisesRegex(ValueError,'already exists'):e.apply(None,None,self.script,lambda:None)
-        self.assertFalse(e.BACKUP.exists());self.assertTrue(all(m=='GET' for _,m in self.calls))
-    def test_failure_rolls_back_scripts(self):
-        with patch.object(e,'phase',return_value='new'),patch.object(e.assets,'plan',return_value=[self.entry]),patch.object(e.assets,'install',side_effect=ValueError('hash mismatch')):
-            with self.assertRaisesRegex(ValueError,'hash mismatch'):e.apply(None,None,self.script,lambda:self.fail('refresh after failure'))
-        self.assertEqual(self.scripts,{});self.assertEqual(e.record()['status'],'rolled_back')
-    def test_install_and_rollback(self):
-        refresh=[]
-        with patch.object(e,'phase',return_value='new'),patch.object(e.assets,'plan',return_value=[self.entry]),patch.object(e.assets,'install',return_value='journal'),patch.object(e.assets,'verify'),patch.object(e.assets,'finish'):
-            e.apply(None,None,self.script,lambda:refresh.append(True))
-        self.assertEqual(e.record()['status'],'installed');self.assertEqual(len(self.scripts),7);self.assertEqual(refresh,[True])
-        self.assertTrue(all(m in ('GET','POST') for _,m in self.calls))
-        with patch.object(e.assets,'check_restore'),patch.object(e.assets,'restore'):e.restore(None,self.script)
-        self.assertEqual(self.scripts,{})
-    def test_external_edit_blocks_rollback(self):
-        key=next(iter(e.presets()));self.scripts[key]={'alias':'Owner edited'}
-        e.save({'ref':e.REF,'status':'installed','journal':None})
-        with self.assertRaisesRegex(ValueError,'changed outside'):e.restore(None,self.script)
-        self.assertEqual(self.scripts[key],{'alias':'Owner edited'})
+
+    def script(self,k,method='GET',document=None):
+        self.calls.append((k,method))
+        if method=='DELETE' and self.fail_delete:raise OSError('script API unavailable')
+        if method=='POST':self.scripts[k]=copy.deepcopy(document)
+        if method=='DELETE':self.scripts.pop(k,None)
+        return copy.deepcopy(self.scripts.get(k))
+
+    def api(self,path,method='GET',document=None,missing=False):
+        if path.startswith('states/'):
+            self.assertEqual(path,'states/'+e.authority.ENTITY);return {'state':self.enabled}
+        self.assertEqual(path,'config/automation/config/horus_nursery_nanit_awake_shutdown')
+        if method=='POST':
+            self.calls.append(('automation','POST'));self.automation=copy.deepcopy(document);return {}
+        return None if self.automation is None else {'id':'horus_nursery_nanit_awake_shutdown',**copy.deepcopy(self.automation)}
+
+    def patched(self,**assets):
+        stack=ExitStack()
+        stack.enter_context(patch.object(e,'phase',return_value='new'))
+        for name,kw in {'plan':{'return_value':[self.entry]},'verify':{},'finish':{},'pending':{'return_value':[]},'check_restore':{},'restore':{},'install':{'return_value':'journal'},**assets}.items():
+            stack.enter_context(patch.object(e.assets,name,**kw))
+        return stack
+
+    def apply(self,refresh=lambda:None):
+        return e.apply(None,None,self.script,self.api,refresh,ORIGINAL)
+
+    def writes(self):
+        return [c for c in self.calls if c[1]!='GET']
+
+    def test_install_and_exact_rollback_from_both_known_predecessors(self):
+        for before in (HELPER_ONLY,ORIGINAL):
+            self.automation=copy.deepcopy(before);self.scripts={};refreshed=[]
+            with self.patched():
+                self.apply(lambda:refreshed.append('apply'))
+                self.assertEqual(e.record()['status'],'installed');self.assertEqual(set(self.scripts),set(e.presets()))
+                self.assertEqual(self.automation,e.awake.config());self.assertEqual(refreshed,['apply'])
+                e.restore(None,self.script,self.api,lambda:refreshed.append('rollback'))
+            self.assertEqual(self.scripts,{});self.assertEqual(self.automation,before)
+            self.assertEqual(e.record()['status'],'rolled_back');self.assertEqual(refreshed,['apply','rollback'])
+
+    def test_every_script_collision_refused_before_any_write(self):
+        for key in e.presets():
+            self.scripts={key:{'alias':'Owner script'}}
+            with self.patched(),self.assertRaisesRegex(ValueError,'already exists'):self.apply()
+        self.assertFalse(e.BACKUP.exists());self.assertEqual(self.writes(),[])
+
+    def test_edited_removed_or_disabled_automation_is_preserved(self):
+        for value,enabled,message in (({**HELPER_ONLY,'mode':'single'},'on','edited or removed'),(None,'on','edited or removed'),(HELPER_ONLY,'off','not enabled')):
+            self.automation,self.enabled=copy.deepcopy(value),enabled
+            with self.patched(),self.assertRaisesRegex(ValueError,message):self.apply()
+            self.assertEqual(self.automation,value)
+        self.assertFalse(e.BACKUP.exists());self.assertEqual(self.writes(),[])
+
+    def test_frontend_goes_last_and_its_failure_restores_everything(self):
+        def install(*a,**k):
+            self.assertEqual(set(self.scripts),set(e.presets()));self.assertEqual(self.automation,e.awake.config())
+            raise ValueError('hash mismatch')
+        with self.patched(install={'side_effect':install}),self.assertRaisesRegex(ValueError,'hash mismatch'):
+            self.apply(lambda:self.fail('refresh after failure'))
+        self.assertEqual(self.scripts,{});self.assertEqual(self.automation,HELPER_ONLY);self.assertEqual(e.record()['status'],'rolled_back')
+
+    def test_external_edits_block_rollback_without_partial_changes(self):
+        for key in [*e.presets(),'automation']:
+            e.save({'ref':e.REF,'status':'installed','journal':'j','automation':HELPER_ONLY})
+            self.scripts=copy.deepcopy(e.presets());self.automation=e.awake.config()
+            if key=='automation':self.automation={'alias':'Owner edited'}
+            else:self.scripts[key]={'alias':'Owner edited'}
+            state=(copy.deepcopy(self.scripts),copy.deepcopy(self.automation))
+            with patch.object(e.assets,'restore',side_effect=AssertionError('asset touched')),self.assertRaisesRegex(ValueError,'changed outside'):
+                e.restore(None,self.script,self.api)
+            self.assertEqual((self.scripts,self.automation),state)
+
+    def test_recovers_own_pending_asset_journal_after_install_raises(self):
+        pending=[]
+        def broken(*args,**kwargs):
+            pending.append('journal');raise ValueError('mid install')
+        with self.patched(install={'side_effect':broken},pending={'side_effect':lambda:list(pending)},
+                load={'return_value':{'context':{'operation':e.OPERATION},'entries':[{'item':e.ASSET['files'][0]}]}},
+                restore={'side_effect':lambda *a:pending.clear()}),self.assertRaisesRegex(ValueError,'mid install'):
+            self.apply(lambda:self.fail('refresh after failure'))
+        self.assertEqual(e.record()['journal'],'journal');self.assertEqual(e.record()['status'],'rolled_back');self.assertFalse(self.scripts)
+
+    def test_original_and_recovery_errors_are_retained(self):
+        self.fail_delete=True
+        with self.patched(install={'side_effect':ValueError('asset failure')}),self.assertRaisesRegex(ValueError,'rollback requires recovery') as error:self.apply()
+        self.assertIsInstance(error.exception.__cause__,ValueError)
+        self.assertEqual([e.record()[k] for k in ('status','original_error','recovery_error')],['recovery_required','ValueError','OSError'])
+
+    def phase(self,sha,registered,status=None):
+        if status:e.save({'ref':e.REF,'status':status,'journal':'j','automation':HELPER_ONLY})
+        entry={'before':sha,'old':registered,'item':e.ASSET['files'][0]}
+        with patch.object(e.assets,'pending',return_value=[]),patch.object(e.assets,'plan',return_value=[entry]),patch.object(e.assets,'verify'):
+            return e.phase(None,self.script,self.api)
+
+    def test_phases(self):
+        new,live=e.ASSET['files'][0],e.PRIOR
+        self.assertEqual(self.phase(live['sha256'],e.assets.desired(live)),'new')
+        self.assertEqual(self.phase('0'*64,e.assets.desired(live)),'waiting')
+        self.assertEqual(self.phase(live['sha256'],{'url':'/local/horus/other.js','type':'module'}),'waiting')
+        self.assertEqual(self.phase(new['sha256'],e.assets.desired(new)),'recovery_required','asset without a record')
+        self.scripts=copy.deepcopy(e.presets())
+        self.assertEqual(self.phase(new['sha256'],e.assets.desired(new),'installed'),'recovery_required','automation missing')
+        self.automation=e.awake.config()
+        self.assertEqual(self.phase(new['sha256'],e.assets.desired(new),'installed'),'installed')
+        self.assertEqual(self.phase('1'*64,None,'installed'),'superseded')
+        self.assertEqual(self.phase(live['sha256'],e.assets.desired(live),'rolled_back'),'new')
+        self.assertEqual(self.phase(live['sha256'],e.assets.desired(live),'staging'),'recovery_required')
+
+    def test_manager_survives_an_unreachable_script_api(self):
+        with patch.object(manager.dashboard_experience_upgrade,'phase',side_effect=manager.BridgeError('unreachable')):
+            self.assertEqual(manager.experience_phase(),'waiting')
+            e.save({'ref':e.REF,'status':'installed'});self.assertEqual(manager.experience_phase(),'recovery_required')
+
     def test_fixed_explicit_shared_scripts(self):
-        import json
         scripts=e.presets();self.assertEqual(len(scripts),7)
         for key,doc in scripts.items():
             if not key.endswith('_tv_power'):continue
             self.assertEqual(doc['mode'],'restart');self.assertEqual(doc['trace']['stored_traces'],20)
             data=json.dumps(doc)
-            for forbidden in ('toggle','homepod','alexa'):self.assertNotIn(forbidden,data)
-            self.assertNotIn('KEY_POWER\"',data)
+            for forbidden in ('toggle','homepod','alexa','KEY_POWER"'):self.assertNotIn(forbidden,data)
             for required in ('request_id','last_reported','repeat.index <= 6'):self.assertIn(required,data)
-    def test_recovers_own_pending_asset_journal_after_install_raises(self):
-        pending=[]
-        def broken(*args,**kwargs):
-            pending.append('journal');raise ValueError('mid install')
-        with patch.object(e,'phase',return_value='new'),patch.object(e.assets,'plan',return_value=[self.entry]),patch.object(e.assets,'install',side_effect=broken),patch.object(e.assets,'pending',side_effect=lambda:list(pending)),patch.object(e.assets,'load',return_value={'context':{'operation':e.OPERATION},'entries':[{'item':e.ASSET['files'][0]}]}),patch.object(e.assets,'check_restore'),patch.object(e.assets,'restore',side_effect=lambda *a:pending.clear()):
-            with self.assertRaisesRegex(ValueError,'mid install'):e.apply(None,None,self.script,lambda:self.fail('refresh after failure'))
-        self.assertEqual(e.record()['journal'],'journal');self.assertEqual(e.record()['status'],'rolled_back');self.assertFalse(self.scripts)
-    def test_original_and_recovery_errors_are_retained(self):
-        original=self.script
-        def script(k,method='GET',document=None):
-            if method=='DELETE':raise OSError('script API unavailable')
-            return original(k,method,document)
-        with patch.object(e,'phase',return_value='new'),patch.object(e.assets,'plan',return_value=[self.entry]),patch.object(e.assets,'install',side_effect=ValueError('asset failure')),patch.object(e.assets,'pending',return_value=[]):
-            with self.assertRaisesRegex(ValueError,'rollback requires recovery') as error:e.apply(None,None,script,lambda:None)
-        self.assertIsInstance(error.exception.__cause__,ValueError)
-        self.assertEqual(e.record()['status'],'recovery_required');self.assertEqual(e.record()['original_error'],'ValueError');self.assertEqual(e.record()['recovery_error'],'OSError')
+
+    def test_awake_stop_only_ever_stops_the_hatch(self):
+        actions=set()
+        def walk(node):
+            if isinstance(node,dict):
+                if 'action' in node:actions.add((node['action'],json.dumps(node.get('target') or node.get('data'))))
+                for v in node.values():walk(v)
+            elif isinstance(node,list):
+                for v in node:walk(v)
+        walk(e.awake.config()['actions'])
+        hatch=e.awake.HATCH
+        self.assertEqual(actions,{('media_player.media_stop',json.dumps({'entity_id':hatch})),('input_boolean.turn_off',json.dumps({'entity_id':e.awake.HELPER})),
+            ('homeassistant.update_entity',json.dumps({'entity_id':[hatch]}))})
+        self.assertEqual((e.awake.AUTOMATION_ID,e.awake.NANIT,e.awake.HELPER,hatch),(manager.NURSERY_AWAKE_ID,manager.NURSERY_STATUS,manager.NURSERY_HELPER,manager.NURSERY_HATCH))
+        self.assertIn(e.awake.AWAKE_SCRIPT.removeprefix('script.'),manager.preset_scripts())
+
+
+if __name__=='__main__':
+    unittest.main()

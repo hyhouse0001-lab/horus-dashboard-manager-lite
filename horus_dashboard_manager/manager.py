@@ -2342,14 +2342,15 @@ def background_export(win, cam, client, fmt):
 
 def experience_phase():
     try:
-        return dashboard_experience_upgrade.phase(asset_bridge.resource, script_request)
-    except (ValueError, OSError, assets.AssetError):
+        return dashboard_experience_upgrade.phase(asset_bridge.resource, script_request, schlage_api)
+    except (ValueError, OSError, assets.AssetError, BridgeError):
         return "recovery_required" if dashboard_experience_upgrade.BACKUP.exists() else "waiting"
 
 def experience_card():
     return ('<section class="card"><h3>Dashboard experience and device reliability</h3><p>'
             'Instant AC setpoints, individual Alexa restart icons, premium More cards and verified TV power. '
-            'Installs seven fixed device scripts and one exact frontend asset. No Core restart. '
+            'Stops the Hatch whenever Nanit or a caregiver reports Heru awake. '
+            'Installs seven fixed device scripts, updates the existing nursery awake automation and one exact frontend asset. No Core restart. '
             'Installation does not restart Alexa devices or change TV/AC power. Verified backup and rollback retained.</p>'
             + form_button('/dashboard-experience-apply', 'Approve & Apply') + '</section>')
 
@@ -2509,6 +2510,8 @@ def advanced_install_cards():
 def advanced_install_markup():
     if experience_phase() == 'installed':
         return '<p class="muted">Dashboard experience installed and verified.</p>' + form_button('/dashboard-experience-rollback','Restore previous dashboard experience',danger=True)
+    if experience_phase() == 'recovery_required':
+        return '<p>Dashboard experience needs recovery. Restoring returns the previous dashboard, scripts and automation.</p>' + form_button('/dashboard-experience-rollback','Restore previous dashboard experience',danger=True)
     state = advanced_release_state()
     if state == "pending":
         return current_advanced_release()["render"]()
@@ -2961,8 +2964,8 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 require_current_advanced_action(route.path)
                 if route.path in ('/dashboard-experience-apply','/dashboard-experience-rollback'):
-                    status = (dashboard_experience_upgrade.apply(github_request, asset_bridge.resource, script_request, refresh_kiosk_after_apply)
-                              if route.path.endswith('-apply') else dashboard_experience_upgrade.restore(asset_bridge.resource,script_request))
+                    status = (dashboard_experience_upgrade.apply(github_request, asset_bridge.resource, script_request, schlage_api, refresh_kiosk_after_apply, nursery_awake_config())
+                              if route.path.endswith('-apply') else dashboard_experience_upgrade.restore(asset_bridge.resource, script_request, schlage_api, refresh_kiosk_after_apply))
                     title = 'Dashboard experience release'
                     message = '<p>' + html.escape(status) + '</p>'
                 elif route.path in ("/veritas-nanit-apply", "/veritas-nanit-rollback"):

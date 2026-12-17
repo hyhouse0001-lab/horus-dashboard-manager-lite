@@ -1,54 +1,106 @@
-"""Fixed explicit-power scripts, installed by the existing DBM preset installer.
+"""Fixed explicit-power and absolute-setpoint scripts, installed by the DBM dashboard-experience release.
 
 Each physical TV has one restart-mode runner shared by every dashboard client.
 No Apple TV, HomePod, keypress toggle or unverified wake path is used.
+Byte-identical in horus-home-os (homeassistant_packages/) and horus-dashboard-manager-lite.
 """
 
+ON = "['on','idle','playing','paused','buffering']"
+OFF = "['off','standby']"
+TVS = {
+    # room: (the only power-confirmation source and primary command path, optional off-only fallback)
+    'bedroom': ('media_player.bedroom_the_tv_in_my_bedroom', None),
+    'living': ('media_player.living_room_the_tv_in_the_living_room_3',
+               'remote.living_room_the_tv_in_the_living_room_3'),
+}
+ACS = {'living_room': 'climate.living_room_living_room_ac', 'dining_room': 'climate.dining_room_dining_room_ac',
+       'my_bedroom': 'climate.bedroom_my_bedroom_ac', 'heru_room': 'climate.herus_room_herus_ac',
+       'guest_room': 'climate.guest_bedroom_guest_room_ac'}
+
+
+def _template(expression):
+    return {'condition': 'template', 'value_template': '{{ ' + expression + ' }}'}
+
+
+def _tv(room, source, remote):
+    wanted = "states('%s') in (%s if desired == 'off' else %s)" % (source, OFF, ON)
+    # Only a report that arrived after this request started can confirm power.
+    confirmed = wanted + ' and states.%s.last_reported >= as_datetime(started)' % source
+    bit = "(128 if desired == 'on' else 256)"
+    audit = {'room': room, 'request_id': '{{ request_id }}', 'desired': '{{ desired }}'}
+    primary = {
+        'if': [_template("states('%s') not in ['unknown','unavailable'] and state_attr('%s','supported_features')|int(0)|bitwise_and(%s) != 0" % (source, source, bit))],
+        'then': [{'action': 'media_player.turn_{{ desired }}', 'target': {'entity_id': source}, 'continue_on_error': True}]}
+    attempt = [primary]
+    if remote:
+        # One discrete KEY_POWEROFF at most, and only while both integrations still say the TV is on:
+        # on a set that treats the key as a toggle, a repeat or a blind press could turn it back on.
+        attempt = [{'choose': [{
+            'conditions': [_template("repeat.index == 2 and desired == 'off' and states('%s') in %s and states('%s') == 'on'" % (source, ON, remote))],
+            'sequence': [{'action': 'remote.send_command', 'target': {'entity_id': remote},
+                          'data': {'command': 'KEY_POWEROFF', 'num_repeats': 1}, 'continue_on_error': True}]}],
+            'default': [primary]}]
+    outcome = "{{ 'confirmed' if (" + confirmed + ") else 'already_reported' if already and (" + wanted + ") else 'failed' }}"
+    return {
+        'alias': 'HORUS ' + room.title() + ' verified TV power',
+        'description': 'Explicit power only; latest request cancels prior retries; bounded 60 second verification window.',
+        'mode': 'restart', 'max_exceeded': 'silent',
+        'trace': {'stored_traces': 20},
+        'fields': {'request_id': {'required': True, 'selector': {'text': {}}},
+                   'desired': {'required': True, 'selector': {'select': {'options': ['on', 'off']}}}},
+        'sequence': [
+            _template("desired in ['on','off']"),
+            {'variables': {'started': '{{ now().isoformat() }}'}},
+            # A TV already in the requested state sends no newer report: send the explicit command
+            # twice at most, then say so, instead of retrying for a minute and reporting a failure.
+            {'variables': {'already': '{{ ' + wanted + ' }}'}},
+            {'repeat': {
+                'while': [
+                    _template("(now()-as_datetime(started)).total_seconds() < 60 and repeat.index <= 6 and not (already and repeat.index > 2)"),
+                    _template('not (' + confirmed + ')'),
+                ],
+                'sequence': [
+                    {'event': 'horus_tv_command_audit', 'event_data': {**audit, 'outcome': 'attempt', 'attempt': '{{ repeat.index }}'}},
+                    *attempt,
+                    {'wait_template': '{{ ' + confirmed + ' }}', 'timeout': {'seconds': '{{ [5+repeat.index*2, [0, 60-(now()-as_datetime(started)).total_seconds()]|max]|min }}'}, 'continue_on_timeout': True},
+                ]}},
+            {'variables': {'result': outcome}},
+            {'event': 'horus_tv_command_audit', 'event_data': {**audit, 'outcome': '{{ result }}'}},
+            {'variables': {'receipt': {'request_id': '{{ request_id }}', 'desired': '{{ desired }}', 'outcome': '{{ result }}'}}},
+            {'stop': 'Power verification complete', 'response_variable': 'receipt'},
+        ],
+    }
+
+
+def _ac(room, entity):
+    conditions = [_template(
+        "states('E') == expected_mode and expected_mode not in ['off','unknown','unavailable','heat_cool'] "
+        "and state_attr('E','temperature') == expected and temperature is number "
+        "and temperature >= [60,state_attr('E','min_temp')|float(60)]|max "
+        "and temperature <= [90,state_attr('E','max_temp')|float(90)]|min".replace("'E'", "'" + entity + "'"))]
+    if room == 'heru_room':
+        # horus_nursery owns the AC only while a transition or an approved cooling is executing. Every other
+        # state (including an unanswered cooling prompt and a caregiver override) is a person's to change;
+        # the controller records the change as a manual override. Unknown/unavailable ownership refuses.
+        s = 'sensor.horus_nursery_transition'
+        conditions.append(_template(
+            "states('" + s + "') not in ['unknown','unavailable','in_progress'] and "
+            "((state_attr('" + s + "','steps') or {}).get('ac') or {}).get('outcome') not in ['pending','in_progress']"))
+    rejected = {'variables': {'receipt': {'outcome': 'rejected', 'reason': 'state_limits_or_nursery_ownership_changed'}}}
+    return {
+        'alias': 'HORUS ' + room + ' absolute setpoint', 'mode': 'restart',
+        'fields': {key: {'required': True, 'selector': ({'text': {}} if key == 'expected_mode' else {'number': {'min': 60, 'max': 90, 'step': 1}})}
+                   for key in ('temperature', 'expected', 'expected_mode')},
+        'sequence': [
+            rejected,
+            {'choose': [{'conditions': conditions, 'sequence': [
+                {'action': 'climate.set_temperature', 'target': {'entity_id': entity}, 'data': {'temperature': '{{ temperature }}'}},
+                {'variables': {'receipt': {'outcome': 'submitted', 'temperature': '{{ temperature }}'}}}]}],
+             'default': [rejected]},
+            {'stop': 'Setpoint request processed', 'response_variable': 'receipt'}]}
+
+
 def presets():
-    result = {}
-    for room, sources in {
-        'bedroom': ['media_player.bedroom_the_tv_in_my_bedroom'],
-        'living': ['media_player.living_room_the_tv_in_the_living_room_5',
-                   'media_player.living_room_the_tv_in_the_living_room_3'],
-    }.items():
-        confirmed = "{{ expand(sources)|selectattr('state','in', ['off','standby'] if desired == 'off' else ['on','idle','playing','paused','buffering'])|selectattr('last_reported','ge',as_datetime(started))|list|count > 0 and expand(sources)|selectattr('state','in', ['on','idle','playing','paused','buffering'] if desired == 'off' else ['off','standby'])|selectattr('last_reported','ge',as_datetime(started))|list|count == 0 }}"
-        result['horus_' + room + '_tv_power'] = {
-            'alias': 'HORUS ' + room.title() + ' verified TV power',
-            'description': 'Explicit power only; latest request cancels prior retries; bounded 60 second verification window.',
-            'mode': 'restart', 'max_exceeded': 'silent',
-            'trace': {'stored_traces': 20},
-            'fields': {'request_id': {'required': True, 'selector': {'text': {}}}, 'desired': {'required': True, 'selector': {'select': {'options': ['on','off']}}}},
-            'sequence': [
-                {'condition': 'template', 'value_template': "{{ desired in ['on','off'] }}"},
-                {'variables': {'started': '{{ now().isoformat() }}', 'sources': [sources[-1]] if room=='living' else sources, 'controls':[sources[-1],'remote.living_room_the_tv_in_the_living_room_3'] if room=='living' else sources}},
-                {'variables':{'methods':"{% set ns=namespace(items=[]) %}{% for id in controls %}{% if (id.startswith('remote.') and desired == 'off') or (not id.startswith('remote.') and state_attr(id,'supported_features')|int(0)|bitwise_and(128 if desired == 'on' else 256)) %}{% set ns.items=ns.items+[id] %}{% endif %}{% endfor %}{{ ns.items }}"}},
-                {'repeat': {
-                    'while': [
-                        {'condition': 'template', 'value_template': '{{ (now()-as_datetime(started)).total_seconds() < 60 and repeat.index <= 6 and methods|length > 0 }}'},
-                        {'condition': 'template', 'value_template': '{{ not (' + confirmed[3:-3] + ') }}'},
-                    ],
-                    'sequence': [
-                        {'variables': {'method': '{{ methods[(repeat.index-1) % (methods|length)] }}'}},
-                        {'event': 'horus_tv_command_audit', 'event_data': {'room': room, 'request_id': '{{ request_id }}', 'outcome': 'attempt', 'method': '{{ method }}', 'desired': '{{ desired }}', 'attempt': '{{ repeat.index }}'}},
-                        {'if': [{'condition': 'template', 'value_template': "{{ states(method) not in ['unknown','unavailable'] and ((method.startswith('remote.') and desired == 'off') or (state_attr(method,'supported_features')|int(0)|bitwise_and(128 if desired == 'on' else 256)) != 0) }}"}],
-                         'then': [{'choose':[{'conditions':[{'condition':'template','value_template':"{{ method.startswith('remote.') and desired == 'off' }}"}],'sequence':[{'action':'remote.send_command','target':{'entity_id':'{{ method }}'},'data':{'command':'KEY_POWEROFF','num_repeats':1},'continue_on_error':True}]}],'default':[{'action': 'media_player.turn_{{ desired }}', 'target': {'entity_id': '{{ method }}'}, 'continue_on_error': True}]}]},
-                        {'wait_template': confirmed, 'timeout': {'seconds': '{{ [5+repeat.index*2, [0, 60-(now()-as_datetime(started)).total_seconds()]|max]|min }}'}, 'continue_on_timeout': True},
-                    ]}},
-                {'event': 'horus_tv_command_audit', 'event_data': {'room': room, 'request_id': '{{ request_id }}', 'desired': '{{ desired }}', 'outcome': "{{ 'confirmed' if (" + confirmed[3:-3] + ") else 'failed' }}"}},
-                {'variables': {'receipt': {'request_id': '{{ request_id }}','desired': '{{ desired }}','outcome': "{{ 'confirmed' if (" + confirmed[3:-3] + ") else 'failed' }}"}}},
-                {'stop': 'Power verification complete', 'response_variable': 'receipt'},
-            ],
-        }
-    for room,entity in {'living_room':'living_room_living_room_ac','dining_room':'dining_room_dining_room_ac','my_bedroom':'bedroom_my_bedroom_ac','heru_room':'herus_room_herus_ac','guest_room':'guest_bedroom_guest_room_ac'}.items():
-        entity='climate.'+entity
-        check="{{ states('__ENTITY__') == expected_mode and expected_mode not in ['off','unknown','unavailable','heat_cool'] and state_attr('__ENTITY__','temperature') == expected and temperature is number and temperature >= [60,state_attr('__ENTITY__','min_temp')|float(60)]|max and temperature <= [90,state_attr('__ENTITY__','max_temp')|float(90)]|min }}".replace('__ENTITY__',entity)
-        conditions=[{'condition':'template','value_template':check}]
-        if room=='heru_room':conditions.append({'condition':'template','value_template':"{{ states('sensor.horus_nursery_transition') in ['idle','verified','failed','cancelled','superseded','partial','interrupted','rejected','expired'] }}"})
-        result['horus_ac_'+room+'_set']={'alias':'HORUS '+room+' absolute setpoint','mode':'restart','fields':{key:{'required':True,'selector':({'text':{}} if key=='expected_mode' else {'number':{'min':60,'max':90,'step':1}})} for key in ('temperature','expected','expected_mode')},'sequence':[
-            {'variables':{'receipt':{'outcome':'rejected','reason':'state_limits_or_nursery_ownership_changed'}}},
-            {'choose':[{'conditions':conditions,'sequence':[
-                {'action':'climate.set_temperature','target':{'entity_id':entity},'data':{'temperature':'{{ temperature }}'}},
-                {'variables':{'receipt':{'outcome':'submitted','temperature':'{{ temperature }}'}}}]}],
-             'default':[{'variables':{'receipt':{'outcome':'rejected','reason':'state_limits_or_nursery_ownership_changed'}}}]},
-            {'stop':'Setpoint request processed','response_variable':'receipt'}]}
+    result = {'horus_' + room + '_tv_power': _tv(room, *entities) for room, entities in TVS.items()}
+    result.update({'horus_ac_' + room + '_set': _ac(room, entity) for room, entity in ACS.items()})
     return result
