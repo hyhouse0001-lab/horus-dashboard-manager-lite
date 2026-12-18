@@ -6,11 +6,11 @@ first write, read-back, automatic restore on failure. Scripts and automations ar
 import asset_manager as assets
 import dashboard_experience_upgrade as prior
 
-REF = '8c4b0242d983311a3fbded8513f4c83761571ac0'
+REF = '661f22f64bdb177d6a2e3fc53ef345c3c34c67a2'
 RELEASE_ID = 'entertainment-remote-1@' + REF
 OPERATION = 'entertainment_remote'
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 531543,
-    'sha256': '4bacee629edb8ce59b0739f227a0d9d13d5fed21b14b3abe4cb8e6fb703ac981', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 531709,
+    'sha256': '3da22bf9b1ea2ab74e643461f28e0ee41cdbff7e8aa1540bf27b467a06783e7e', 'register': True}]}
 PRIOR = prior.ASSET['files'][0]
 
 def predecessor(entry):
@@ -30,6 +30,9 @@ def live_and_ours():
     """Local files only: our asset is in place and our journal can restore it."""
     item = ASSET['files'][0]
     return assets.hash_or_none(assets.read(item['path'])) == item['sha256'] and bool(journal() or journal('pending'))
+
+def reload_note(refresh):
+    return ' The wall kiosk browser was reloaded.' if refresh() else ' The wall kiosk did not confirm its reload: reload it once by hand.'
 
 def phase(resource, script, api):
     """'new' | 'installed' | 'waiting' | 'recovery_required'."""
@@ -58,16 +61,17 @@ def apply(fetch, resource, script, api, refresh):
     except Exception:
         assets.restore(name, resource)
         raise
-    refresh()
-    return 'New Entertainment remote installed and verified. No Core restart. No device was commanded.'
+    return 'New Entertainment remote installed and verified. No Core restart and no TV command.' + reload_note(refresh)
 
-def restore(resource, script, api, refresh=lambda: None):
+def restore(resource, script, api, refresh=lambda: True):
     name = journal() or journal('pending')
     if not name:
         raise ValueError('This frontend was not installed by DBM, so there is no backup here to restore. Restore it from a Home Assistant backup')
     assets.check_restore(name, resource)
     assets.restore(name, resource)
-    refresh()       # the old page is live again either way
-    if prior.phase(resource, script, api) != 'installed':
-        return 'Previous Entertainment remote restored exactly. The release below it reports a problem of its own; see DBM.'
-    return 'Previous Entertainment remote restored exactly.'
+    done = 'Previous Entertainment remote restored exactly.' + reload_note(refresh)
+    try:
+        below = prior.phase(resource, script, api)
+    except Exception:       # Home Assistant unreachable now must not turn a finished restore into an error
+        below = 'unknown'
+    return done if below == 'installed' else done + ' The release below it could not be verified just now; check it in DBM.'

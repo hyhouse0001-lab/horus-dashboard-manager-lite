@@ -24,7 +24,7 @@ class Remote(unittest.TestCase):
         a.atomic(a.path(self.prior['path']), self.old)
         self.rows = [{'id': '1', **a.desired(self.prior)}, {'id': '2', 'url': '/local/owner.js', 'type': 'module'}]
         self.fetch = Mock(return_value={'type': 'file', 'encoding': 'base64', 'content': base64.b64encode(self.new).decode()})
-        self.refreshed = []
+        self.refreshed, self.reloaded = [], True
 
     def live(self):
         return u.assets.read('horus-security-kiosk.js')
@@ -36,8 +36,8 @@ class Remote(unittest.TestCase):
         self.rows = [{'id': r['id'], 'url': kw['url'], 'type': kw['res_type']} if r['id'] == kw['resource_id'] else r for r in self.rows]
 
     def phase(self): return u.phase(self.resource, None, None)
-    def apply(self): return u.apply(self.fetch, self.resource, None, None, lambda: self.refreshed.append('apply'))
-    def restore(self): return u.restore(self.resource, None, None, lambda: self.refreshed.append('rollback'))
+    def apply(self): return u.apply(self.fetch, self.resource, None, None, lambda: self.refreshed.append('apply') or self.reloaded)
+    def restore(self): return u.restore(self.resource, None, None, lambda: self.refreshed.append('rollback') or self.reloaded)
 
     def test_apply_rollback_and_apply_again(self):
         before = self.resource('list')
@@ -92,6 +92,14 @@ class Remote(unittest.TestCase):
     def test_rollback_reports_a_problem_below_without_hiding_its_own_success(self):
         self.apply(); self.below = 'recovery_required'
         self.assertIn('restored exactly', self.restore()); self.assertEqual((self.live(), self.refreshed), (self.old, ['apply', 'rollback']))
+
+    def test_kiosk_reload_is_reported_honestly(self):
+        self.assertIn('kiosk browser was reloaded', self.apply()); self.reloaded = False
+        self.assertIn('did not confirm its reload', self.restore()); self.assertIn('did not confirm its reload', self.apply())
+
+    def test_outage_after_a_finished_restore_is_not_a_failure(self):
+        self.apply(); u.prior.phase.side_effect = manager.BridgeError('unreachable')
+        self.assertIn('restored exactly', self.restore()); self.assertEqual(self.live(), self.old)
 
     def test_unmanaged_copy_says_what_to_do(self):
         u.assets.atomic(u.assets.path('horus-security-kiosk.js'), self.new); self.rows[0].update(u.assets.desired(u.ASSET['files'][0]))

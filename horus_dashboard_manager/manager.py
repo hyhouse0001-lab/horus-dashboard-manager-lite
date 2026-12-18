@@ -2376,7 +2376,7 @@ def remote_card():
     return ('<section class="card"><h3>Entertainment remote</h3><p>'
             'A new room remote: a lit ring with Select in the middle, large power and Wake + Home buttons, volume beside the ring, '
             'and every streaming app on the same page. Also repairs Wake + Home. One exact frontend asset; scripts and automations are not touched. '
-            'No Core restart and no TV command. Verified backup and rollback retained.</p>'
+            'No Core restart and no TV command; the wall kiosk browser reloads once. Verified backup and rollback retained.</p>'
             + form_button('/remote-apply', 'Approve & Apply') + '</section>')
 
 REMOTE_RELEASE = {'id':remote_upgrade.RELEASE_ID, 'actions':('/remote-apply',), 'render':remote_card,
