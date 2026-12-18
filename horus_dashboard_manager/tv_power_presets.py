@@ -18,6 +18,19 @@ ACS = {'living_room': 'climate.living_room_living_room_ac', 'dining_room': 'clim
        'guest_room': 'climate.guest_bedroom_guest_room_ac'}
 
 
+# The living-room key press is allowed only for a request that neither replaces a running one nor follows one
+# within two minutes. A repeat from another screen restarts this script, and must not earn a second press.
+# `this` is the script's own state as it was when the request arrived.
+FIRST_REQUEST = """
+{%- if this is not defined or this is none -%}true
+{%- else -%}
+{%- set last = (this.attributes or {}).get('last_triggered') -%}
+{%- set last = as_datetime(last, none) if last is string else last -%}
+{{ this.state != 'on' and (last is none or (now() - last).total_seconds() > 120) }}
+{%- endif -%}
+""".strip()
+
+
 def _template(expression):
     return {'condition': 'template', 'value_template': '{{ ' + expression + ' }}'}
 
@@ -33,11 +46,11 @@ def _tv(room, source, remote):
         'then': [{'action': 'media_player.turn_{{ desired }}', 'target': {'entity_id': source}, 'continue_on_error': True}]}
     attempt = [primary]
     if remote:
-        # One discrete KEY_POWEROFF at most: third attempt, at least 16 s after the first explicit off, and
+        # One discrete KEY_POWEROFF at most across all screens (FIRST_REQUEST): third attempt, at least 16 s after the first explicit off, and
         # only while the cloud and the local integration (polled every ~10 s) both still say the TV is on.
         # A set that is already shutting down has had time to report, so a toggle-like key cannot wake it.
         attempt = [{'choose': [{
-            'conditions': [_template("repeat.index == 3 and desired == 'off' and states('%s') in %s and states('%s') == 'on'" % (source, ON, remote))],
+            'conditions': [_template("repeat.index == 3 and first_request and desired == 'off' and states('%s') in %s and states('%s') == 'on'" % (source, ON, remote))],
             'sequence': [{'action': 'remote.send_command', 'target': {'entity_id': remote},
                           'data': {'command': 'KEY_POWEROFF', 'num_repeats': 1}, 'continue_on_error': True}]}],
             'default': [primary]}]
@@ -51,7 +64,7 @@ def _tv(room, source, remote):
                    'desired': {'required': True, 'selector': {'select': {'options': ['on', 'off']}}}},
         'sequence': [
             _template("desired in ['on','off']"),
-            {'variables': {'started': '{{ now().isoformat() }}'}},
+            {'variables': {'started': '{{ now().isoformat() }}', **({'first_request': FIRST_REQUEST} if remote else {})}},
             # A TV already in the requested state sends no newer report: send the explicit command
             # twice at most, then say so, instead of retrying for a minute and reporting a failure.
             {'variables': {'already': '{{ ' + wanted + ' }}'}},

@@ -14,7 +14,7 @@ import nursery_authority as authority
 import nursery_awake_stop as awake
 from tv_power_presets import presets
 
-REF = 'f9ece83fd1c1066a146b4ca995c6ae266794e38f'
+REF = 'ffdc9eae4cefdecb585d85d5447d93922ee0bcf0'
 RELEASE_ID = 'dashboard-experience-1@' + REF
 OPERATION = 'dashboard_experience'
 BACKUP = Path('/data/horus-dashboard-experience.json')
