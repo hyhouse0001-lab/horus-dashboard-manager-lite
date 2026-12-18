@@ -6,11 +6,11 @@ first write, read-back, automatic restore on failure. Scripts and automations ar
 import asset_manager as assets
 import dashboard_experience_upgrade as prior
 
-REF = '969550e97eefff351e2137279e7a8d7247290a4f'
+REF = '8c4b0242d983311a3fbded8513f4c83761571ac0'
 RELEASE_ID = 'entertainment-remote-1@' + REF
 OPERATION = 'entertainment_remote'
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 531510,
-    'sha256': '0c7cafe18164b02becbbfa1f4a03a12019c3e0e69a8187d3a7a98eea9967cf41', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 531543,
+    'sha256': '4bacee629edb8ce59b0739f227a0d9d13d5fed21b14b3abe4cb8e6fb703ac981', 'register': True}]}
 PRIOR = prior.ASSET['files'][0]
 
 def predecessor(entry):
@@ -26,13 +26,21 @@ def journal(status='installed'):
     found = [(p.stat().st_mtime_ns, p.stem) for p in assets.JOURNALS.glob('*.json') if own(p.stem, status)]
     return max(found)[1] if found else None
 
+def live_and_ours():
+    """Local files only: our asset is in place and our journal can restore it."""
+    item = ASSET['files'][0]
+    return assets.hash_or_none(assets.read(item['path'])) == item['sha256'] and bool(journal() or journal('pending'))
+
 def phase(resource, script, api):
     """'new' | 'installed' | 'waiting' | 'recovery_required'."""
     if assets.pending():
         return 'recovery_required' if journal('pending') else 'waiting'
     entry = assets.plan(ASSET, resource)[0]
     if entry.get('before') == ASSET['files'][0]['sha256']:
-        assets.verify(ASSET, resource)
+        try:
+            assets.verify(ASSET, resource)
+        except assets.AssetError:
+            return 'recovery_required'      # the file is live but its registration was altered
         return 'installed' if journal() else 'recovery_required'
     # The scripts this remote calls belong to the release below it: that one must be complete and verified.
     return 'new' if predecessor(entry) and prior.phase(resource, script, api) == 'installed' else 'waiting'
@@ -56,10 +64,10 @@ def apply(fetch, resource, script, api, refresh):
 def restore(resource, script, api, refresh=lambda: None):
     name = journal() or journal('pending')
     if not name:
-        raise ValueError('No Entertainment remote installation to restore')
+        raise ValueError('This frontend was not installed by DBM, so there is no backup here to restore. Restore it from a Home Assistant backup')
     assets.check_restore(name, resource)
     assets.restore(name, resource)
     refresh()       # the old page is live again either way
     if prior.phase(resource, script, api) != 'installed':
-        raise ValueError('Previous frontend restored, but its release did not verify; inspect it in DBM')
+        return 'Previous Entertainment remote restored exactly. The release below it reports a problem of its own; see DBM.'
     return 'Previous Entertainment remote restored exactly.'

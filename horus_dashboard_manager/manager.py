@@ -2367,7 +2367,10 @@ def remote_phase():
     try:
         return remote_upgrade.phase(asset_bridge.resource, script_request, schlage_api)
     except (ValueError, OSError, KeyError, assets.AssetError, BridgeError):
-        return "waiting"
+        try:        # while Home Assistant cannot be read, an installed remote still guards the releases below it
+            return "recovery_required" if remote_upgrade.live_and_ours() else "waiting"
+        except (ValueError, OSError, KeyError, assets.AssetError):
+            return "waiting"
 
 def remote_card():
     return ('<section class="card"><h3>Entertainment remote</h3><p>'

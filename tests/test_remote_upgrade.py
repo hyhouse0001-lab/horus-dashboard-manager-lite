@@ -80,6 +80,62 @@ class Remote(unittest.TestCase):
         with self.assertRaises(u.assets.AssetError): self.restore()
         self.assertEqual(self.live(), b'owner edit')
 
+    def test_altered_registration_needs_recovery_and_guards_the_release_below(self):
+        self.apply(); self.rows[0]['url'] = '/local/horus/horus-security-kiosk.js?v=edited'
+        self.assertEqual(self.phase(), 'recovery_required')
+        with self.assertRaises(u.assets.AssetError): self.restore()
+        self.assertEqual(self.live(), self.new)
+        with patch.object(manager.asset_bridge, 'resource', side_effect=manager.BridgeError('unreachable')):
+            self.assertEqual(manager.remote_phase(), 'recovery_required')
+            with self.assertRaisesRegex(manager.BridgeError, 'first'): manager.require_current_advanced_action('/dashboard-experience-rollback')
+
+    def test_rollback_reports_a_problem_below_without_hiding_its_own_success(self):
+        self.apply(); self.below = 'recovery_required'
+        self.assertIn('restored exactly', self.restore()); self.assertEqual((self.live(), self.refreshed), (self.old, ['apply', 'rollback']))
+
+    def test_unmanaged_copy_says_what_to_do(self):
+        u.assets.atomic(u.assets.path('horus-security-kiosk.js'), self.new); self.rows[0].update(u.assets.desired(u.ASSET['files'][0]))
+        self.assertEqual(self.phase(), 'recovery_required')
+        with self.assertRaisesRegex(ValueError, 'not installed by DBM'): self.restore()
+
+    def test_with_the_real_release_below(self):
+        # Nothing about 0.3.79 is simulated here except Home Assistant's script and automation storage.
+        patch.stopall(); e = u.prior; a = u.assets
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup); root = Path(tmp.name); (root / 'www').mkdir()
+        patch.object(a, 'ROOT', root / 'www').start(); patch.object(a, 'JOURNALS', root / 'journal').start(); patch.object(e, 'BACKUP', root / 'backup.json').start()
+        spec = lambda data: {'path': 'horus-security-kiosk.js', 'size': len(data), 'sha256': a.digest(data), 'register': True}
+        live, exp, new = b'popupstate', b'experience', b'remote'
+        patch.object(e, 'PRIOR', spec(live)).start(); patch.object(e, 'ASSET', {'ref': 'a' * 40, 'files': [spec(exp)]}).start()
+        patch.object(u, 'PRIOR', spec(exp)).start(); patch.object(u, 'ASSET', {'ref': 'b' * 40, 'files': [spec(new)]}).start()
+        a.atomic(a.path('horus-security-kiosk.js'), live); self.rows = [{'id': '1', **a.desired(spec(live))}]
+        original = manager.nursery_awake_config(); store = {'automation': e.authority.helper_only(original)}; scripts = {}; writes = []
+        def script(k, method='GET', document=None):
+            if method != 'GET': writes.append((k, method))
+            if method == 'POST': scripts[k] = document
+            if method == 'DELETE': scripts.pop(k)
+            return scripts.get(k)
+        def api(path, method='GET', document=None, missing=False):
+            if path == 'states/' + e.authority.NURSERY_SENSOR: return {'state': 'verified', 'attributes': {'component_version': '1'}}
+            if path.startswith('states/'): return {'state': 'on', 'attributes': {'id': e.authority.AUTOMATION_ID}}
+            if method == 'POST': writes.append(('automation', method)); store['automation'] = document
+            return {'id': 'x', **store['automation']}
+        send = lambda data: Mock(return_value={'type': 'file', 'encoding': 'base64', 'content': base64.b64encode(data).decode()})
+        both = lambda: (u.phase(self.resource, script, api), e.phase(self.resource, script, api))
+        quiet = lambda: None
+        self.assertEqual(both(), ('waiting', 'new'))
+        e.apply(send(exp), self.resource, script, api, quiet, original); self.assertEqual(both(), ('new', 'installed'))
+        writes.clear()
+        u.apply(send(new), self.resource, script, api, quiet); self.assertEqual(both(), ('installed', 'superseded'))
+        with patch.object(manager, 'script_request', script), patch.object(manager, 'schlage_api', api), patch.object(manager.asset_bridge, 'resource', self.resource):
+            self.assertEqual((manager.remote_phase(), manager.experience_phase()), ('installed', 'superseded'))
+            self.assertIs(manager.current_advanced_release(), manager.REMOTE_RELEASE)
+            for action in ('/dashboard-experience-rollback', '/stabilization-rollback'):
+                with self.assertRaises(manager.BridgeError): manager.require_current_advanced_action(action)
+        with self.assertRaises(a.AssetError): e.restore(self.resource, script, api)      # even past the manager, it refuses before any write
+        self.assertEqual((writes, self.live()), ([], new))
+        u.restore(self.resource, script, api); self.assertEqual((both(), writes), (('new', 'installed'), []))
+        e.restore(self.resource, script, api); self.assertEqual((self.live(), scripts, store['automation']), (live, {}, e.authority.helper_only(original)))
+
     def test_manager_routes_and_card(self):
         allowed = {'new': {'/remote-apply'}, 'installed': {'/remote-rollback'}, 'recovery_required': {'/remote-rollback'}, 'waiting': set()}
         for phase, ok in allowed.items():
