@@ -134,6 +134,52 @@ class Install(unittest.TestCase):
             self.apply(lambda:self.fail('refresh after failure'))
         self.assertEqual(e.record()['journal'],'journal');self.assertEqual(e.record()['status'],'rolled_back');self.assertFalse(self.scripts)
 
+    def test_lost_record_after_the_frontend_install_still_restores_it_first(self):
+        # The frontend is live but our record could not be written (full disk), or DBM stopped right there.
+        for crash in (False,True):
+            live=[];pending=[];order=[];self.scripts={};self.automation=copy.deepcopy(HELPER_ONLY)
+            if e.BACKUP.exists():e.BACKUP.unlink()
+            def install(*a,**k):live.append(1);pending.append('journal');return 'journal'
+            def restored(*a):
+                self.assertEqual(set(self.scripts),set(e.presets()),'scripts outlive the frontend that calls them')
+                live.clear();pending.clear();order.append('frontend')
+            save=e.save
+            def failing(data):
+                if live and data.get('journal') and not order:raise KeyboardInterrupt if crash else OSError('disk full')
+                save(data)
+            plan=lambda *a:[{**self.entry,'before':e.ASSET['files'][0]['sha256'] if live else e.PRIOR['sha256']}]
+            with self.patched(install={'side_effect':install},pending={'side_effect':lambda:list(pending)},plan={'side_effect':plan},
+                    load={'return_value':{'context':{'operation':e.OPERATION},'entries':[{'item':e.ASSET['files'][0]}]}},
+                    restore={'side_effect':restored}),patch.object(e,'save',failing):
+                with self.assertRaises(KeyboardInterrupt if crash else OSError):self.apply(lambda:self.fail('refresh after failure'))
+                if crash:
+                    self.assertEqual((e.record()['status'],e.record()['journal']),('staging',None));self.assertTrue(live)
+                    e.restore(None,self.script,self.api)
+            self.assertEqual((order,self.scripts,self.automation,e.record()['status']),(['frontend'],{},HELPER_ONLY,'rolled_back'))
+
+    def test_scripts_are_never_removed_while_the_release_frontend_is_live(self):
+        e.save({'ref':e.REF,'status':'staging','journal':None,'automation':HELPER_ONLY})
+        self.scripts=copy.deepcopy(e.presets());self.automation=e.awake.config()
+        with self.patched(plan={'return_value':[{**self.entry,'before':e.ASSET['files'][0]['sha256']}]}),self.assertRaisesRegex(ValueError,'still live'):
+            e.restore(None,self.script,self.api)
+        self.assertEqual((self.scripts,self.automation,self.writes()),(e.presets(),e.awake.config(),[]))
+
+    def test_failure_at_every_script_and_at_the_automation_restores_everything(self):
+        keys=list(e.presets())
+        for bad in keys:
+            self.scripts={};self.automation=copy.deepcopy(HELPER_ONLY);real=self.script
+            def script(k,method='GET',document=None,bad=bad):
+                if k==bad and method=='POST':return None        # accepted, never stored
+                return real(k,method,document)
+            with self.patched(install={'side_effect':AssertionError('frontend reached')}),patch.object(self,'script',script),self.assertRaisesRegex(ValueError,'script installation did not verify'):self.apply()
+            self.assertEqual((self.scripts,self.automation,e.record()['status']),({},HELPER_ONLY,'rolled_back'))
+        # Home Assistant stored something else for the automation: not ours to overwrite, so stop and say so.
+        api=self.api
+        def altered(path,method='GET',document=None,missing=False):
+            return api(path,method,{**document,'mode':'queued'} if method=='POST' else document,missing)
+        with self.patched(install={'side_effect':AssertionError('frontend reached')}),patch.object(self,'api',altered),self.assertRaisesRegex(ValueError,'rollback requires recovery'):self.apply()
+        self.assertEqual(e.record()['status'],'recovery_required');self.assertEqual(self.automation['mode'],'queued')
+
     def test_original_and_recovery_errors_are_retained(self):
         self.fail_delete=True
         with self.patched(install={'side_effect':ValueError('asset failure')}),self.assertRaisesRegex(ValueError,'rollback requires recovery') as error:self.apply()

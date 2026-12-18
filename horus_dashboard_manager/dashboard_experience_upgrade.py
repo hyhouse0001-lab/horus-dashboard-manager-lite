@@ -82,6 +82,15 @@ def phase(resource, script, api):
         return 'recovery_required'
     return 'new' if predecessor(entry) else 'waiting'
 
+def own_journal():
+    """This release's unfinished asset transaction, found by content when our record does not name it."""
+    matches = [name for name in assets.pending()
+               if assets.load(name).get('context',{}).get('operation') == OPERATION
+               and [x.get('item') for x in assets.load(name).get('entries',[])] == ASSET['files']]
+    if len(matches) > 1:
+        raise ValueError('Ambiguous release journals')
+    return matches[0] if matches else None
+
 def apply(fetch, resource, script, api, refresh, original):
     """original: the DBM 0.3.76 automation. Live is that, or its helper-only STABILIZATION form."""
     if phase(resource, script, api) != 'new':
@@ -112,21 +121,16 @@ def apply(fetch, resource, script, api, refresh, original):
         assets.verify(ASSET,resource);assets.finish(journal)
         r['status']='installed';save(r)
     except Exception as failure:
-        # assets.install writes its journal before mutation and normally self-restores.
-        # Retain its exact journal if an interrupted or failed self-restore left it pending.
-        if not r.get('journal'):
-            matches=[name for name in assets.pending()
-                     if assets.load(name).get('context',{}).get('operation') == OPERATION
-                     and [x.get('item') for x in assets.load(name).get('entries',[])] == ASSET['files']]
-            if len(matches)==1:
-                r['journal']=matches[0];save(r)
-            elif matches:
-                r['status']='recovery_required';save(r)
-                raise ValueError('Ambiguous release journals; original failure: '+type(failure).__name__) from failure
+        # restore() finds an unrecorded asset journal itself, so a failed save or self-restore is covered.
         try:
             restore(resource,script,api)
         except Exception as recovery:
-            r['status']='recovery_required';r['original_error']=type(failure).__name__;r['recovery_error']=type(recovery).__name__;save(r)
+            r = record() or r
+            r['status']='recovery_required';r['original_error']=type(failure).__name__;r['recovery_error']=type(recovery).__name__
+            try:
+                save(r)
+            except OSError:
+                pass        # the earlier 'staging' record still reads as recovery_required
             raise ValueError('Release failed and rollback requires recovery: '+type(failure).__name__+' / '+type(recovery).__name__) from failure
         raise
     refresh()
@@ -143,8 +147,12 @@ def restore(resource, script, api, refresh=lambda: None):
             raise ValueError('Device script changed outside release; refusing destructive rollback')
     if automation(api) not in (awake.config(), r['automation']):
         raise ValueError('Nursery awake automation changed outside release; refusing destructive rollback')
-    if r.get('journal'):
-        assets.check_restore(r['journal'],resource);assets.restore(r['journal'],resource)
+    journal = r.get('journal') or own_journal()
+    if journal:
+        assets.check_restore(journal,resource);assets.restore(journal,resource);r['journal']=journal
+    # Never remove the scripts (or the automation) from under a frontend that still calls them.
+    if assets.plan(ASSET,resource)[0].get('before') == ASSET['files'][0]['sha256']:
+        raise ValueError('Release frontend is still live and has no rollback journal; nothing else was changed')
     if automation(api) != r['automation']:
         set_automation(api, r['automation'])
     for k,v in presets().items():
