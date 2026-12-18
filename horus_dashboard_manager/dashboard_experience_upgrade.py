@@ -14,12 +14,12 @@ import nursery_authority as authority
 import nursery_awake_stop as awake
 from tv_power_presets import presets
 
-REF = '1d7fa375b73d4dc3526d016372cec5607fed3122'
+REF = 'f9ece83fd1c1066a146b4ca995c6ae266794e38f'
 RELEASE_ID = 'dashboard-experience-1@' + REF
 OPERATION = 'dashboard_experience'
 BACKUP = Path('/data/horus-dashboard-experience.json')
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 521286,
-    'sha256': '1a67b6824668d87abe2edfff1bac020d0e4462cb278e466f56b2cfc39cb314cd', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 521492,
+    'sha256': '42235267617ecc83a056cb682cd75dbc7829b8f17cea1e6dced44414cb48987e', 'register': True}]}
 # Live production frontend: the Heru popup correction (horus-home-os #85), applied December 16.
 PRIOR = {'path': 'horus-security-kiosk.js', 'size': 509044,
     'sha256': '72c4df82ee5d874d93d45c454da5bdfd4227c4d181ec71c825768a61207cdc90', 'register': True}
