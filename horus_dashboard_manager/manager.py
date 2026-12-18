@@ -2344,7 +2344,11 @@ def experience_phase():
     try:
         return dashboard_experience_upgrade.phase(asset_bridge.resource, script_request, schlage_api)
     except (ValueError, OSError, assets.AssetError, BridgeError):
-        return "recovery_required" if dashboard_experience_upgrade.BACKUP.exists() else "waiting"
+        try:        # an outage after a clean rollback is not a recovery
+            record = dashboard_experience_upgrade.record()
+        except (ValueError, OSError):
+            return "recovery_required"
+        return "recovery_required" if record and record.get("status") != "rolled_back" else "waiting"
 
 def experience_card():
     return ('<section class="card"><h3>Dashboard experience and device reliability</h3><p>'

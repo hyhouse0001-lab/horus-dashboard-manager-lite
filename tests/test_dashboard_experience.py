@@ -233,6 +233,7 @@ class Install(unittest.TestCase):
         with patch.object(manager.dashboard_experience_upgrade,'phase',side_effect=manager.BridgeError('unreachable')):
             self.assertEqual(manager.experience_phase(),'waiting')
             e.save({'ref':e.REF,'status':'installed'});self.assertEqual(manager.experience_phase(),'recovery_required')
+            e.save({'ref':e.REF,'status':'rolled_back'});self.assertEqual(manager.experience_phase(),'waiting')
 
     def test_fixed_explicit_shared_scripts(self):
         scripts=e.presets();self.assertEqual(len(scripts),7)
