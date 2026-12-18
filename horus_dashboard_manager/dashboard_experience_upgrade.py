@@ -34,7 +34,12 @@ def same_script(value, expected):
 def record():
     if BACKUP.is_symlink():
         raise ValueError('Unsafe backup path')
-    return json.loads(BACKUP.read_text()) if BACKUP.exists() else None
+    if not BACKUP.exists():
+        return None
+    data = json.loads(BACKUP.read_text())
+    if not isinstance(data, dict):
+        raise ValueError('Recovery record is unreadable')
+    return data
 
 def save(data):
     temporary = BACKUP.with_suffix('.tmp')
@@ -65,6 +70,12 @@ def enabled(api, attempts=1, sleep=None):
         if attempt + 1 < attempts:
             (sleep or time.sleep)(1)
     return False
+
+def nursery_running(api):
+    """horus_nursery turns Heru's AC off on every awake transition; the shared stop deliberately does not."""
+    sensor = api('states/' + authority.NURSERY_SENSOR, missing=True)
+    return (isinstance(sensor, dict) and sensor.get('state') not in (None, 'unknown', 'unavailable')
+            and isinstance((sensor.get('attributes') or {}).get('component_version'), str))
 
 def phase(resource, script, api):
     """'new' | 'installed' | 'superseded' | 'waiting' | 'recovery_required'."""
@@ -105,6 +116,8 @@ def apply(fetch, resource, script, api, refresh, original):
         raise ValueError('Nursery awake automation was edited or removed; preserved, nothing changed')
     if not enabled(api):
         raise ValueError('Nursery awake automation is not enabled; preserved, nothing changed')
+    if not nursery_running(api):
+        raise ValueError('horus_nursery is not running, so nothing would turn the nursery AC off; nothing changed')
     r = {'status':'staging','automation':before,'journal':None,'ref':REF}
     save(r)
     try:

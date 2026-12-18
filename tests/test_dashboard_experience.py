@@ -18,7 +18,7 @@ class Install(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         p=patch.object(e,'BACKUP',Path(self.tmp.name)/'backup.json');p.start();self.addCleanup(p.stop)
-        self.scripts={};self.calls=[];self.automation=copy.deepcopy(HELPER_ONLY);self.enabled='on';self.fail_delete=False;self.reloading=0
+        self.scripts={};self.calls=[];self.automation=copy.deepcopy(HELPER_ONLY);self.enabled='on';self.nursery={'state':'verified','attributes':{'component_version':'1.0.1'}};self.fail_delete=False;self.reloading=0
         p=patch.object(e.time,'sleep');p.start();self.addCleanup(p.stop)
         self.entry={'before':e.PRIOR['sha256'],'old':e.assets.desired(e.PRIOR),'item':e.ASSET['files'][0]}
 
@@ -31,7 +31,7 @@ class Install(unittest.TestCase):
 
     def api(self,path,method='GET',document=None,missing=False):
         if path.startswith('states/'):
-            if path=='states/'+e.authority.NURSERY_SENSOR:return {'state':'verified','attributes':{'component_version':'1.0.1'}}
+            if path=='states/'+e.authority.NURSERY_SENSOR:return self.nursery
             self.assertEqual(path,'states/'+e.authority.ENTITY)
             if self.reloading:self.reloading-=1;return None
             return {'state':self.enabled,'attributes':{'id':e.authority.AUTOMATION_ID}}
@@ -101,6 +101,29 @@ class Install(unittest.TestCase):
             with self.patched(),self.assertRaisesRegex(ValueError,message):self.apply()
             self.assertEqual(self.automation,value)
         self.assertFalse(e.BACKUP.exists());self.assertEqual(self.writes(),[])
+
+    def test_refused_without_the_controller_that_turns_the_ac_off(self):
+        for before in (HELPER_ONLY,ORIGINAL):
+            for sensor in (None,{'state':'verified','attributes':{}},{'state':'unavailable','attributes':{'component_version':'1.0.1'}}):
+                self.automation,self.nursery=copy.deepcopy(before),sensor
+                with self.patched(),self.assertRaisesRegex(ValueError,'horus_nursery is not running'):self.apply()
+                self.assertEqual(self.automation,before)
+        self.assertFalse(e.BACKUP.exists());self.assertEqual(self.writes(),[])
+
+    def test_manager_routes_in_every_phase(self):
+        allowed={'new':{'-apply'},'installed':{'-rollback'},'recovery_required':{'-rollback'},'superseded':set(),'waiting':set()}
+        for phase,ok in allowed.items():
+            with patch.object(manager,'experience_phase',return_value=phase),patch.object(manager,'veritas_nanit_phase',return_value='waiting'):
+                for suffix in ('-apply','-rollback'):
+                    if suffix in ok:manager.require_current_advanced_action('/dashboard-experience'+suffix)
+                    else:
+                        with self.assertRaises(manager.BridgeError):manager.require_current_advanced_action('/dashboard-experience'+suffix)
+                if phase in ('installed','recovery_required','superseded'):
+                    with self.assertRaisesRegex(manager.BridgeError,'first'):manager.require_current_advanced_action('/stabilization-rollback')
+
+    def test_malformed_record_fails_closed(self):
+        e.BACKUP.write_text('[]')
+        with patch.object(e.assets,'pending',return_value=[]):self.assertEqual(manager.experience_phase(),'recovery_required')
 
     def test_frontend_goes_last_and_its_failure_restores_everything(self):
         def install(*a,**k):

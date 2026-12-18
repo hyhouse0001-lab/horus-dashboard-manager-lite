@@ -2511,7 +2511,7 @@ def advanced_install_markup():
     if experience_phase() == 'installed':
         return '<p class="muted">Dashboard experience installed and verified.</p>' + form_button('/dashboard-experience-rollback','Restore previous dashboard experience',danger=True)
     if experience_phase() == 'recovery_required':
-        return '<p>Dashboard experience needs recovery. Restoring returns the previous dashboard, scripts and automation.</p>' + form_button('/dashboard-experience-rollback','Restore previous dashboard experience',danger=True)
+        return '<p>Dashboard experience needs recovery. Restoring returns the previous dashboard, scripts and automation. If it reports an item changed outside this release, put that item back in Home Assistant (Settings, Automations &amp; scenes) and restore again; nothing is overwritten.</p>' + form_button('/dashboard-experience-rollback','Restore previous dashboard experience',danger=True)
     state = advanced_release_state()
     if state == "pending":
         return current_advanced_release()["render"]()
@@ -2523,7 +2523,11 @@ def require_current_advanced_action(action):
     if action in ('/dashboard-experience-apply','/dashboard-experience-rollback'):
         if action.endswith('-apply') and experience_phase() != 'new':
             raise BridgeError('Dashboard experience predecessor is not ready')
+        if action.endswith('-rollback') and experience_phase() not in ('installed','recovery_required'):
+            raise BridgeError('Dashboard experience is not the current release; nothing to restore')
         return
+    if experience_phase() == 'superseded' and action == '/stabilization-rollback':
+        raise BridgeError('Restore the later dashboard release first')     # the shared awake stop is still in use
     if experience_phase() in ('installed','recovery_required') and action.endswith('-rollback'):
         raise BridgeError('Restore dashboard experience first')
     if (veritas_nanit_phase() in ("installed", "recovery_required") and action.endswith("-rollback")
