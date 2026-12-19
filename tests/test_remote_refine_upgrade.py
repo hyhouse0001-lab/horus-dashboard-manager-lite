@@ -92,10 +92,10 @@ class Refine(unittest.TestCase):
         self.apply(); self.scripts['horus_living_volume'] = {'edited': 1}
         self.assertEqual(self.phase(), 'recovery_required')
         with self.assertRaisesRegex(ValueError, 'changed outside'): self.restore()
-        self.assertEqual((self.live(), len(self.scripts)), (self.new, 4)); self.scripts['horus_living_volume'] = u.presets()['horus_living_volume']
+        self.assertEqual((self.live(), len(self.scripts)), (self.new, 5)); self.scripts['horus_living_volume'] = u.presets()['horus_living_volume']
         u.assets.atomic(u.assets.path(FILE), b'owner edit')
         with self.assertRaises(u.assets.AssetError): self.restore()
-        self.assertEqual((self.live(), len(self.scripts)), (b'owner edit', 4))
+        self.assertEqual((self.live(), len(self.scripts)), (b'owner edit', 5))
 
     def test_manager_routes_card_and_guards(self):
         allowed = {'new': {'/remote-refine-apply'}, 'installed': {'/remote-refine-rollback'}, 'recovery_required': {'/remote-refine-rollback'}, 'waiting': set(), 'superseded': set()}
@@ -116,6 +116,29 @@ class Refine(unittest.TestCase):
     def test_an_outage_keeps_guarding_the_releases_below(self):
         with patch.object(manager.asset_bridge, 'resource', side_effect=manager.BridgeError('unreachable')):
             self.assertEqual(manager.refine_phase(), 'waiting'); self.apply(); self.assertEqual(manager.refine_phase(), 'recovery_required')
+
+    def test_an_outage_during_an_unfinished_install_also_guards(self):
+        u.save({'status': 'staging', 'journal': None, 'ref': u.REF})
+        with patch.object(manager.asset_bridge, 'resource', side_effect=manager.BridgeError('unreachable')):
+            self.assertEqual(manager.refine_phase(), 'recovery_required')
+
+    def test_a_helper_renamed_by_the_owner_blocks_rollback(self):
+        self.apply(); self.texts['horus_kiosk_crying_alert']['name'] = 'Mine'
+        with self.assertRaisesRegex(ValueError, 'helper changed'): self.restore()
+        self.assertEqual((self.live(), len(self.scripts), len(self.texts)), (self.new, 5, 3))
+
+    def test_only_the_copy_home_assistant_just_made_is_removed(self):
+        self.texts['horus_kiosk_crying_alert_3'] = {'id': 'horus_kiosk_crying_alert_3', 'name': 'HORUS Kiosk Crying Alert'}; self.broken = 'horus_kiosk_crying_alert'
+        with self.assertRaisesRegex(ValueError, 'ID did not match'): self.apply()
+        self.assertEqual(set(self.texts), {'owner', 'horus_kiosk_crying_alert_3'}); self.assertEqual(u.record()['status'], 'rolled_back')
+
+    def test_a_later_frontend_is_superseded_not_broken(self):
+        self.apply(); data = b'later'; u.assets.atomic(u.assets.path(FILE), data); self.assertEqual(self.phase(), 'superseded')
+
+    def test_the_releases_below_keep_their_own_recovery_buttons(self):
+        for below, label in (('installed', 'Restore previous'), ('recovery_required', 'needs recovery')):
+            with patch.object(manager, 'refine_phase', return_value='waiting'), patch.object(manager, 'remote_phase', return_value='waiting'), patch.object(manager, 'experience_phase', return_value=below):
+                page = manager.advanced_install_markup(); self.assertIn('action="dashboard-experience-rollback"', page); self.assertIn(label, page)
 
     def test_manager_only_allows_the_fixed_scripts_and_helpers(self):
         for command, args in (('input_text/create', {'name': 'Other', 'icon': u.ICON}), ('input_text/create', {'name': 'HORUS Kiosk Crying Alert', 'icon': 'mdi:x'}), ('input_text/update', {}),

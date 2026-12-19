@@ -1,6 +1,6 @@
 """Living-room power, Home / app launch, relative volume, and the remote dismissal of the kiosk crying pop-up.
 
-Four new fixed scripts and two text helpers, installed by the DBM remote-refinement release. The seven scripts
+Five new fixed scripts and two text helpers, installed by the DBM remote-refinement release. The seven scripts
 of the dashboard experience release are called, never changed.
 Byte-identical in horus-home-os (homeassistant_packages/) and horus-dashboard-manager-lite.
 """
@@ -10,7 +10,7 @@ ATV = 'media_player.living_room_the_tv_in_the_living_room'           # Apple TV
 ATV_REMOTE = 'remote.living_room_the_tv_in_the_living_room'
 PODS = ['media_player.living_room_the_homepods_in_the_living_room', 'media_player.living_room_2_the_homepods_in_the_living_room']
 VERIFIED_POWER = 'horus_living_tv_power'                             # installed by the release below this one
-POWER, OPEN, VOLUME, DISMISS = 'horus_living_remote_power', 'horus_living_open', 'horus_living_volume', 'horus_kiosk_alert_dismiss'
+POWER, SLEEP, OPEN, VOLUME, DISMISS = 'horus_living_remote_power', 'horus_living_atv_sleep', 'horus_living_open', 'horus_living_volume', 'horus_kiosk_alert_dismiss'
 APP_SCRIPTS = {'Netflix': 'script.horus_watch_netflix', 'Prime Video': 'script.horus_watch_prime', 'HBO Max': 'script.horus_watch_hbo'}
 SOURCES = ['YouTube', 'Hulu', 'Tubi', 'Sling', 'FOX Sports', 'Pluto TV', 'Fubo', 'Peacock', 'FOX One', 'PBS KIDS', 'Disney+']
 ASLEEP = "['off','standby']"
@@ -20,15 +20,12 @@ UNKNOWN = "['off','standby','unknown','unavailable']"
 ALERT_STATE, ALERT_REQUEST = 'input_text.horus_kiosk_crying_alert', 'input_text.horus_kiosk_crying_dismiss'
 HELPERS = {'horus_kiosk_crying_alert': 'HORUS Kiosk Crying Alert', 'horus_kiosk_crying_dismiss': 'HORUS Kiosk Crying Dismiss'}
 
-# One Apple TV sleep per request sequence. pyatv sleeps it with key presses (hold Home, Select), which would wake
-# or operate it if repeated, so a repeat from another screen within two minutes must not send them again.
-FIRST_REQUEST = """
-{%- if this is not defined or this is none -%}true
-{%- else -%}
-{%- set last = (this.attributes or {}).get('last_triggered') -%}
+# pyatv sleeps an Apple TV with key presses (hold Home, Select), which would wake or operate it if repeated. The sleep is
+# its own script, so its last_triggered is exactly "the last sleep", whatever On, Home or an app did in between.
+SLEPT_RECENTLY = """
+{%- set last = state_attr('script.horus_living_atv_sleep', 'last_triggered') -%}
 {%- set last = as_datetime(last, none) if last is string else last -%}
-{{ this.state != 'on' and (last is none or (now() - last).total_seconds() > 120) }}
-{%- endif -%}
+{{ last is not none and (now() - last).total_seconds() < 120 }}
 """.strip()
 
 # Each HomePod steps from the level it reports itself. 0 is also what the Apple TV integration shows before a
@@ -74,17 +71,22 @@ def _power():
                    'desired': {'required': True, 'selector': {'select': {'options': ['on', 'off']}}}},
         'sequence': [
             _if("desired in ['on','off']"),
-            {'variables': {'first_request': FIRST_REQUEST}},
+            {'variables': {'slept_recently': SLEPT_RECENTLY}},
             {'choose': [
                 # An Apple TV that is already awake gets nothing, so playback and the open app are untouched.
                 {'conditions': [_if("desired == 'on' and states('%s') in %s" % (ATV, ASLEEP))],
                  'sequence': [{**_send('wakeup'), 'continue_on_error': True}]},
                 # Before the TV: a key press after it is off could wake it again over HDMI. Not when the TV is already
                 # off, because the Apple TV may then be playing music on its own.
-                {'conditions': [_if("desired == 'off' and first_request and states('%s') not in %s and states('%s') not in %s" % (ATV, UNKNOWN, TV, UNKNOWN))],
-                 'sequence': [{**_send('suspend'), 'continue_on_error': True}]}]},
+                {'conditions': [_if("desired == 'off' and not slept_recently and states('%s') not in %s and states('%s') not in %s" % (ATV, UNKNOWN, TV, UNKNOWN))],
+                 'sequence': [{'action': 'script.' + SLEEP, 'continue_on_error': True}]}]},
             {'action': 'script.' + VERIFIED_POWER, 'data': {'desired': '{{ desired }}', 'request_id': '{{ request_id }}'}, 'response_variable': 'receipt'},
             {'stop': 'Power request processed', 'response_variable': 'receipt'}]}
+
+
+def _sleep():
+    return {'alias': 'HORUS Living room Apple TV sleep', 'mode': 'single', 'max_exceeded': 'silent',
+            'description': 'One Apple TV sleep. Called by the living-room power script only.', 'sequence': [_send('suspend')]}
 
 
 def _open():
@@ -131,7 +133,8 @@ def _volume():
                       'then': [{'action': 'media_player.volume_set', 'target': {'entity_id': '{{ repeat.item.id }}'},
                                 'data': {'volume_level': "{{ repeat.item['to'] / 100 }}"}, 'continue_on_error': True}]}]}},
                  # The next queued request must start from the new level, not from the one before this change.
-                 {'wait_template': SETTLED, 'timeout': {'seconds': 2}, 'continue_on_timeout': True}]},
+                 {'wait_template': SETTLED, 'timeout': {'seconds': 4}, 'continue_on_timeout': True},
+                 {'if': [_if('not wait.completed')], 'then': [_reply('unconfirmed')]}]},
             {'stop': 'Volume request processed', 'response_variable': 'receipt'}]}
 
 
@@ -156,4 +159,4 @@ def _dismiss():
 
 
 def presets():
-    return {POWER: _power(), OPEN: _open(), VOLUME: _volume(), DISMISS: _dismiss()}
+    return {POWER: _power(), SLEEP: _sleep(), OPEN: _open(), VOLUME: _volume(), DISMISS: _dismiss()}

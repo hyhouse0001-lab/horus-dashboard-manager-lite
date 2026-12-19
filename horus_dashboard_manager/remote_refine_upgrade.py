@@ -1,9 +1,9 @@
-"""Owner-approved remote refinement: one frontend asset, four fixed scripts and two text helpers, on top of the
+"""Owner-approved remote refinement: one frontend asset, five fixed scripts and two text helpers, on top of the
 installed Entertainment remote release.
 
 Scripts and helpers must not exist yet; nothing edited by the owner is overwritten or deleted. A recovery record is
 written before the first change and any failure restores everything. The scripts of the release below are called by
-the new ones and never changed. No Core restart and no device command.
+the new ones and never changed. No Core restart and no TV, speaker or nursery command; the wall kiosk browser reloads once.
 """
 import json
 import os
@@ -12,12 +12,12 @@ import asset_manager as assets
 import remote_upgrade as prior
 from living_remote_presets import HELPERS, presets
 
-REF = 'ca7defce894fa67a209fbddedeec9bbcde38bac0'
+REF = '0b7105fddef0835a4e8e85cbdaed1a987d095b2d'
 RELEASE_ID = 'remote-refine-1@' + REF
 OPERATION = 'remote_refine'
 BACKUP = Path('/data/horus-remote-refine.json')
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 539238,
-    'sha256': '4cd8f2b5f1db25c621e3199e66f093fe76df8822186cc1cf7266b821640e9078', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 539174,
+    'sha256': '114deccabe831c9f9ab1c24678e4120a5232860440183337fb9f07049adb73f8', 'register': True}]}
 PRIOR = prior.ASSET['files'][0]
 ICON = 'mdi:baby-face-outline'
 
@@ -36,10 +36,11 @@ def save(data):
         raise ValueError('Unsafe backup path')
     assets.atomic(BACKUP, json.dumps(data).encode(), 0o600)
 
-def live_and_ours():
-    """Local files only: our asset is in place and a release of ours is on record."""
+def unfinished_or_live():
+    """Local files only: something of ours may still be in Home Assistant, so releases below must not be touched."""
     r = record()
-    return bool(r and r.get('status') != 'rolled_back') and assets.hash_or_none(assets.read(PRIOR['path'])) == ASSET['files'][0]['sha256']
+    return bool(r and r.get('status') != 'rolled_back') and (r.get('status') != 'installed'
+        or assets.hash_or_none(assets.read(PRIOR['path'])) == ASSET['files'][0]['sha256'])
 
 def predecessor(entry):
     return entry.get('before') == PRIOR['sha256'] and assets.same(entry.get('old'), assets.desired(PRIOR))
@@ -102,7 +103,7 @@ def apply(fetch, resource, script, api, refresh, helper):
             if not isinstance(made, dict) or made.get('id') != k:
                 # Home Assistant chose another ID, so a hidden entity already owns ours. Take back exactly what was made.
                 if isinstance(made, dict) and made.get('name') == name and isinstance(made.get('id'), str) and made['id'].startswith(k + '_'):
-                    helper('input_text/delete', input_text_id=made['id'])
+                    r['copy'] = made['id']; save(r)         # restore() removes exactly this one
                 raise ValueError('Helper ID did not match')
         for k, v in presets().items():
             script(k, 'POST', v)
@@ -126,7 +127,7 @@ def apply(fetch, resource, script, api, refresh, helper):
                 pass        # the earlier 'staging' record still reads as recovery_required
             raise ValueError('Release failed and rollback requires recovery: ' + type(failure).__name__ + ' / ' + type(recovery).__name__) from failure
         raise
-    return 'Remote refinement installed and verified. No Core restart and no device command.' + prior.reload_note(refresh)
+    return 'Remote refinement installed and verified. No Core restart and no TV, speaker or nursery command.' + prior.reload_note(refresh)
 
 def restore(resource, script, api, helper, refresh=None):
     r = record()
@@ -154,5 +155,7 @@ def restore(resource, script, api, helper, refresh=None):
         helper('input_text/delete', input_text_id=k)
     if helpers(helper):
         raise ValueError('Helper removal did not verify')
+    if r.get('copy'):
+        helper('input_text/delete', input_text_id=r.pop('copy'))
     r['status'] = 'rolled_back'; save(r)
-    return 'Previous remote and Heru page restored exactly; the four scripts and two helpers were removed.' + (prior.reload_note(refresh) if refresh else '')
+    return 'Previous remote and Heru page restored exactly; the five scripts and two helpers were removed.' + (prior.reload_note(refresh) if refresh else '')

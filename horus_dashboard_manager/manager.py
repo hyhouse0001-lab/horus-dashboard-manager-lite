@@ -2397,7 +2397,7 @@ def refine_phase():
         return remote_refine_upgrade.phase(asset_bridge.resource, script_request, schlage_api, helper_command)
     except (ValueError, OSError, KeyError, assets.AssetError, BridgeError):
         try:        # while Home Assistant cannot be read, an installed release still guards the ones below it
-            return "recovery_required" if remote_refine_upgrade.live_and_ours() else "waiting"
+            return "recovery_required" if remote_refine_upgrade.unfinished_or_live() else "waiting"
         except (ValueError, OSError, KeyError, assets.AssetError):
             return "recovery_required"
 
@@ -2405,9 +2405,9 @@ def refine_card():
     return ('<section class="card"><h3>Simpler remote and remote kiosk dismissal</h3><p>'
             'Wake + Home is gone: On, Home and the streaming apps wake the Apple TV when it is asleep. '
             'Volume moves one step from the level the HomePods report, and never from a guess. '
-            'Heru’s page on the phones gets Dismiss Kiosk Pop-up. '
-            'Installs four fixed scripts, two text helpers and one exact frontend asset; existing scripts and automations are not touched. '
-            'No Core restart and no device command; the wall kiosk browser reloads once. Verified backup and rollback retained.</p>'
+            'Heru’s page on the phones shows Dismiss Kiosk Pop-up while a crying pop-up is open. '
+            'Installs five fixed scripts, two text helpers and one exact frontend asset; existing scripts and automations are not touched. '
+            'No Core restart and no TV, speaker or nursery command; the wall kiosk browser cache is cleared and its page reloaded once through Fully Kiosk. Verified backup and rollback retained.</p>'
             + form_button('/remote-refine-apply', 'Approve & Apply') + '</section>')
 
 REFINE_RELEASE = {'id':remote_refine_upgrade.RELEASE_ID, 'actions':('/remote-refine-apply',), 'render':refine_card,
