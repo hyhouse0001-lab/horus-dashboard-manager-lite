@@ -6,18 +6,18 @@ written before the first change and any failure restores everything. The scripts
 the new ones and never changed. No Core restart and no TV, speaker or nursery command; the wall kiosk browser reloads once.
 """
 import json
-import os
+import time
 from pathlib import Path
 import asset_manager as assets
 import remote_upgrade as prior
 from living_remote_presets import HELPERS, presets
 
-REF = '6e0e41ef300e968ca6d5bc9a5a864cce71f24b17'
+REF = '2cb3045583b58eb95ce893d2a95b325425e308aa'
 RELEASE_ID = 'remote-refine-1@' + REF
 OPERATION = 'remote_refine'
 BACKUP = Path('/data/horus-remote-refine.json')
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 539466,
-    'sha256': '475a00853e3fc2657db94bb2a7a5864cc8049bc707f327eb600171cb4458c1d4', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 539622,
+    'sha256': '29a7896dbb44aed855fc6458ed5dc8a353a64fe3a5eef24179411bb5f860dc4f', 'register': True}]}
 PRIOR = prior.ASSET['files'][0]
 ICON = 'mdi:baby-face-outline'
 
@@ -56,9 +56,18 @@ def helpers(helper):
         raise ValueError('Unexpected helper list')
     return {r['id']: r for r in rows if isinstance(r, dict) and r.get('id') in HELPERS}
 
-def complete(script, helper):
+def reachable(api, attempts=1):
+    # An old registry entry can make Home Assistant name the entity differently; then nothing would ever reach it.
+    for attempt in range(attempts):
+        if all(api('states/input_text.' + k, missing=True) for k in HELPERS):
+            return True
+        if attempt + 1 < attempts:
+            time.sleep(1)
+    return False
+
+def complete(script, api, helper):
     found = helpers(helper)
-    return (set(found) == set(HELPERS) and all(found[k].get('name') == n for k, n in HELPERS.items())
+    return (set(found) == set(HELPERS) and reachable(api) and all(found[k].get('name') == n for k, n in HELPERS.items())
             and all(same_script(script(k), v) for k, v in presets().items()))
 
 def phase(resource, script, api, helper):
@@ -70,7 +79,7 @@ def phase(resource, script, api, helper):
     entry = assets.plan(ASSET, resource)[0]
     if entry.get('before') == ASSET['files'][0]['sha256']:
         assets.verify(ASSET, resource)
-        return 'installed' if active and r.get('status') == 'installed' and complete(script, helper) else 'recovery_required'
+        return 'installed' if active and r.get('status') == 'installed' and complete(script, api, helper) else 'recovery_required'
     if active:
         return 'superseded' if r.get('status') == 'installed' and not predecessor(entry) else 'recovery_required'
     return 'new' if predecessor(entry) and prior.phase(resource, script, api) == 'installed' else 'waiting'
@@ -109,7 +118,7 @@ def apply(fetch, resource, script, api, refresh, helper):
             script(k, 'POST', v)
             if not same_script(script(k), v):
                 raise ValueError('Script installation did not verify')
-        if not complete(script, helper):
+        if not reachable(api, 5) or not complete(script, api, helper):
             raise ValueError('Scripts and helpers did not verify')
         r['journal'] = assets.install(ASSET, assets.digest(assets.canonical(entries)), fetch, resource, {'operation': OPERATION})
         save(r)

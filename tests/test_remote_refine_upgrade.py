@@ -23,7 +23,7 @@ class Refine(unittest.TestCase):
         self.below = 'installed'
         patch.object(u.prior, 'phase', side_effect=lambda *x: self.below if self.live() == self.old else 'waiting').start()
         a.atomic(a.path(FILE), self.old)
-        self.rows = [{'id': '1', **a.desired(spec(self.old))}]; self.scripts, self.texts, self.refreshed, self.broken = {}, {'owner': {'id': 'owner', 'name': 'Owner note'}}, [], None
+        self.rows = [{'id': '1', **a.desired(spec(self.old))}]; self.scripts, self.texts, self.refreshed, self.broken = {}, {'owner': {'id': 'owner', 'name': 'Owner note'}}, [], None; self.renamed = None; patch.object(u.time, 'sleep').start()
         self.fetch = Mock(return_value={'type': 'file', 'encoding': 'base64', 'content': base64.b64encode(self.new).decode()})
 
     def live(self): return u.assets.read(FILE)
@@ -45,9 +45,11 @@ class Refine(unittest.TestCase):
             self.texts[ident] = {'id': ident, 'name': args['name']}; return self.texts[ident]
         assert command == 'input_text/delete', command
         self.texts.pop(args['input_text_id'])
-    def phase(self): return u.phase(self.resource, self.script, None, self.helper)
-    def apply(self): return u.apply(self.fetch, self.resource, self.script, None, lambda: self.refreshed.append(1) or True, self.helper)
-    def restore(self): return u.restore(self.resource, self.script, None, self.helper, lambda: self.refreshed.append(1) or True)
+    def api(self, path, missing=False):
+        ident = path.removeprefix('states/input_text.'); return {'state': 'unknown'} if ident in self.texts and ident != self.renamed else None
+    def phase(self): return u.phase(self.resource, self.script, self.api, self.helper)
+    def apply(self): return u.apply(self.fetch, self.resource, self.script, self.api, lambda: self.refreshed.append(1) or True, self.helper)
+    def restore(self): return u.restore(self.resource, self.script, self.api, self.helper, lambda: self.refreshed.append(1) or True)
     def untouched(self): self.assertEqual((self.live(), self.scripts, set(self.texts)), (self.old, {}, {'owner'}))
 
     def test_apply_rollback_and_apply_again(self):
@@ -140,6 +142,11 @@ class Refine(unittest.TestCase):
         self.texts['horus_kiosk_crying_alert_3'] = {'id': 'horus_kiosk_crying_alert_3', 'name': 'HORUS Kiosk Crying Alert'}; self.broken = 'horus_kiosk_crying_alert'
         with self.assertRaisesRegex(ValueError, 'ID did not match'): self.apply()
         self.assertEqual(set(self.texts), {'owner', 'horus_kiosk_crying_alert_3'}); self.assertEqual(u.record()['status'], 'rolled_back')
+
+    def test_a_helper_entity_under_another_name_fails_and_restores(self):
+        self.renamed = 'horus_kiosk_crying_dismiss'
+        with self.assertRaisesRegex(ValueError, 'did not verify'): self.apply()
+        self.untouched()
 
     def test_a_later_frontend_is_superseded_not_broken(self):
         self.apply(); data = b'later'; u.assets.atomic(u.assets.path(FILE), data); self.assertEqual(self.phase(), 'superseded')

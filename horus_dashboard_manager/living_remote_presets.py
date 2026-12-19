@@ -97,7 +97,7 @@ def _power():
 
 def _atv(word, command):
     return {'alias': 'HORUS Living room Apple TV ' + word, 'mode': 'single', 'max_exceeded': 'silent',
-            'description': 'One Apple TV ' + word + '. Called by the living-room power script only.', 'sequence': [_send(command)]}
+            'description': 'One Apple TV ' + word + '. Called by the living-room power script only.', 'sequence': [{**_send(command), 'continue_on_error': True}]}
 
 
 def _open():
