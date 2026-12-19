@@ -5,6 +5,8 @@ COPY requirements-runtime.txt /requirements-runtime.txt
 RUN /opt/horus-venv/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes -r /requirements-runtime.txt
 COPY dashboard_experience_upgrade.py /dashboard_experience_upgrade.py
 COPY remote_upgrade.py /remote_upgrade.py
+COPY remote_refine_upgrade.py /remote_refine_upgrade.py
+COPY living_remote_presets.py /living_remote_presets.py
 COPY tv_power_presets.py /tv_power_presets.py
 COPY nursery_awake_stop.py /nursery_awake_stop.py
 COPY manager.py /manager.py
