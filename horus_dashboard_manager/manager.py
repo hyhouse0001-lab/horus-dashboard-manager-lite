@@ -2406,7 +2406,7 @@ def refine_card():
             'Wake + Home is gone: On, Home and the streaming apps wake the Apple TV when it is asleep. '
             'Volume moves one step from the level the HomePods report, and never from a guess. '
             'Heru’s page on the phones shows Dismiss Kiosk Pop-up while a crying pop-up is open. '
-            'Installs five fixed scripts, two text helpers and one exact frontend asset; existing scripts and automations are not touched. '
+            'Installs six fixed scripts, two text helpers and one exact frontend asset; existing scripts and automations are not touched. '
             'No Core restart and no TV, speaker or nursery command; the wall kiosk browser cache is cleared and its page reloaded once through Fully Kiosk. Verified backup and rollback retained.</p>'
             + form_button('/remote-refine-apply', 'Approve & Apply') + '</section>')
 
@@ -2597,7 +2597,7 @@ def require_current_advanced_action(action):
         if refine not in (('new',) if action.endswith('-apply') else ('installed','recovery_required')):
             raise BridgeError('Simpler remote: this step is not available now')
         return
-    if refine in ('installed','recovery_required') and action.endswith('-rollback'):
+    if refine in ('installed','recovery_required','superseded') and action.endswith('-rollback'):        # its scripts call the ones below
         raise BridgeError('Restore the simpler remote release first')
     if action in ('/remote-apply','/remote-rollback'):
         if remote_phase() not in (('new',) if action.endswith('-apply') else ('installed','recovery_required')):

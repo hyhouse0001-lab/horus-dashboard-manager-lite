@@ -92,10 +92,10 @@ class Refine(unittest.TestCase):
         self.apply(); self.scripts['horus_living_volume'] = {'edited': 1}
         self.assertEqual(self.phase(), 'recovery_required')
         with self.assertRaisesRegex(ValueError, 'changed outside'): self.restore()
-        self.assertEqual((self.live(), len(self.scripts)), (self.new, 5)); self.scripts['horus_living_volume'] = u.presets()['horus_living_volume']
+        self.assertEqual((self.live(), len(self.scripts)), (self.new, 6)); self.scripts['horus_living_volume'] = u.presets()['horus_living_volume']
         u.assets.atomic(u.assets.path(FILE), b'owner edit')
         with self.assertRaises(u.assets.AssetError): self.restore()
-        self.assertEqual((self.live(), len(self.scripts)), (b'owner edit', 5))
+        self.assertEqual((self.live(), len(self.scripts)), (b'owner edit', 6))
 
     def test_manager_routes_card_and_guards(self):
         allowed = {'new': {'/remote-refine-apply'}, 'installed': {'/remote-refine-rollback'}, 'recovery_required': {'/remote-refine-rollback'}, 'waiting': set(), 'superseded': set()}
@@ -105,7 +105,7 @@ class Refine(unittest.TestCase):
                     if action in ok: manager.require_current_advanced_action(action)
                     else:
                         with self.assertRaises(manager.BridgeError): manager.require_current_advanced_action(action)
-                if phase in ('installed', 'recovery_required'):
+                if phase in ('installed', 'recovery_required', 'superseded'):
                     for action in ('/remote-rollback', '/dashboard-experience-rollback', '/stabilization-rollback'):
                         with self.assertRaisesRegex(manager.BridgeError, 'first'): manager.require_current_advanced_action(action)
                 if phase == 'new': manager.require_current_advanced_action('/remote-rollback')
@@ -117,6 +117,15 @@ class Refine(unittest.TestCase):
         with patch.object(manager.asset_bridge, 'resource', side_effect=manager.BridgeError('unreachable')):
             self.assertEqual(manager.refine_phase(), 'waiting'); self.apply(); self.assertEqual(manager.refine_phase(), 'recovery_required')
 
+    def test_a_rollback_that_stopped_halfway_can_be_repeated(self):
+        self.apply(); real = self.script
+        def flaky(k, method='GET', document=None):
+            if method == 'DELETE' and len(self.scripts) == 4: raise manager.BridgeError('script API')
+            return real(k, method, document)
+        with self.assertRaises(manager.BridgeError): u.restore(self.resource, flaky, None, self.helper)
+        self.assertEqual((self.live(), len(self.scripts), self.phase()), (self.old, 4, 'recovery_required'))
+        self.restore(); self.untouched(); self.assertEqual(self.phase(), 'new')
+
     def test_an_outage_during_an_unfinished_install_also_guards(self):
         u.save({'status': 'staging', 'journal': None, 'ref': u.REF})
         with patch.object(manager.asset_bridge, 'resource', side_effect=manager.BridgeError('unreachable')):
@@ -125,7 +134,7 @@ class Refine(unittest.TestCase):
     def test_a_helper_renamed_by_the_owner_blocks_rollback(self):
         self.apply(); self.texts['horus_kiosk_crying_alert']['name'] = 'Mine'
         with self.assertRaisesRegex(ValueError, 'helper changed'): self.restore()
-        self.assertEqual((self.live(), len(self.scripts), len(self.texts)), (self.new, 5, 3))
+        self.assertEqual((self.live(), len(self.scripts), len(self.texts)), (self.new, 6, 3))
 
     def test_only_the_copy_home_assistant_just_made_is_removed(self):
         self.texts['horus_kiosk_crying_alert_3'] = {'id': 'horus_kiosk_crying_alert_3', 'name': 'HORUS Kiosk Crying Alert'}; self.broken = 'horus_kiosk_crying_alert'

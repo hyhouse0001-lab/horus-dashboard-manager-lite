@@ -1,4 +1,4 @@
-"""Owner-approved remote refinement: one frontend asset, five fixed scripts and two text helpers, on top of the
+"""Owner-approved remote refinement: one frontend asset, six fixed scripts and two text helpers, on top of the
 installed Entertainment remote release.
 
 Scripts and helpers must not exist yet; nothing edited by the owner is overwritten or deleted. A recovery record is
@@ -12,12 +12,12 @@ import asset_manager as assets
 import remote_upgrade as prior
 from living_remote_presets import HELPERS, presets
 
-REF = '0b7105fddef0835a4e8e85cbdaed1a987d095b2d'
+REF = '6e0e41ef300e968ca6d5bc9a5a864cce71f24b17'
 RELEASE_ID = 'remote-refine-1@' + REF
 OPERATION = 'remote_refine'
 BACKUP = Path('/data/horus-remote-refine.json')
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 539174,
-    'sha256': '114deccabe831c9f9ab1c24678e4120a5232860440183337fb9f07049adb73f8', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 539466,
+    'sha256': '475a00853e3fc2657db94bb2a7a5864cc8049bc707f327eb600171cb4458c1d4', 'register': True}]}
 PRIOR = prior.ASSET['files'][0]
 ICON = 'mdi:baby-face-outline'
 
@@ -158,4 +158,4 @@ def restore(resource, script, api, helper, refresh=None):
     if r.get('copy'):
         helper('input_text/delete', input_text_id=r.pop('copy'))
     r['status'] = 'rolled_back'; save(r)
-    return 'Previous remote and Heru page restored exactly; the five scripts and two helpers were removed.' + (prior.reload_note(refresh) if refresh else '')
+    return 'Previous remote and Heru page restored exactly; the six scripts and two helpers were removed.' + (prior.reload_note(refresh) if refresh else '')

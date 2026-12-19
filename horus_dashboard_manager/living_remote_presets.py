@@ -1,6 +1,6 @@
 """Living-room power, Home / app launch, relative volume, and the remote dismissal of the kiosk crying pop-up.
 
-Five new fixed scripts and two text helpers, installed by the DBM remote-refinement release. The seven scripts
+Six new fixed scripts and two text helpers, installed by the DBM remote-refinement release. The seven scripts
 of the dashboard experience release are called, never changed.
 Byte-identical in horus-home-os (homeassistant_packages/) and horus-dashboard-manager-lite.
 """
@@ -10,7 +10,7 @@ ATV = 'media_player.living_room_the_tv_in_the_living_room'           # Apple TV
 ATV_REMOTE = 'remote.living_room_the_tv_in_the_living_room'
 PODS = ['media_player.living_room_the_homepods_in_the_living_room', 'media_player.living_room_2_the_homepods_in_the_living_room']
 VERIFIED_POWER = 'horus_living_tv_power'                             # installed by the release below this one
-POWER, SLEEP, OPEN, VOLUME, DISMISS = 'horus_living_remote_power', 'horus_living_atv_sleep', 'horus_living_open', 'horus_living_volume', 'horus_kiosk_alert_dismiss'
+POWER, SLEEP, WAKE, OPEN, VOLUME, DISMISS = 'horus_living_remote_power', 'horus_living_atv_sleep', 'horus_living_atv_wake', 'horus_living_open', 'horus_living_volume', 'horus_kiosk_alert_dismiss'
 APP_SCRIPTS = {'Netflix': 'script.horus_watch_netflix', 'Prime Video': 'script.horus_watch_prime', 'HBO Max': 'script.horus_watch_hbo'}
 SOURCES = ['YouTube', 'Hulu', 'Tubi', 'Sling', 'FOX Sports', 'Pluto TV', 'Fubo', 'Peacock', 'FOX One', 'PBS KIDS', 'Disney+']
 ASLEEP = "['off','standby']"
@@ -20,13 +20,18 @@ UNKNOWN = "['off','standby','unknown','unavailable']"
 ALERT_STATE, ALERT_REQUEST = 'input_text.horus_kiosk_crying_alert', 'input_text.horus_kiosk_crying_dismiss'
 HELPERS = {'horus_kiosk_crying_alert': 'HORUS Kiosk Crying Alert', 'horus_kiosk_crying_dismiss': 'HORUS Kiosk Crying Dismiss'}
 
-# pyatv sleeps an Apple TV with key presses (hold Home, Select), which would wake or operate it if repeated. The sleep is
-# its own script, so its last_triggered is exactly "the last sleep", whatever On, Home or an app did in between.
-SLEPT_RECENTLY = """
-{%- set last = state_attr('script.horus_living_atv_sleep', 'last_triggered') -%}
-{%- set last = as_datetime(last, none) if last is string else last -%}
-{{ last is not none and (now() - last).total_seconds() < 120 }}
+# pyatv sleeps an Apple TV with key presses (hold Home, Select), which would wake or operate it if repeated. Sleep and wake
+# are scripts of their own, so their last_triggered say exactly when each was last sent.
+LAST = """
+{%- macro last(name) -%}
+{%- set t = state_attr('script.' ~ name, 'last_triggered') -%}
+{%- set t = as_datetime(t, none) if t is string else t -%}
+{{ t.timestamp() if t is not none else 0 }}
+{%- endmacro -%}
+{%- set slept, woke = last('horus_living_atv_sleep') | float(0), last('horus_living_atv_wake') | float(0) -%}
 """.strip()
+SLEPT_RECENTLY = LAST + "{{ slept > woke and now().timestamp() - slept < 120 }}"
+TURNING_OFF = LAST + "{{ is_state('script.horus_living_remote_power', 'on') and slept > woke and now().timestamp() - slept < 70 }}"
 
 # Each HomePod steps from the level it reports itself. 0 is also what the Apple TV integration shows before a
 # HomePod has reported anything (pyatv starts at 0.0), so 0, missing and unavailable are never used as a level.
@@ -59,6 +64,12 @@ def _send(command):
     return {'action': 'remote.send_command', 'target': {'entity_id': ATV_REMOTE}, 'data': {'command': command}}
 
 
+def _detached(script):
+    # Started on its own and waited for briefly: an Apple TV error or hang must never stop the TV power request.
+    return [{'action': 'script.turn_on', 'target': {'entity_id': 'script.' + script}},
+            {'wait_template': "{{ is_state('script.%s', 'off') }}" % script, 'timeout': {'seconds': 4}, 'continue_on_timeout': True}]
+
+
 def _reply(outcome):
     return {'variables': {'receipt': {'outcome': outcome}}}
 
@@ -75,18 +86,18 @@ def _power():
             {'choose': [
                 # An Apple TV that is already awake gets nothing, so playback and the open app are untouched.
                 {'conditions': [_if("desired == 'on' and states('%s') in %s" % (ATV, ASLEEP))],
-                 'sequence': [{**_send('wakeup'), 'continue_on_error': True}]},
+                 'sequence': _detached(WAKE)},
                 # Before the TV: a key press after it is off could wake it again over HDMI. Not when the TV is already
                 # off, because the Apple TV may then be playing music on its own.
                 {'conditions': [_if("desired == 'off' and not slept_recently and states('%s') not in %s and states('%s') not in %s" % (ATV, UNKNOWN, TV, UNKNOWN))],
-                 'sequence': [{'action': 'script.' + SLEEP, 'continue_on_error': True}]}]},
+                 'sequence': _detached(SLEEP)}]},
             {'action': 'script.' + VERIFIED_POWER, 'data': {'desired': '{{ desired }}', 'request_id': '{{ request_id }}'}, 'response_variable': 'receipt'},
             {'stop': 'Power request processed', 'response_variable': 'receipt'}]}
 
 
-def _sleep():
-    return {'alias': 'HORUS Living room Apple TV sleep', 'mode': 'single', 'max_exceeded': 'silent',
-            'description': 'One Apple TV sleep. Called by the living-room power script only.', 'sequence': [_send('suspend')]}
+def _atv(word, command):
+    return {'alias': 'HORUS Living room Apple TV ' + word, 'mode': 'single', 'max_exceeded': 'silent',
+            'description': 'One Apple TV ' + word + '. Called by the living-room power script only.', 'sequence': [_send(command)]}
 
 
 def _open():
@@ -100,6 +111,7 @@ def _open():
         'sequence': [
             _if('destination in %r' % (['Home', *APP_SCRIPTS, *SOURCES],)),
             {'variables': {'asleep': "{{ states('%s') in %s }}" % (ATV, ASLEEP)}},
+            {'if': [{'condition': 'template', 'value_template': TURNING_OFF}], 'then': [_reply('turning_off'), {'stop': 'The TV is turning off', 'response_variable': 'receipt'}]},
             # A power request that is already running does this itself; restarting it would report it as superseded.
             {'if': [_if("(asleep or states('%s') in %s) and not is_state('script.%s','on')" % (TV, ASLEEP, POWER))],
              'then': [{'action': 'script.turn_on', 'target': {'entity_id': 'script.' + POWER},
@@ -159,4 +171,4 @@ def _dismiss():
 
 
 def presets():
-    return {POWER: _power(), SLEEP: _sleep(), OPEN: _open(), VOLUME: _volume(), DISMISS: _dismiss()}
+    return {POWER: _power(), SLEEP: _atv('sleep', 'suspend'), WAKE: _atv('wake', 'wakeup'), OPEN: _open(), VOLUME: _volume(), DISMISS: _dismiss()}
