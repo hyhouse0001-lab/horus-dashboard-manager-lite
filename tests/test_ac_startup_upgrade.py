@@ -141,6 +141,23 @@ class Release(Base):
 
 
 class Gates(Base):
+    def test_exact_popupstate_route_restores_its_own_predecessor(self):
+        older = b'popup-state'
+        item = {**u.PRIOR, 'size': len(older), 'sha256': u.assets.digest(older)}
+        u.assets.atomic(u.assets.path(FILE), older)
+        self.rows = [{'id': '1', **u.assets.desired(item)}]
+        with patch.object(u.experience, 'PRIOR', item), patch.object(u, 'bridge_dependencies', return_value=False) as dependencies:
+            self.assertEqual(self.phase(), 'waiting')
+            self.assertIn('could not be verified', u.popupstate_blocker(self.resource, self.script, self.api, None))
+            dependencies.return_value = True
+            self.assertEqual(self.phase(), 'new')
+            self.install()
+            self.assertEqual(self.live(), self.new)
+            self.restore()
+            self.assertEqual(self.live(), older)
+            self.assertEqual(self.rows, [{'id': '1', **u.assets.desired(item)}])
+
+
     def test_needs_the_exact_release_below(self):
         u.prior.save({'status': 'staged', 'ref': u.prior.REF, 'journal': None, 'configuration': ''}); self.assertEqual(self.phase(), 'waiting')
         with self.assertRaisesRegex(ValueError, '0.3.82 release is required'): self.stage()

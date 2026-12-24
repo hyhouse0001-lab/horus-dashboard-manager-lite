@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 
 import ac_verified_upgrade as prior
+import dashboard_experience_upgrade as experience
+import remote_refine_upgrade as remote_refine
 import asset_manager as assets
 import household_watchdogs_install as hw
 
@@ -56,7 +58,45 @@ def component(pins):
 
 
 def predecessor(entry):
-    return entry.get('before') == PRIOR['sha256'] and assets.same(entry.get('old'), assets.desired(PRIOR))
+    return any(entry.get('before') == item['sha256'] and assets.same(entry.get('old'), assets.desired(item))
+               for item in (PRIOR, experience.PRIOR))
+
+
+def verified_dependencies(entry, resource, script, api, helper):
+    if entry['before'] == PRIOR['sha256']:
+        return prior.phase(resource, script, api, helper) == 'installed'
+    # The exact popup-state asset can be live after a dashboard-only rollback.
+    # Verify the dependencies of the newer frontend independently of its missing predecessor.
+    record = prior.record() or {}
+    return (record.get('status') == 'installed' and record.get('ref') == prior.REF
+            and component(prior.FILES) and bridge_dependencies(script, api, helper))
+
+
+def bridge_dependencies(script, api, helper):
+    ac_scripts = prior.presets()
+    return (prior.scripts_are(script, ac_scripts)
+            and all(experience.same_script(script(key), value)
+                    for key, value in experience.presets().items() if key not in ac_scripts)
+            and experience.automation(api) == experience.awake.config()
+            and experience.nursery_running(api)
+            and remote_refine.complete(script, api, helper))
+
+
+def popupstate_blocker(resource, script, api, helper):
+    """Explain why the known older dashboard does not yet qualify for the upgrade."""
+    entry = assets.plan(ASSET, resource)[0]
+    if entry['before'] != experience.PRIOR['sha256']:
+        return None
+    if assets.pending():
+        return 'An earlier dashboard transaction still needs recovery.'
+    if not predecessor(entry):
+        return 'The dashboard file is recognized, but its Lovelace resource registration does not match.'
+    record = prior.record() or {}
+    if record.get('status') != 'installed' or record.get('ref') != prior.REF or not component(prior.FILES):
+        return 'The verified AC setpoints installation record or component files do not match.'
+    if not bridge_dependencies(script, api, helper):
+        return 'A required AC or remote script, kiosk helper, or nursery automation could not be verified.'
+    return None
 
 
 def ours_live():
@@ -77,14 +117,15 @@ def phase(resource, script, api, helper):
     entry = assets.plan(ASSET, resource)[0]
     if active(r):
         if r.get('status') == 'staged':
-            return 'staged' if component(FILES) and predecessor(entry) else 'recovery_required'
+            return ('staged' if component(FILES) and predecessor(entry)
+                    and entry['before'] == r.get('predecessor', PRIOR['sha256']) else 'recovery_required')
         if r.get('status') != 'installed':
             return 'recovery_required'
         if entry.get('before') != ASSET['files'][0]['sha256']:
             return 'recovery_required' if predecessor(entry) else 'superseded'
         assets.verify(ASSET, resource)
         return 'installed' if component(FILES) and prior.scripts_are(script, prior.presets()) else 'recovery_required'
-    if not predecessor(entry) or prior.phase(resource, script, api, helper) != 'installed':
+    if not predecessor(entry) or not verified_dependencies(entry, resource, script, api, helper):
         return 'waiting'
     return 'new' if prior.frigidaire()[0] else 'blocked'
 
@@ -139,7 +180,10 @@ def stage(fetch, resource, script, api, helper, validate):
         raise ValueError('Unexpected component manifest')
     compile(files['__init__.py'], '__init__.py', 'exec')
     _config, target = prior.places()
-    r = {'status': 'staging', 'ref': REF, 'journal': None,
+    entry = assets.plan(ASSET, resource)[0]
+    if not predecessor(entry) or not verified_dependencies(entry, resource, script, api, helper):
+        raise ValueError('The verified dashboard predecessor changed before staging')
+    r = {'status': 'staging', 'ref': REF, 'journal': None, 'predecessor': entry['before'],
          'component': {name: base64.b64encode((target / name).read_bytes()).decode() for name in FILES}}
     saved(r)
     save(r)
@@ -193,6 +237,8 @@ def complete(fetch, resource, script, api, helper, refresh, retry=False):
         save(r)
         return True, r['halted']
     entries = assets.plan(ASSET, resource)
+    if entries[0]['before'] == experience.PRIOR['sha256'] and not bridge_dependencies(script, api, helper):
+        raise ValueError('A dashboard dependency changed after approval')
     r.update(status='activating', halted=None)
     save(r)
     try:
@@ -257,4 +303,4 @@ def restore(resource, refresh):
         raise ValueError('Component restoration did not verify')
     r['status'] = 'rolled_back'
     save(r)
-    return 'The 0.3.82 dashboard is in use, and horus_ac_read ' + prior.VERSION + ' is back in place.' + note
+    return 'The previous dashboard is in use, and horus_ac_read ' + prior.VERSION + ' is back in place.' + note
