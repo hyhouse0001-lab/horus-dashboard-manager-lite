@@ -20,7 +20,7 @@ import remote_refine_upgrade as prior
 from ac_verified_presets import ACS, presets
 from tv_power_presets import presets as released_presets
 
-REF = 'de084026dd80c06ea3e295631e0461a95b22ea53'
+REF = '3cb0c92133a7a7cd1b1e2eccdbe068bbab452851'
 RELEASE_ID = 'ac-verified-1@' + REF
 OPERATION = 'ac_verified'
 BACKUP = Path('/data/horus-ac-verified.json')
@@ -30,7 +30,7 @@ ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 54209
 PRIOR = prior.ASSET['files'][0]
 DOMAIN, VERSION, SENSOR = 'horus_ac_read', '1.0.0', 'states/sensor.horus_ac_read'
 SOURCE = 'home_assistant/custom_components/horus_ac_read/'
-FILES = {'__init__.py': ('c83de534369457035cc5eb8610e0c7b7a5429122', 16800),
+FILES = {'__init__.py': ('23c4ce8a89486778307fb67b66429d075d7d9a0f', 17037),
          'manifest.json': ('bc44d2b55330e8c02929c4186ef5ff71355dc643', 272),
          'services.yaml': ('6b84f54c1b6b5a70593788b1e181c17d79876d99', 890)}
 FRAGMENT = b'horus_ac_read:\n'
