@@ -33,7 +33,8 @@ def journal(status):
 
 def unfinished_or_live():
     """Local files only: ours is in place or half way, so the releases below must not be touched."""
-    return bool(journal('pending')) or bool(journal('installed')) and assets.hash_or_none(assets.read(PRIOR['path'])) == ASSET['files'][0]['sha256']
+    item = ASSET['files'][0]
+    return bool(journal('pending') or (journal('installed') and assets.hash_or_none(assets.read(item['path'])) == item['sha256']))
 
 
 def phase(resource, script, api, helper):
@@ -42,7 +43,9 @@ def phase(resource, script, api, helper):
         return 'recovery_required' if journal('pending') else 'waiting'
     entry = assets.plan(ASSET, resource)[0]
     if entry['before'] == ASSET['files'][0]['sha256']:
-        return 'installed' if assets.same(entry['old'], entry['new']) and journal('installed') else 'recovery_required'
+        if not journal('installed'):
+            return 'waiting'        # not put there by this release: nothing of ours to restore, so it must not hold up the others
+        return 'installed' if assets.same(entry['old'], entry['new']) else 'recovery_required'
     return 'new' if predecessor(entry) and prior.phase(resource, script, api, helper) == 'installed' else 'waiting'
 
 
@@ -56,8 +59,11 @@ def apply(fetch, resource, script, api, helper, refresh):
     try:
         assets.verify(ASSET, resource)
         assets.finish(name)
-    except Exception:
-        assets.restore(name, resource)
+    except Exception as failure:
+        try:
+            assets.restore(name, resource)
+        except Exception as recovery:
+            raise ValueError('Installation failed and rollback requires recovery: ' + type(failure).__name__ + ' / ' + type(recovery).__name__) from failure
         raise
     return 'The standby lock is centred: installed and verified. No restart and no device command.' + remote_upgrade.reload_note(refresh)
 

@@ -2536,6 +2536,12 @@ def standby_lock_phase():
         except (ValueError, OSError, KeyError, assets.AssetError):
             return "recovery_required"
 
+def standby_lock_guards():
+    try:        # also while an unrelated asset transaction is pending
+        return standby_lock_upgrade.unfinished_or_live()
+    except (ValueError, OSError, KeyError, assets.AssetError):
+        return True
+
 def standby_lock_card():
     return ('<section class="card"><h3>Centred lock on the standby screen</h3><p>'
             'The lock sits in the exact middle of its circle on the artwork and standby screens, whatever Ring reports and whether the doors are locked or open. '
@@ -2679,7 +2685,7 @@ def advanced_release_state():
                 raise ValueError("Invalid release receipt ledger")
             release_id = release["id"]
             # Gallery uses its verified asset journal even after rollback; a historical receipt cannot mask a pending reapply.
-            if release_id in receipts and release not in (AC_STARTUP_RELEASE, AC_VERIFIED_RELEASE, REFINE_RELEASE, REMOTE_RELEASE, EXPERIENCE_RELEASE, VERITAS_NANIT_ADVANCED_RELEASE, STABILIZATION_ADVANCED_RELEASE, NURSERY_NO_TV_ADVANCED_RELEASE, NURSERY_PAIRED_ADVANCED_RELEASE, HATCH_PLAYER_ADVANCED_RELEASE, NURSERY_POLISH_ADVANCED_RELEASE, NURSERY_ADVANCED_RELEASE, FULLPAGE_ADVANCED_RELEASE, GALLERY_RECOVERY_ADVANCED_RELEASE, GUARDIAN_ADVANCED_RELEASE, MANUAL_GALLERY_ADVANCED_RELEASE, GUARDIAN_REFLOW_ADVANCED_RELEASE, PROMOTION_ADVANCED_RELEASE, VELOCITY_REFINEMENT_ADVANCED_RELEASE, IPAD_IMMERSIVE_ADVANCED_RELEASE):
+            if release_id in receipts and release not in (STANDBY_LOCK_RELEASE, AC_STARTUP_RELEASE, AC_VERIFIED_RELEASE, REFINE_RELEASE, REMOTE_RELEASE, EXPERIENCE_RELEASE, VERITAS_NANIT_ADVANCED_RELEASE, STABILIZATION_ADVANCED_RELEASE, NURSERY_NO_TV_ADVANCED_RELEASE, NURSERY_PAIRED_ADVANCED_RELEASE, HATCH_PLAYER_ADVANCED_RELEASE, NURSERY_POLISH_ADVANCED_RELEASE, NURSERY_ADVANCED_RELEASE, FULLPAGE_ADVANCED_RELEASE, GALLERY_RECOVERY_ADVANCED_RELEASE, GUARDIAN_ADVANCED_RELEASE, MANUAL_GALLERY_ADVANCED_RELEASE, GUARDIAN_REFLOW_ADVANCED_RELEASE, PROMOTION_ADVANCED_RELEASE, VELOCITY_REFINEMENT_ADVANCED_RELEASE, IPAD_IMMERSIVE_ADVANCED_RELEASE):
                 return "complete"
             result = release["applied"]()
             if result is True:
@@ -2713,6 +2719,8 @@ def advanced_install_markup():
     if lock in ('installed','recovery_required'):
         return ('<p class="muted">' + ('Centred standby lock installed and verified.' if lock == 'installed' else 'Centred standby lock needs recovery, or Home Assistant cannot be reached.')
                 + '</p>' + form_button('/standby-lock-rollback','Restore the previous standby screen',danger=True))
+    if standby_lock_guards():
+        return '<p class="muted">Centred standby lock is installed. Another dashboard update was interrupted: recover it first.</p>'
     startup = ac_startup_phase()
     if startup in ('new','blocked'):
         return (ac_startup_card(startup == 'new') + '<p class="muted">Verified AC setpoints installed and verified. Restoring includes one Home Assistant restart.</p>'
@@ -2774,7 +2782,7 @@ def require_current_advanced_action(action):
         if lock not in (('new',) if action.endswith('-apply') else ('installed','recovery_required')):
             raise BridgeError('Centred standby lock: this step is not available now')
         return
-    if lock in ('installed','recovery_required') and (action.endswith('-rollback') or action.startswith(('/ac-startup-','/ac-verified-'))):
+    if (lock in ('installed','recovery_required') or standby_lock_guards()) and (action.endswith('-rollback') or action.startswith(('/ac-startup-','/ac-verified-'))):
         raise BridgeError('Restore the previous standby screen first')
     startup = ac_startup_phase()
     if action in ('/ac-startup-apply','/ac-startup-complete','/ac-startup-rollback'):

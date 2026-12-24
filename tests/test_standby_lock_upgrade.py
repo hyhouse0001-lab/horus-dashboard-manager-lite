@@ -98,6 +98,11 @@ class Release(Base):
         with self.assertRaises(u.assets.AssetError): self.restore()
         self.assertEqual((self.live(), self.phase()), (b'mine', 'waiting'))
 
+    def test_a_file_this_release_did_not_install_holds_nothing_up(self):
+        self.apply(); [p.unlink() for p in u.assets.JOURNALS.glob('*.json')]
+        self.assertEqual((self.phase(), u.unfinished_or_live()), ('waiting', False))
+        with self.assertRaisesRegex(ValueError, 'No verified backup'): self.restore()
+
     def test_a_tampered_download_is_refused(self):
         self.new = b'tampered'
         with self.assertRaisesRegex(u.assets.AssetError, 'integrity'): self.apply()
@@ -132,6 +137,17 @@ class Manager(Base):
         for action in ('/sync', '/apply', '/rollback', '/recover-assets'):
             try: manager.require_current_advanced_action(action)
             except manager.BridgeError as exc: self.assertNotIn('standby screen first', str(exc), action)
+
+    def test_the_page_never_locks_up_without_a_journal(self):
+        self.apply(); [p.unlink() for p in u.assets.JOURNALS.glob('*.json')]
+        with patch.object(manager, 'ac_startup_phase', return_value='recovery_required'):
+            manager.require_current_advanced_action('/ac-startup-rollback'); self.assertIn('ac-startup-rollback', manager.advanced_install_markup())
+
+    def test_an_unrelated_interrupted_update_keeps_the_guard(self):
+        self.apply(); u.assets.save('a' * 32, {'status': 'pending', 'entries': [], 'context': {'operation': 'other'}})
+        self.assertEqual(manager.standby_lock_phase(), 'waiting')
+        with self.assertRaisesRegex(manager.BridgeError, 'standby screen first'): manager.require_current_advanced_action('/ac-startup-rollback')
+        page = manager.advanced_install_markup(); self.assertIn('recover it first', page); self.assertNotIn('<form', page)
 
     def test_an_unreachable_home_assistant_still_guards(self):
         self.up = False; self.assertEqual(manager.standby_lock_phase(), 'waiting')
