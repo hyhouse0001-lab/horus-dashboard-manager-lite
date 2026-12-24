@@ -97,6 +97,11 @@ def restore(resource, refresh):
     # Make an interrupted rollback discoverable even when the installed record previously said complete.
     assets.mark_pending(name)
     assets.restore(name, resource)
-    if not predecessor(assets.plan(ASSET, resource)[0]):
-        raise ValueError('Previous centred standby frontend did not verify after rollback')
+    try:
+        if not predecessor(assets.plan(ASSET, resource)[0]):
+            raise ValueError('Previous centred standby frontend did not verify after rollback')
+    except Exception:
+        # Do not unlock the predecessor if the final registration/readback failed.
+        assets.mark_pending(name)
+        raise
     return 'Previous centred standby dashboard restored exactly. No Core restart.' + remote_upgrade.reload_note(refresh)

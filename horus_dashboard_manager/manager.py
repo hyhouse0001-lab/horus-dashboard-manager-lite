@@ -2824,13 +2824,24 @@ def require_current_advanced_action(action):
             raise BridgeError('Instant AC controls: this step is not available now')
         return
     if instant in ('installed','recovery_required','superseded','unowned'):
-        if action in ('/apply','/rollback') or action.endswith(('-rollback','-apply','-stage')) or action.startswith(('/standby-lock-', '/ac-startup-', '/ac-verified-')):
-            raise BridgeError('Restore instant AC controls first')
+        # Default deny: new/legacy POST routes may not silently bypass the owned dashboard journal.
+        # Sync copies the current dashboard to GitHub; polling/reporting alter only their native automations;
+        # watchdog enable/disable only writes its own approval file. None writes the kiosk asset or resource.
+        safe = ('/sync', '/schlage-enable', '/schlage-disable', '/reporting-enable', '/reporting-disable',
+                '/watchdog-enable', '/watchdog-disable')
         if action == '/recover-assets':
-            # Generic recovery may recover an unrelated transaction, but not the owned kiosk asset.
-            if any(e.get('item', {}).get('path') == ac_instant_upgrade.ASSET['files'][0]['path']
-                   for name in assets.pending() for e in assets.load(name).get('entries', [])):
+            # Generic recovery may recover one unrelated transaction, never an owned kiosk asset.
+            try:
+                pending = assets.pending()
+                unrelated = len(pending) == 1 and all(
+                    e['item']['path'] != ac_instant_upgrade.ASSET['files'][0]['path']
+                    for e in assets.load(pending[0])['entries'])
+            except (ValueError, KeyError, TypeError, OSError, assets.AssetError):
+                unrelated = False
+            if not unrelated:
                 raise BridgeError('Restore instant AC controls first, using its own recovery button')
+        elif action not in safe:
+            raise BridgeError('Restore instant AC controls first')
     lock = standby_lock_phase()
     if action in ('/standby-lock-apply','/standby-lock-rollback'):
         if lock not in (('new',) if action.endswith('-apply') else ('installed','recovery_required')):

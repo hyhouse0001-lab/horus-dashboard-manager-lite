@@ -205,5 +205,41 @@ class Release(unittest.TestCase):
         with patch.object(u, 'phase', side_effect=u.assets.AssetError('mount unavailable')), patch.object(u.assets, 'read', side_effect=u.assets.AssetError('mount unavailable')):
             self.assertEqual(manager.ac_instant_phase(), 'waiting')
 
+    def test_every_post_route_is_denied_except_explicit_asset_independent_actions(self):
+        import ast
+        import inspect
+        import textwrap
+        parsed = ast.parse(textwrap.dedent(inspect.getsource(manager.Handler.do_POST)))
+        routes = set()
+        for node in ast.walk(parsed):
+            if isinstance(node, ast.Compare) and isinstance(node.left, ast.Attribute) and node.left.attr == 'path':
+                for compare in node.comparators:
+                    if isinstance(compare, (ast.Tuple, ast.List)):
+                        routes.update(x.value for x in compare.elts if isinstance(x, ast.Constant) and isinstance(x.value, str))
+        self.assertGreater(len(routes), 70)
+        safe = {'/sync', '/schlage-enable', '/schlage-disable', '/reporting-enable', '/reporting-disable',
+                '/watchdog-enable', '/watchdog-disable'}
+        # The dedicated routes are checked separately; generic recovery gets its own journal check.
+        for state in ('installed','recovery_required','superseded','unowned'):
+            with patch.object(manager, 'ac_instant_phase', return_value=state):
+                for action in routes - safe - {'/ac-instant-apply','/ac-instant-rollback','/recover-assets'}:
+                    # Client enrollment and gallery import have their own ingress routes, before this allowlist.
+                    if action.startswith('/client-') or action == '/manual-gallery-import':
+                        continue
+                    with self.subTest(state=state, action=action), self.assertRaisesRegex(manager.BridgeError, 'Restore instant'):
+                        manager.require_current_advanced_action(action)
+                with patch.object(u.assets, 'pending', return_value=['a' * 32]), patch.object(u.assets, 'load', side_effect=ValueError('bad journal')):
+                    with self.assertRaisesRegex(manager.BridgeError, 'own recovery'):
+                        manager.require_current_advanced_action('/recover-assets')
+
+    def test_post_restore_verification_failure_keeps_recovery_journal(self):
+        self.apply()
+        with patch.object(u, 'predecessor', side_effect=[True, False]):
+            with self.assertRaisesRegex(ValueError, 'did not verify'):
+                self.restore()
+        self.assertEqual(self.phase(), 'recovery_required')
+        self.restore()
+        self.assertEqual((self.phase(), self.path.read_bytes(), self.rows), ('new', self.old, self.before))
+
     def test_pins(self):
         self.assertRegex(u.REF, '^[a-f0-9]{40}$')
