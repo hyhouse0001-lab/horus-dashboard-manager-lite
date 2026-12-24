@@ -7,11 +7,11 @@ import asset_manager as assets
 import remote_upgrade
 import standby_lock_upgrade as prior
 
-REF = '27a913673a6606bc152777368360b230bf7e7f54'
+REF = 'a1ff66de56b92faf8ec7eb67868d5669f979f87d'
 RELEASE_ID = 'page-idle-1@' + REF
 OPERATION = 'page_idle'
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 550047,
-    'sha256': 'e9f414e111b258979fdcb6eaec75d0cfea650ff3243508e2ca42c6ebe858a8a5', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 552258,
+    'sha256': '319b9a6eadea0d552b809f84c982485d4cd83f66e6b9c53863b280478ed6869d', 'register': True}]}
 PRIOR = prior.ASSET['files'][0]
 
 
