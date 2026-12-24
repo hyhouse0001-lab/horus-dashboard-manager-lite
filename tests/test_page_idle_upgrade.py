@@ -132,6 +132,18 @@ class Manager(Base):
                     self.assertIs(manager.current_advanced_release(), manager.PAGE_IDLE_RELEASE)
                 else: self.assertIs(manager.current_advanced_release(), manager.STANDBY_LOCK_RELEASE)
 
+    def test_instant_ac_controls_are_the_alternative_on_the_same_file(self):
+        item = manager.ac_instant_upgrade.ASSET['files'][0]
+        with patch.object(manager, 'ac_instant_phase', return_value='new'):
+            self.assertIs(manager.current_advanced_release(), manager.PAGE_IDLE_RELEASE); manager.require_current_advanced_action('/ac-instant-apply')
+        with patch.object(manager, 'ac_instant_phase', return_value='installed'), patch.object(u.assets, 'plan', return_value=[{'before': item['sha256'], 'old': None, 'new': None}]):
+            self.assertEqual(manager.page_idle_phase(), 'waiting'); self.assertIs(manager.current_advanced_release(), manager.AC_INSTANT_RELEASE)
+            self.assertIn('ac-instant-rollback', manager.advanced_install_markup()); manager.require_current_advanced_action('/ac-instant-rollback')
+            with self.assertRaises(manager.BridgeError): manager.require_current_advanced_action('/page-idle-apply')
+        self.apply()
+        for action in ('/ac-instant-apply', '/ac-instant-rollback'):
+            with self.assertRaisesRegex(manager.BridgeError, 'stay open first'): manager.require_current_advanced_action(action)
+
     def test_everyday_actions_stay_available(self):
         self.apply()
         for action in ('/sync', '/apply', '/rollback', '/recover-assets'):
