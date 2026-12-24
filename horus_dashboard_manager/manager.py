@@ -57,6 +57,8 @@ import client_enrollment
 import dashboard_experience_upgrade
 import remote_upgrade
 import remote_refine_upgrade
+import ac_verified_upgrade
+from ac_verified_presets import presets as ac_verified_presets
 from living_remote_presets import HELPERS as KIOSK_HELPERS, presets as living_remote_presets
 from tv_power_presets import presets as tv_power_presets
 import stabilization_install
@@ -1334,7 +1336,8 @@ def script_request(script_id, method="GET", document=None):
     allowed = {**preset_scripts(), **removable}
     if script_id not in allowed or method not in ("GET", "POST", "DELETE") or (method == "DELETE" and script_id not in removable):
         raise BridgeError("Unapproved script operation")
-    if method == "POST" and document != allowed[script_id]:
+    # The five AC IDs have two approved forms: the released one and the verified one that replaces it.
+    if method == "POST" and document not in (allowed[script_id], ac_verified_presets().get(script_id, allowed[script_id])):
         raise BridgeError("Script differs from approved fixed preset")
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
@@ -1643,7 +1646,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/remote-refine-apply", "/remote-refine-rollback", "/remote-apply", "/remote-rollback", "/dashboard-experience-apply", "/dashboard-experience-rollback", "/veritas-nanit-apply", "/veritas-nanit-rollback", "/stabilization-apply", "/stabilization-rollback", "/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-test-motion", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback"):
+    if action not in ("/ac-verified-apply", "/ac-verified-complete", "/ac-verified-rollback", "/remote-refine-apply", "/remote-refine-rollback", "/remote-apply", "/remote-rollback", "/dashboard-experience-apply", "/dashboard-experience-rollback", "/veritas-nanit-apply", "/veritas-nanit-rollback", "/stabilization-apply", "/stabilization-rollback", "/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-test-motion", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -2413,7 +2416,64 @@ def refine_card():
 REFINE_RELEASE = {'id':remote_refine_upgrade.RELEASE_ID, 'actions':('/remote-refine-apply',), 'render':refine_card,
     'applied':lambda: refine_phase() == 'installed'}
 
+def ac_verified_phase():
+    try:
+        return ac_verified_upgrade.phase(asset_bridge.resource, script_request, schlage_api, helper_command)
+    except (ValueError, OSError, KeyError, assets.AssetError, BridgeError):
+        try:        # while Home Assistant restarts or cannot be read, our release still guards the ones below it
+            if (ac_verified_upgrade.record() or {}).get("status") == "staged":
+                return "staged"
+            return "recovery_required" if ac_verified_upgrade.unfinished_or_live() else "waiting"
+        except (ValueError, OSError, KeyError, assets.AssetError):
+            return "recovery_required"
+
+def ac_verified_card(approve=True):
+    return ('<section class="card"><h3>Verified AC setpoints</h3><p>'
+            'Plus and minus work from the setpoint Frigidaire reports at that moment, never from an old value on the screen. '
+            'When a report cannot be verified, nothing is sent and the screen says so. '
+            '<b>One Home Assistant restart.</b> First the new horus_ac_read component; after the restart, and only once it has verified your ACs, '
+            'the five AC scripts and the dashboard file. The wall kiosk browser reloads. No AC is commanded. '
+            'Verified backup and rollback retained.</p><p class="muted">' + html.escape(ac_verified_upgrade.frigidaire()[1]) + '</p>'
+            + (form_button('/ac-verified-apply', 'Approve & Apply') if approve else '<p>Not available for this Frigidaire version. Nothing was changed.</p>') + '</section>')
+
+def ac_verified_status():
+    try:
+        halted = (ac_verified_upgrade.record() or {}).get('halted')
+        return halted or ac_verified_upgrade.not_loaded(schlage_api) or 'The component is ready. Activation runs within a minute.'
+    except Exception:
+        return 'Home Assistant is restarting or cannot be reached.'
+
+AC_VERIFIED_RELEASE = {'id':ac_verified_upgrade.RELEASE_ID, 'actions':('/ac-verified-apply',), 'render':ac_verified_card,
+    'applied':lambda: ac_verified_phase() == 'installed'}
+
+def ac_verified_complete(retry=False):
+    with LOCK:
+        return ac_verified_upgrade.complete(github_request, asset_bridge.resource, script_request, schlage_api, helper_command, refresh_kiosk_after_apply, retry)
+
+AC_VERIFIED_WORKING = threading.Lock()
+
+def ac_verified_worker(sleep=time.sleep, attempts=1440):
+    """Core restarts independently of this add-on, which may restart too: finish the approved release once the
+    component is verified. Once a minute for at most 24 hours; the page offers the same step by hand."""
+    if not AC_VERIFIED_WORKING.acquire(blocking=False):
+        return 'already running'
+    try:
+        for _ in range(attempts):
+            try:
+                finished, text = ac_verified_complete()
+                if finished:
+                    LOG.info("Verified AC setpoints: %s", text)
+                    return text
+            except Exception as exc:
+                LOG.warning("Verified AC setpoints not activated yet: %s", type(exc).__name__)
+            sleep(60)
+        return 'gave_up'
+    finally:
+        AC_VERIFIED_WORKING.release()
+
 def current_advanced_release():
+    if ac_verified_phase() in ('new','staged','installed','recovery_required'):
+        return AC_VERIFIED_RELEASE
     if refine_phase() in ('new','installed','recovery_required'):
         return REFINE_RELEASE
     if remote_phase() in ('new','installed','recovery_required'):
@@ -2540,7 +2600,7 @@ def advanced_release_state():
                 raise ValueError("Invalid release receipt ledger")
             release_id = release["id"]
             # Gallery uses its verified asset journal even after rollback; a historical receipt cannot mask a pending reapply.
-            if release_id in receipts and release not in (REFINE_RELEASE, REMOTE_RELEASE, EXPERIENCE_RELEASE, VERITAS_NANIT_ADVANCED_RELEASE, STABILIZATION_ADVANCED_RELEASE, NURSERY_NO_TV_ADVANCED_RELEASE, NURSERY_PAIRED_ADVANCED_RELEASE, HATCH_PLAYER_ADVANCED_RELEASE, NURSERY_POLISH_ADVANCED_RELEASE, NURSERY_ADVANCED_RELEASE, FULLPAGE_ADVANCED_RELEASE, GALLERY_RECOVERY_ADVANCED_RELEASE, GUARDIAN_ADVANCED_RELEASE, MANUAL_GALLERY_ADVANCED_RELEASE, GUARDIAN_REFLOW_ADVANCED_RELEASE, PROMOTION_ADVANCED_RELEASE, VELOCITY_REFINEMENT_ADVANCED_RELEASE, IPAD_IMMERSIVE_ADVANCED_RELEASE):
+            if release_id in receipts and release not in (AC_VERIFIED_RELEASE, REFINE_RELEASE, REMOTE_RELEASE, EXPERIENCE_RELEASE, VERITAS_NANIT_ADVANCED_RELEASE, STABILIZATION_ADVANCED_RELEASE, NURSERY_NO_TV_ADVANCED_RELEASE, NURSERY_PAIRED_ADVANCED_RELEASE, HATCH_PLAYER_ADVANCED_RELEASE, NURSERY_POLISH_ADVANCED_RELEASE, NURSERY_ADVANCED_RELEASE, FULLPAGE_ADVANCED_RELEASE, GALLERY_RECOVERY_ADVANCED_RELEASE, GUARDIAN_ADVANCED_RELEASE, MANUAL_GALLERY_ADVANCED_RELEASE, GUARDIAN_REFLOW_ADVANCED_RELEASE, PROMOTION_ADVANCED_RELEASE, VELOCITY_REFINEMENT_ADVANCED_RELEASE, IPAD_IMMERSIVE_ADVANCED_RELEASE):
                 return "complete"
             result = release["applied"]()
             if result is True:
@@ -2567,6 +2627,16 @@ def advanced_install_cards():
     return [current_advanced_release()["render"]()]
 
 def advanced_install_markup():
+    verified = ac_verified_phase()
+    if verified in ('new','blocked'):
+        return (ac_verified_card(verified == 'new') + '<p class="muted">Simpler remote and kiosk dismissal installed and verified.</p>'
+                + form_button('/remote-refine-rollback','Restore the previous remote and Heru page',danger=True))
+    if verified == 'staged':
+        return ('<p>Verified AC setpoints: the component is installed, the AC buttons still work as before. ' + html.escape(ac_verified_status()) + '</p>'
+                + form_button('/ac-verified-complete','Check again now') + form_button('/ac-verified-rollback','Remove the component',danger=True))
+    if verified in ('installed','recovery_required'):
+        return ('<p class="muted">' + ('Verified AC setpoints installed and verified.' if verified == 'installed' else 'Verified AC setpoints needs recovery.')
+                + ' Restoring includes one Home Assistant restart.</p>' + form_button('/ac-verified-rollback','Restore the previous AC buttons',danger=True))
     refine = refine_phase()
     if refine == 'new':
         return (refine_card() + '<p class="muted">Entertainment remote installed and verified.</p>'
@@ -2592,6 +2662,13 @@ def advanced_install_markup():
     return '<p class="muted">No pending updates.</p>'
 
 def require_current_advanced_action(action):
+    verified = ac_verified_phase()
+    if action in ('/ac-verified-apply','/ac-verified-complete','/ac-verified-rollback'):
+        if verified not in {'/ac-verified-apply': ('new',), '/ac-verified-complete': ('staged',)}.get(action, ('staged','installed','recovery_required')):
+            raise BridgeError('Verified AC setpoints: this step is not available now')
+        return
+    if verified in ('staged','installed','recovery_required','superseded') and action.endswith('-rollback'):
+        raise BridgeError('Restore the verified AC setpoints first')
     refine = refine_phase()
     if action in ('/remote-refine-apply','/remote-refine-rollback'):
         if refine not in (('new',) if action.endswith('-apply') else ('installed','recovery_required')):
@@ -3039,7 +3116,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/remote-refine-apply", "/remote-refine-rollback", "/remote-apply", "/remote-rollback", "/dashboard-experience-apply", "/dashboard-experience-rollback", "/veritas-nanit-apply", "/veritas-nanit-rollback", "/stabilization-apply", "/stabilization-rollback", "/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-test-motion", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
+        if route.path not in ("/ac-verified-apply", "/ac-verified-complete", "/ac-verified-rollback", "/remote-refine-apply", "/remote-refine-rollback", "/remote-apply", "/remote-rollback", "/dashboard-experience-apply", "/dashboard-experience-rollback", "/veritas-nanit-apply", "/veritas-nanit-rollback", "/stabilization-apply", "/stabilization-rollback", "/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-test-motion", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -3052,7 +3129,23 @@ class Handler(BaseHTTPRequestHandler):
                 raise BridgeError("Approval form expired. Reopen the manager.")
             with LOCK:
                 require_current_advanced_action(route.path)
-                if route.path in ('/remote-refine-apply','/remote-refine-rollback'):
+                if route.path in ('/ac-verified-apply','/ac-verified-complete','/ac-verified-rollback'):
+                    try:
+                        if route.path == '/ac-verified-apply':
+                            status = ac_verified_upgrade.stage(github_request, asset_bridge.resource, script_request, schlage_api, helper_command, validate_reflex_suite_config)
+                            # It waits for this request to finish, then for Core; also if the restart call fails below.
+                            threading.Thread(target=ac_verified_worker, name='horus-ac-verified', daemon=True).start()
+                            status += ' ' + validate_and_restart_eye(clear_kiosk_cache=False)
+                        elif route.path == '/ac-verified-complete':
+                            status = ac_verified_upgrade.complete(github_request, asset_bridge.resource, script_request, schlage_api, helper_command, refresh_kiosk_after_apply, True)[1]
+                        else:
+                            status = ac_verified_upgrade.restore(asset_bridge.resource, script_request, refresh_kiosk_after_apply)
+                            status += ' ' + validate_and_restart_eye(clear_kiosk_cache=False)
+                    except (ValueError, OSError, KeyError, assets.AssetError) as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = 'Verified AC setpoints'
+                    message = '<p>' + html.escape(status) + '</p>'
+                elif route.path in ('/remote-refine-apply','/remote-refine-rollback'):
                     try:
                         status = (remote_refine_upgrade.apply(github_request, asset_bridge.resource, script_request, schlage_api, refresh_kiosk_after_apply, helper_command)
                                   if route.path.endswith('-apply') else remote_refine_upgrade.restore(asset_bridge.resource, script_request, schlage_api, helper_command, refresh_kiosk_after_apply))
@@ -3859,6 +3952,7 @@ if __name__ == "__main__":
     except Exception as exc:
         LOG.warning("HORUS Dad iPad battery migration not verified: %s", type(exc).__name__)
     threading.Thread(target=nursery_authority_worker, name="horus-nursery-authority", daemon=True).start()
+    threading.Thread(target=ac_verified_worker, name="horus-ac-verified", daemon=True).start()
     install_quiet_exit_once()
     install_doorbell_once()
     # Owner prefers private manual collection. Preserve curator files and allow explicit future opt-in.
