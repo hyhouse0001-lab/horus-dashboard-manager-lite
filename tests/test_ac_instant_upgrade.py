@@ -179,5 +179,27 @@ class Release(unittest.TestCase):
                     with self.assertRaisesRegex(manager.BridgeError, 'own recovery'):
                         manager.require_current_advanced_action('/recover-assets')
 
+    def test_unowned_instant_has_no_impossible_restore(self):
+        u.assets.atomic(self.path, self.new)
+        self.rows = [{'id': '1', **u.assets.desired(u.ASSET['files'][0])}]
+        self.assertEqual(self.phase(), 'unowned')
+        with patch.object(manager, 'ac_instant_phase', return_value='unowned'):
+            page = manager.advanced_install_markup()
+            self.assertIn('no verified rollback journal', page)
+            self.assertNotIn('action="ac-instant-rollback"', page)
+            for action in ('/ac-instant-rollback', '/standby-lock-rollback', '/apply', '/rollback'):
+                with self.assertRaises(manager.BridgeError):
+                    manager.require_current_advanced_action(action)
+        with self.assertRaisesRegex(ValueError, 'No verified'):
+            self.restore()
+        self.assertEqual(self.path.read_bytes(), self.new)
+
+    def test_unexpected_status_failure_with_owned_asset_is_recovery(self):
+        self.apply()
+        with patch.object(u, 'phase', side_effect=TypeError('bad response')):
+            self.assertEqual(manager.ac_instant_phase(), 'recovery_required')
+            with self.assertRaises(manager.BridgeError):
+                manager.require_current_advanced_action('/standby-lock-rollback')
+
     def test_pins(self):
         self.assertRegex(u.REF, '^[a-f0-9]{40}$')

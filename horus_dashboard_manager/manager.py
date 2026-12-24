@@ -2556,17 +2556,16 @@ STANDBY_LOCK_RELEASE = {'id':standby_lock_upgrade.RELEASE_ID, 'actions':('/stand
 def ac_instant_phase():
     try:
         return ac_instant_upgrade.phase(asset_bridge.resource, script_request, schlage_api, helper_command)
-    except (ValueError, OSError, KeyError, assets.AssetError, BridgeError):
+    except Exception as exc:
+        LOG.warning("Instant AC controls status unavailable: %s", type(exc).__name__)
         try:
-            if ac_instant_upgrade.journal()[0] or assets.hash_or_none(assets.read(ac_instant_upgrade.ASSET['files'][0]['path'])) == ac_instant_upgrade.ASSET['files'][0]['sha256']:
+            if ac_instant_upgrade.journal()[0]:
                 return 'recovery_required'
-        except (ValueError, OSError, KeyError, assets.AssetError):
-            # A malformed own journal must not unlock an older destructive rollback.
-            try:
-                if ac_instant_upgrade.journal()[0]:
-                    return 'recovery_required'
-            except (ValueError, OSError, KeyError, assets.AssetError):
-                return 'recovery_required'
+            if assets.hash_or_none(assets.read(ac_instant_upgrade.ASSET['files'][0]['path'])) == ac_instant_upgrade.ASSET['files'][0]['sha256']:
+                return 'unowned'
+        except Exception:
+            # A malformed or unreadable journal must not unlock older destructive rollback.
+            return 'recovery_required'
         return 'waiting'
 
 def ac_instant_card():
@@ -2578,7 +2577,7 @@ AC_INSTANT_RELEASE = {'id':ac_instant_upgrade.RELEASE_ID, 'actions':('/ac-instan
     'applied':lambda: ac_instant_phase() == 'installed'}
 
 def current_advanced_release():
-    if ac_instant_phase() in ('new','blocked','installed','recovery_required','superseded'):
+    if ac_instant_phase() in ('new','blocked','installed','recovery_required','superseded','unowned'):
         return AC_INSTANT_RELEASE
     if standby_lock_phase() in ('new','installed','recovery_required'):
         return STANDBY_LOCK_RELEASE
@@ -2741,10 +2740,12 @@ def advanced_install_cards():
 def advanced_install_markup():
     instant = ac_instant_phase()
     if instant in ('new','blocked'):
-        return ac_instant_card() + form_button('/standby-lock-rollback','Restore the previous standby screen',danger=True)
+        return ac_instant_card() + '<p class="muted">Restoring the standby screen does not restart Home Assistant.</p>' + form_button('/standby-lock-rollback','Restore the previous standby screen',danger=True)
     if instant in ('installed','recovery_required'):
         return ('<p class="muted">' + ('Instant AC controls installed and verified.' if instant == 'installed' else 'Instant AC controls needs recovery.')
                 + ' Restoring does not restart Home Assistant.</p>' + form_button('/ac-instant-rollback','Restore the centred standby dashboard',danger=True))
+    if instant == 'unowned':
+        return '<p>Instant AC controls: the matching dashboard has no verified rollback journal. No restore is available. Use a completed Home Assistant backup containing the prior dashboard, resource and DBM data, or contact the owner before changing files. Older asset writes are blocked.</p>'
     if instant == 'superseded':
         return '<p>Instant AC controls: the dashboard changed outside this release. Restore the matching pinned asset and resource entry from a verified backup before rolling back; no files will be overwritten. If the journal is missing, use a full Home Assistant backup or contact the owner.</p>'
     lock = standby_lock_phase()
@@ -2818,7 +2819,7 @@ def require_current_advanced_action(action):
         if instant not in allowed:
             raise BridgeError('Instant AC controls: this step is not available now')
         return
-    if instant in ('installed','recovery_required','superseded'):
+    if instant in ('installed','recovery_required','superseded','unowned'):
         if action in ('/apply','/rollback') or action.endswith(('-rollback','-apply','-stage')) or action.startswith(('/standby-lock-', '/ac-startup-', '/ac-verified-')):
             raise BridgeError('Restore instant AC controls first')
         if action == '/recover-assets':

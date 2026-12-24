@@ -59,7 +59,7 @@ def phase(resource, script, api, helper):
         return 'installed' if (prior.component(prior.FILES) and verified.scripts_are(script, verified.presets())
                                and prior.not_ready(api) is None) else 'recovery_required'
     if live == ours:
-        return 'recovery_required'
+        return 'unowned'  # no authentic rollback journal: do not offer an impossible Restore
     if live != previous or assets.pending():
         return 'waiting'
     entry = assets.plan(ASSET, resource)[0]
@@ -98,5 +98,5 @@ def restore(resource, refresh):
     assets.mark_pending(name)
     assets.restore(name, resource)
     if not predecessor(assets.plan(ASSET, resource)[0]):
-        raise ValueError('Previous AC startup frontend did not verify after rollback')
+        raise ValueError('Previous centred standby frontend did not verify after rollback')
     return 'Previous centred standby dashboard restored exactly. No Core restart.' + remote_upgrade.reload_note(refresh)
