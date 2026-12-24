@@ -201,5 +201,9 @@ class Release(unittest.TestCase):
             with self.assertRaises(manager.BridgeError):
                 manager.require_current_advanced_action('/standby-lock-rollback')
 
+    def test_absent_asset_mount_without_own_journal_defers_to_predecessor(self):
+        with patch.object(u, 'phase', side_effect=u.assets.AssetError('mount unavailable')), patch.object(u.assets, 'read', side_effect=u.assets.AssetError('mount unavailable')):
+            self.assertEqual(manager.ac_instant_phase(), 'waiting')
+
     def test_pins(self):
         self.assertRegex(u.REF, '^[a-f0-9]{40}$')

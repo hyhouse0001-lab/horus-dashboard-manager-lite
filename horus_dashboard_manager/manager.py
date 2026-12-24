@@ -2561,11 +2561,15 @@ def ac_instant_phase():
         try:
             if ac_instant_upgrade.journal()[0]:
                 return 'recovery_required'
-            if assets.hash_or_none(assets.read(ac_instant_upgrade.ASSET['files'][0]['path'])) == ac_instant_upgrade.ASSET['files'][0]['sha256']:
-                return 'unowned'
         except Exception:
             # A malformed or unreadable journal must not unlock older destructive rollback.
             return 'recovery_required'
+        try:
+            if assets.hash_or_none(assets.read(ac_instant_upgrade.ASSET['files'][0]['path'])) == ac_instant_upgrade.ASSET['files'][0]['sha256']:
+                return 'unowned'
+        except (OSError, ValueError, assets.AssetError):
+            # No own journal, and the asset mount is unavailable. Preserve the predecessor's own gates.
+            pass
         return 'waiting'
 
 def ac_instant_card():
