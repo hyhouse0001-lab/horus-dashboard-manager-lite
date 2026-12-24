@@ -144,6 +144,36 @@ class Manager(Base):
         for action in ('/ac-instant-apply', '/ac-instant-rollback'):
             with self.assertRaisesRegex(manager.BridgeError, 'stay open first'): manager.require_current_advanced_action(action)
 
+    def test_every_release_route_is_refused_and_every_other_one_is_not(self):
+        import re
+        source = Path(manager.__file__).read_text(); line = next(l for l in source.splitlines() if l.strip().startswith('if route.path not in ("/page-idle-apply"'))
+        routes = set(re.findall(r'"(/[a-z-]+)"', line)) - {'/page-idle-apply', '/page-idle-rollback'}; self.assertGreater(len(routes), 100)
+        steps = ('-apply', '-rollback', '-stage', '-install', '-resume', '-complete')
+        self.apply()
+        for action in sorted(routes):
+            refused = False
+            try: manager.require_current_advanced_action(action)
+            except manager.BridgeError as exc: refused = 'stay open first' in str(exc)
+            self.assertEqual(refused, action.endswith(steps), action)
+
+    def test_generic_recovery_leaves_our_own_interrupted_install_to_its_button(self):
+        self.kill, self.fail_at = True, 3
+        with self.assertRaises(Killed): self.apply()
+        self.assertEqual(manager.page_idle_phase(), 'recovery_required')
+        with self.assertRaisesRegex(manager.BridgeError, 'own button'): manager.require_current_advanced_action('/recover-assets')
+        manager.require_current_advanced_action('/page-idle-rollback'); self.restore(); self.untouched()
+
+    def test_an_unexpected_error_is_not_an_error_page(self):
+        for error in (TypeError, RuntimeError):
+            with patch.object(u, 'phase', side_effect=error('x')): self.assertEqual(manager.page_idle_phase(), 'waiting')
+        self.apply()
+        with patch.object(u, 'phase', side_effect=RuntimeError('x')): self.assertEqual(manager.page_idle_phase(), 'recovery_required')
+
+    def test_an_open_instant_ac_journal_comes_first(self):
+        for state in ('installed', 'recovery_required', 'superseded', 'unowned'):
+            with patch.object(manager, 'ac_instant_phase', return_value=state): self.assertEqual(manager.page_idle_phase(), 'waiting', state)
+        with patch.object(manager, 'ac_instant_phase', return_value='new'): self.assertEqual(manager.page_idle_phase(), 'new')
+
     def test_everyday_actions_stay_available(self):
         self.apply()
         for action in ('/sync', '/apply', '/rollback', '/recover-assets'):

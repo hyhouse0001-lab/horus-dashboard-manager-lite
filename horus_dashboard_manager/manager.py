@@ -2583,22 +2583,22 @@ AC_INSTANT_RELEASE = {'id':ac_instant_upgrade.RELEASE_ID, 'actions':('/ac-instan
 
 def page_idle_phase():
     try:
-        return page_idle_upgrade.phase(asset_bridge.resource, script_request, schlage_api, helper_command)
-    except (ValueError, OSError, KeyError, assets.AssetError, BridgeError):
-        try:        # while Home Assistant restarts or cannot be read, our release still guards the ones below it
-            return "recovery_required" if page_idle_upgrade.unfinished_or_live() else "waiting"
-        except (ValueError, OSError, KeyError, assets.AssetError):
-            return "recovery_required"
+        phase = page_idle_upgrade.phase(asset_bridge.resource, script_request, schlage_api, helper_command)
+        # Both are offered on the same file. An Instant AC journal that is still open comes first, also after a manual file change.
+        return 'waiting' if phase == 'new' and ac_instant_phase() in ('installed','recovery_required','superseded','unowned') else phase
+    except Exception as exc:        # never an error page: while Home Assistant cannot be read, our release still guards the ones below it
+        LOG.warning("Return to Home status unavailable: %s", type(exc).__name__)
+        return "recovery_required" if page_idle_guards() else "waiting"
 
 def page_idle_guards():
-    try:        # also while an unrelated asset transaction is pending
+    try:        # local files only; also while an unrelated asset transaction is pending
         return page_idle_upgrade.unfinished_or_live()
-    except (ValueError, OSError, KeyError, assets.AssetError):
+    except Exception:               # one of our journals exists but cannot be checked
         return True
 
 def page_idle_card():
     return ('<section class="card"><h3>Untouched pages return to Home</h3><p>'
-            'On the wall tablet, every page opened on top of Home closes after 30 seconds without a touch, exactly as its X does. '
+            'On the wall tablet, every dashboard page opened on top of Home closes after 30 seconds without a touch, exactly as its X does. '
             'Heru’s automatic crying pop-up stays up, and motion pop-ups on Home do not change. Phones and iPads are not affected. '
             'An unanswered question closes with its page and sends nothing. '
             'One dashboard file. No Home Assistant restart and no device command; the wall kiosk browser reloads once. '
@@ -2863,8 +2863,11 @@ def require_current_advanced_action(action):
         if ac_instant_phase() not in ('installed','recovery_required','superseded','unowned'):      # those refuse it below
             raise BridgeError('Untouched pages: this step is not available now')
     if (idle in ('installed','recovery_required') or page_idle_guards()) and (
-            action.endswith('-rollback') or action.startswith(('/ac-instant-','/standby-lock-','/ac-startup-','/ac-verified-'))):
+            action.endswith(('-apply','-rollback','-stage','-install','-resume','-complete'))):
+        # Every other release step, old or new. Sync, dashboard proposals and operational controls are not release steps.
         raise BridgeError('Restore the pages that stay open first')
+    if action == '/recover-assets' and page_idle_upgrade.own_pending():
+        raise BridgeError('Restore the pages that stay open first, with its own button')
     instant = ac_instant_phase()
     if action in ('/ac-instant-apply','/ac-instant-rollback'):
         allowed = ('new',) if action.endswith('-apply') else ('installed','recovery_required')

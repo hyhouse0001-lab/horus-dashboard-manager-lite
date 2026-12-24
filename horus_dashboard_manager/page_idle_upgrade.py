@@ -7,11 +7,11 @@ import asset_manager as assets
 import remote_upgrade
 import standby_lock_upgrade as prior
 
-REF = '6d3a935d540138643946ee2849ad3f003371536c'
+REF = '1754986647e0d51359e898e8a39db03ff835874f'
 RELEASE_ID = 'page-idle-1@' + REF
 OPERATION = 'page_idle'
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 552968,
-    'sha256': '7a300ead1f59d4e6e06a4d1deb23fc11f28044c22f272d1a1c1dd159a16fae38', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 553149,
+    'sha256': '602039740a167ac7ca95abfd54f774a21d2579fc12ccf3194785a6bd727c3e31', 'register': True}]}
 PRIOR = prior.ASSET['files'][0]
 
 
@@ -35,6 +35,10 @@ def unfinished_or_live():
     """Local files only: ours is in place or half way, so the releases below must not be touched."""
     item = ASSET['files'][0]
     return bool(journal('pending') or (journal('installed') and assets.hash_or_none(assets.read(item['path'])) == item['sha256']))
+
+
+def own_pending():
+    return bool(journal('pending'))
 
 
 def phase(resource, script, api, helper):
