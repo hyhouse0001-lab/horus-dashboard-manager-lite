@@ -22,8 +22,9 @@ class Release(unittest.TestCase):
         patch.object(u.assets, 'JOURNALS', root / 'journal').start()
         self.old, self.new = b'old startup', b'new instant controls'
         spec = lambda raw: {'path': 'horus-security-kiosk.js', 'size': len(raw), 'sha256': u.assets.digest(raw), 'register': True}
-        patch.object(u.prior, 'ASSET', {'ref': u.prior.REF, 'files': [spec(self.old)]}).start()
+        patch.object(u.standby, 'ASSET', {'ref': u.standby.REF, 'files': [spec(self.old)]}).start()
         patch.object(u, 'ASSET', {'ref': u.REF, 'files': [spec(self.new)]}).start()
+        self.real_ready = u.ready
         self.prereq = patch.object(u, 'ready', return_value=True).start()
         patch.object(u.prior, 'component', return_value=True).start()
         patch.object(u.prior.prior, 'scripts_are', return_value=True).start()
@@ -140,11 +141,20 @@ class Release(unittest.TestCase):
                             manager.require_current_advanced_action(action)
                 if phase in ('installed','recovery_required','superseded'):
                     with self.assertRaisesRegex(manager.BridgeError, 'Restore instant'):
-                        manager.require_current_advanced_action('/ac-startup-rollback')
+                        manager.require_current_advanced_action('/standby-lock-rollback')
                 if phase != 'waiting':
                     page = manager.advanced_install_markup()
                     self.assertEqual('action="ac-instant-apply"' in page, phase=='new')
                     self.assertEqual('action="ac-instant-rollback"' in page, phase in ('installed','recovery_required'))
+
+    def test_real_preflight_checks_local_backend_and_standby(self):
+        # Restore the real preflight for this test and mock only the external dependencies.
+        with patch.object(u, 'ready', self.real_ready), patch.object(u.standby, 'phase', return_value='installed'), patch.object(u.prior.prior, 'frigidaire', return_value=(True, 'local manifest')):
+            self.assertTrue(u.ready(self.resource, None, None, None))
+            with patch.object(u.prior, 'not_ready', return_value='not ready'):
+                self.assertFalse(u.ready(self.resource, None, None, None))
+            with patch.object(u.standby, 'phase', return_value='new'):
+                self.assertFalse(u.ready(self.resource, None, None, None))
 
     def test_pins(self):
         self.assertRegex(u.REF, '^[a-f0-9]{40}$')

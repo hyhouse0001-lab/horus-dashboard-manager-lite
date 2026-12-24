@@ -1,19 +1,21 @@
-"""Frontend-only AC instant controls successor. Exact startup asset, ready backend, explicit approval.
+"""Frontend-only AC instant controls successor. Exact centred standby asset, ready backend, explicit approval.
 The existing asset journal contains and verifies the actual prior bytes and resource registration.
 No Core restart, script change, component change or climate command is performed.
 """
 import asset_manager as assets
 import ac_startup_upgrade as prior
+import standby_lock_upgrade as standby
+import remote_upgrade
 
-REF = 'ec9045cabcb519f7b6ef0ab84182b25cfbed0181'
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 549141,
-    'sha256': '116579e00508a0d3626f226aef039711075e598b546a9ead803ee0ef1c3043cb', 'register': True}]}
+REF = '87abfe236a82aa43c2f04b3366e8a6ed9a6fa6fa'
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 549332,
+    'sha256': 'dbfec0857aab6ebb50cc9692d683c17a0ec85b210b4c51f48c0520a336a32f56', 'register': True}]}
 OPERATION = 'ac_instant_controls'
 RELEASE_ID = 'ac-instant-1@' + REF
 
 
 def predecessor(entry):
-    item = prior.ASSET['files'][0]
+    item = standby.ASSET['files'][0]
     return entry['before'] == item['sha256'] and assets.same(entry['old'], assets.desired(item))
 
 
@@ -34,14 +36,15 @@ def journal():
 
 
 def ready(resource, script, api, helper):
-    return (prior.phase(resource, script, api, helper) == 'installed'
+    return (standby.phase(resource, script, api, helper) == 'installed'
+            and prior.component(prior.FILES) and prior.prior.scripts_are(script, prior.prior.presets())
             and prior.prior.frigidaire()[0] and prior.not_ready(api) is None)
 
 
 def phase(resource, script, api, helper):
     name, status = journal()
     live = assets.hash_or_none(assets.read(ASSET['files'][0]['path']))
-    previous = prior.ASSET['files'][0]['sha256']
+    previous = standby.ASSET['files'][0]['sha256']
     ours = ASSET['files'][0]['sha256']
     if name:
         if live not in (previous, ours):
@@ -66,7 +69,7 @@ def phase(resource, script, api, helper):
 
 def apply(fetch, resource, script, api, helper, refresh):
     if phase(resource, script, api, helper) != 'new':
-        raise ValueError('Verify the exact installed AC startup release and ready component first')
+        raise ValueError('Verify the exact installed centred standby lock release and ready AC component first')
     entries = assets.plan(ASSET, resource)
     if not predecessor(entries[0]) or not ready(resource, script, api, helper):
         raise ValueError('AC controls predecessor changed before approval')
@@ -80,7 +83,7 @@ def apply(fetch, resource, script, api, helper, refresh):
     except Exception:
         assets.restore(name, resource)
         raise
-    return 'Instant AC controls installed and verified. No Core restart or AC command.' + prior.prior.prior.prior.reload_note(refresh)
+    return 'Instant AC controls installed and verified. No Core restart or AC command.' + remote_upgrade.reload_note(refresh)
 
 
 def restore(resource, refresh):
@@ -95,4 +98,4 @@ def restore(resource, refresh):
     assets.restore(name, resource)
     if not predecessor(assets.plan(ASSET, resource)[0]):
         raise ValueError('Previous AC startup frontend did not verify after rollback')
-    return 'Previous AC startup dashboard restored exactly. No Core restart.' + prior.prior.prior.prior.reload_note(refresh)
+    return 'Previous centred standby dashboard restored exactly. No Core restart.' + remote_upgrade.reload_note(refresh)

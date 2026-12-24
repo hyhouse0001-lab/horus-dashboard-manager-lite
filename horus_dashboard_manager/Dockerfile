@@ -9,6 +9,7 @@ COPY remote_refine_upgrade.py /remote_refine_upgrade.py
 COPY ac_verified_upgrade.py /ac_verified_upgrade.py
 COPY ac_verified_presets.py /ac_verified_presets.py
 COPY ac_startup_upgrade.py /ac_startup_upgrade.py
+COPY standby_lock_upgrade.py /standby_lock_upgrade.py
 COPY ac_instant_upgrade.py /ac_instant_upgrade.py
 COPY living_remote_presets.py /living_remote_presets.py
 COPY tv_power_presets.py /tv_power_presets.py
