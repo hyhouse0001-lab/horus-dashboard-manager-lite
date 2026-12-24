@@ -14,19 +14,19 @@ import ac_verified_upgrade as prior
 import asset_manager as assets
 import household_watchdogs_install as hw
 
-REF = '48c043736be7c8ae0c92164ba47781a96a14e47d'
+REF = '17587611849815a5e801764fd9a1f025fe54693e'
 RELEASE_ID = 'ac-startup-1@' + REF
 OPERATION = 'ac_startup'
 BACKUP = Path('/data/horus-ac-startup.json')
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 546617,
-    'sha256': '1d63ab4904e22ffddaa27d3cd3c35495e3ef238785f8703df8a1764f3ee2bada', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 546999,
+    'sha256': 'd71c5d7225581c52eefdcb5c2ccfb54b95182ff9484860fdd4167f779713df06', 'register': True}]}
 PRIOR = prior.ASSET['files'][0]
 VERSION = '1.1.0'
 SOURCE = 'home_assistant/custom_components/horus_ac_read/'
 # In the order they are replaced: what a restart in between would load first comes last.
 FILES = {'services.yaml': ('2b50e60e3ac96d26220ebfce14d5086b05fc9e21', 1199),
          'manifest.json': ('544e124e13cceb676668a9c622deed1b8ea5821b', 272),
-         '__init__.py': ('b4f10e4fa508e60f7be8724d88ca28974dc4ed62', 20172)}
+         '__init__.py': ('d36cbb2fc955d4e225f73f9e9348f1a36464a0c8', 20451)}
 
 
 def record():
