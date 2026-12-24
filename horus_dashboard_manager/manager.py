@@ -2694,6 +2694,17 @@ def advanced_install_markup():
     if startup in ('installed','recovery_required'):
         return ('<p class="muted">' + ('AC target sync installed and verified.' if startup == 'installed' else 'AC target sync needs recovery.')
                 + ' Restoring includes one Home Assistant restart.</p>' + form_button('/ac-startup-rollback','Restore the previous AC dashboard',danger=True))
+    if startup == 'waiting':
+        try:
+            blocker = ac_startup_upgrade.popupstate_blocker(asset_bridge.resource, script_request, schlage_api, helper_command)
+        except (ValueError, OSError, KeyError, assets.AssetError, BridgeError):
+            blocker = None
+        if blocker:
+            return '<p>AC target sync at power-on is waiting. ' + html.escape(blocker) + '</p>' + _legacy_advanced_install_markup()
+    return _legacy_advanced_install_markup()
+
+
+def _legacy_advanced_install_markup():
     verified = ac_verified_phase()
     if verified in ('new','blocked'):
         return (ac_verified_card(verified == 'new') + '<p class="muted">Simpler remote and kiosk dismissal installed and verified.</p>'

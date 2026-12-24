@@ -82,6 +82,23 @@ def bridge_dependencies(script, api, helper):
             and remote_refine.complete(script, api, helper))
 
 
+def popupstate_blocker(resource, script, api, helper):
+    """Explain why the known older dashboard does not yet qualify for the upgrade."""
+    entry = assets.plan(ASSET, resource)[0]
+    if entry['before'] != experience.PRIOR['sha256']:
+        return None
+    if assets.pending():
+        return 'An earlier dashboard transaction still needs recovery.'
+    if not predecessor(entry):
+        return 'The dashboard file is recognized, but its Lovelace resource registration does not match.'
+    record = prior.record() or {}
+    if record.get('status') != 'installed' or record.get('ref') != prior.REF or not component(prior.FILES):
+        return 'The verified AC setpoints installation record or component files do not match.'
+    if not bridge_dependencies(script, api, helper):
+        return 'A required AC or remote script, kiosk helper, or nursery automation could not be verified.'
+    return None
+
+
 def ours_live():
     return assets.hash_or_none(assets.read(PRIOR['path'])) == ASSET['files'][0]['sha256']
 

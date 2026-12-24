@@ -148,6 +148,7 @@ class Gates(Base):
         self.rows = [{'id': '1', **u.assets.desired(item)}]
         with patch.object(u.experience, 'PRIOR', item), patch.object(u, 'bridge_dependencies', return_value=False) as dependencies:
             self.assertEqual(self.phase(), 'waiting')
+            self.assertIn('could not be verified', u.popupstate_blocker(self.resource, self.script, self.api, None))
             dependencies.return_value = True
             self.assertEqual(self.phase(), 'new')
             self.install()
