@@ -24,10 +24,11 @@ class Release(unittest.TestCase):
         spec = lambda raw: {'path': 'horus-security-kiosk.js', 'size': len(raw), 'sha256': u.assets.digest(raw), 'register': True}
         patch.object(u.standby, 'ASSET', {'ref': u.standby.REF, 'files': [spec(self.old)]}).start()
         patch.object(u, 'ASSET', {'ref': u.REF, 'files': [spec(self.new)]}).start()
+        self.standby_journal = patch.object(u.standby, 'journal', return_value='b' * 32).start()
         self.real_ready = u.ready
         self.prereq = patch.object(u, 'ready', return_value=True).start()
         patch.object(u.prior, 'component', return_value=True).start()
-        patch.object(u.prior.prior, 'scripts_are', return_value=True).start()
+        patch.object(u.verified, 'scripts_are', return_value=True).start()
         patch.object(u.prior, 'not_ready', return_value=None).start()
         self.path = u.assets.path('horus-security-kiosk.js')
         u.assets.atomic(self.path, self.old)
@@ -149,12 +150,34 @@ class Release(unittest.TestCase):
 
     def test_real_preflight_checks_local_backend_and_standby(self):
         # Restore the real preflight for this test and mock only the external dependencies.
-        with patch.object(u, 'ready', self.real_ready), patch.object(u.standby, 'phase', return_value='installed'), patch.object(u.prior.prior, 'frigidaire', return_value=(True, 'local manifest')):
+        with patch.object(u, 'ready', self.real_ready), patch.object(u.standby, 'phase', return_value='installed'), patch.object(u.verified, 'frigidaire', return_value=(True, 'local manifest')):
             self.assertTrue(u.ready(self.resource, None, None, None))
             with patch.object(u.prior, 'not_ready', return_value='not ready'):
                 self.assertFalse(u.ready(self.resource, None, None, None))
             with patch.object(u.standby, 'phase', return_value='new'):
                 self.assertFalse(u.ready(self.resource, None, None, None))
+
+    def test_unowned_standby_does_not_hide_predecessor_recovery(self):
+        self.standby_journal.return_value = None
+        self.assertEqual(self.phase(), 'waiting')
+        with self.assertRaises(ValueError):
+            self.apply()
+
+    def test_backend_change_during_install_restores_exact_predecessor(self):
+        with patch.object(u.prior, 'not_ready', return_value='backend changed'):
+            with self.assertRaisesRegex(ValueError, 'backend changed'):
+                self.apply()
+        self.assertEqual((self.path.read_bytes(), self.rows), (self.old, self.before))
+
+    def test_no_older_or_generic_asset_writes_while_instant_active(self):
+        for state in ('installed', 'recovery_required', 'superseded'):
+            with patch.object(manager, 'ac_instant_phase', return_value=state):
+                for action in ('/apply', '/rollback', '/standby-lock-apply', '/standby-lock-rollback', '/remote-refine-apply', '/ac-startup-complete', '/reflex-stage'):
+                    with self.assertRaisesRegex(manager.BridgeError, 'Restore instant'):
+                        manager.require_current_advanced_action(action)
+                with patch.object(u.assets, 'pending', return_value=['a' * 32]), patch.object(u.assets, 'load', return_value={'entries':[{'item':u.ASSET['files'][0]}]}):
+                    with self.assertRaisesRegex(manager.BridgeError, 'own recovery'):
+                        manager.require_current_advanced_action('/recover-assets')
 
     def test_pins(self):
         self.assertRegex(u.REF, '^[a-f0-9]{40}$')

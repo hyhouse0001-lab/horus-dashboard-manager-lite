@@ -2746,7 +2746,7 @@ def advanced_install_markup():
         return ('<p class="muted">' + ('Instant AC controls installed and verified.' if instant == 'installed' else 'Instant AC controls needs recovery.')
                 + ' Restoring does not restart Home Assistant.</p>' + form_button('/ac-instant-rollback','Restore the centred standby dashboard',danger=True))
     if instant == 'superseded':
-        return '<p>Instant AC controls: the dashboard changed outside this release. Restore the matching asset before rolling back; no files will be overwritten.</p>'
+        return '<p>Instant AC controls: the dashboard changed outside this release. Restore the matching pinned asset and resource entry from a verified backup before rolling back; no files will be overwritten. If the journal is missing, use a full Home Assistant backup or contact the owner.</p>'
     lock = standby_lock_phase()
     if lock == 'new':
         return (standby_lock_card() + '<p class="muted">AC target sync installed and verified. Restoring includes one Home Assistant restart.</p>'
@@ -2818,8 +2818,14 @@ def require_current_advanced_action(action):
         if instant not in allowed:
             raise BridgeError('Instant AC controls: this step is not available now')
         return
-    if instant in ('installed','recovery_required','superseded') and (action.endswith('-rollback') or action.startswith(('/standby-lock-', '/ac-startup-', '/ac-verified-'))):
-        raise BridgeError('Restore instant AC controls first')
+    if instant in ('installed','recovery_required','superseded'):
+        if action in ('/apply','/rollback') or action.endswith(('-rollback','-apply','-stage')) or action.startswith(('/standby-lock-', '/ac-startup-', '/ac-verified-')):
+            raise BridgeError('Restore instant AC controls first')
+        if action == '/recover-assets':
+            # Generic recovery may recover an unrelated transaction, but not the owned kiosk asset.
+            if any(e.get('item', {}).get('path') == ac_instant_upgrade.ASSET['files'][0]['path']
+                   for name in assets.pending() for e in assets.load(name).get('entries', [])):
+                raise BridgeError('Restore instant AC controls first, using its own recovery button')
     lock = standby_lock_phase()
     if action in ('/standby-lock-apply','/standby-lock-rollback'):
         if lock not in (('new',) if action.endswith('-apply') else ('installed','recovery_required')):

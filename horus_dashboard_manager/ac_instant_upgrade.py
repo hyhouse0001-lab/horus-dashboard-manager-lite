@@ -4,6 +4,7 @@ No Core restart, script change, component change or climate command is performed
 """
 import asset_manager as assets
 import ac_startup_upgrade as prior
+import ac_verified_upgrade as verified
 import standby_lock_upgrade as standby
 import remote_upgrade
 
@@ -37,8 +38,8 @@ def journal():
 
 def ready(resource, script, api, helper):
     return (standby.phase(resource, script, api, helper) == 'installed'
-            and prior.component(prior.FILES) and prior.prior.scripts_are(script, prior.prior.presets())
-            and prior.prior.frigidaire()[0] and prior.not_ready(api) is None)
+            and prior.component(prior.FILES) and verified.scripts_are(script, verified.presets())
+            and verified.frigidaire()[0] and prior.not_ready(api) is None)
 
 
 def phase(resource, script, api, helper):
@@ -55,15 +56,15 @@ def phase(resource, script, api, helper):
             return 'recovery_required'
         assets.verify(ASSET, resource)
         # Check the still-required component and scripts without asking Frigidaire.
-        return 'installed' if (prior.component(prior.FILES) and prior.prior.scripts_are(script, prior.prior.presets())
+        return 'installed' if (prior.component(prior.FILES) and verified.scripts_are(script, verified.presets())
                                and prior.not_ready(api) is None) else 'recovery_required'
     if live == ours:
         return 'recovery_required'
     if live != previous or assets.pending():
         return 'waiting'
     entry = assets.plan(ASSET, resource)[0]
-    if not predecessor(entry):
-        return 'waiting'
+    if not predecessor(entry) or not standby.journal('installed'):
+        return 'waiting'   # a manually copied standby file is not an owned predecessor
     return 'new' if ready(resource, script, api, helper) else 'blocked'
 
 
@@ -77,7 +78,7 @@ def apply(fetch, resource, script, api, helper, refresh):
     name = assets.install(ASSET, assets.digest(assets.canonical(entries)), fetch, resource, {'operation': OPERATION})
     try:
         assets.verify(ASSET, resource)
-        if not prior.component(prior.FILES) or not prior.prior.scripts_are(script, prior.prior.presets()) or prior.not_ready(api):
+        if not prior.component(prior.FILES) or not verified.scripts_are(script, verified.presets()) or prior.not_ready(api):
             raise ValueError('Required AC backend changed during installation')
         assets.finish(name)
     except Exception:
