@@ -1510,7 +1510,52 @@ def review_representation(config):
     return walk(config)
 
 
+def removed_views(before, after):
+    """Pages of the live dashboard whose path no longer exists in the proposal.
+
+    A page counts only when its path identifies it: a non-empty string used once.
+    Anything else stays in the ordinary line-by-line diff.
+    """
+    old = [v for v in before.get("views", []) if isinstance(v, dict)]
+    paths = [v.get("path") for v in old]
+    kept = [v.get("path") for v in after.get("views", []) if isinstance(v, dict)]
+    return [v for v in old if isinstance(v.get("path"), str) and v["path"]
+            and paths.count(v["path"]) == 1 and v["path"] not in kept]
+
+
+def summarize_removed_views(before, after):
+    """Compact preview only: one fingerprinted entry for each page deleted as a whole.
+
+    Changed, added and moved content is never summarized, the size limit still applies,
+    and the unabridged diff keeps every line of a deleted page.
+    """
+    removed = {v["path"] for v in removed_views(before, after)}
+    if not removed:
+        return before
+
+    def entry(view):
+        if not isinstance(view, dict) or view.get("path") not in removed:
+            return view
+        size = len(canonical(view).encode("utf-8"))
+        return {"path": view["path"], "title": view.get("title", ""),
+                "whole_page_deleted": "SHA256 " + digest(view) + ", " + str(size) + " bytes"}
+    return {**before, "views": [entry(view) for view in before["views"]]}
+
+
+def removed_views_notice(before, after):
+    """Names every page the approval deletes, above the diff."""
+    views = removed_views(before, after)
+    if not views:
+        return ""
+    rows = "".join("<li>" + html.escape(str(v.get("title") or v["path"])) + " (" + html.escape(v["path"]) + ")</li>"
+                   for v in views)
+    return ('<div class="module alert"><h2>Pages this deletes: ' + str(len(views)) + '</h2><ul>' + rows +
+            '</ul><p>A backup is saved first. Restore previous dashboard brings them back.</p></div>')
+
+
 def compare_dashboard_configs(before, after, compact=True):
+    if compact:
+        before = summarize_removed_views(before, after)
     old = review_representation(before) if compact else before
     new = review_representation(after) if compact else after
     prior = json.dumps(old, ensure_ascii=False, indent=2, sort_keys=True).splitlines()
@@ -3270,6 +3315,7 @@ class Handler(BaseHTTPRequestHandler):
                     content = ('<p><strong>Change:</strong> ' + html.escape(proposed["summary"]) + '</p>' + restart_notice +
                                '<p>Current views: ' + str(len(live["views"])) +
                                ' | Proposed views: ' + str(len(proposed["config"]["views"])) + '</p>'
+                               + removed_views_notice(live, proposed["config"]) +
                                '<details><summary>Review changes (embedded graphics summarized by SHA-256)</summary><pre>' +
                                html.escape(display_diff) + '</pre></details>' +
                                '<p class="muted">SVG graphics are summarized here for readability. '

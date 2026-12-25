@@ -273,7 +273,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.87", manifest)
+        self.assertIn("version: 0.3.88", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
@@ -585,6 +585,39 @@ class PreviewDiffTests(unittest.TestCase):
         self.assertIn("HOME", compact)
         self.assertNotEqual(manager.review_representation(before),
                             manager.review_representation(after))
+
+
+    def test_whole_deleted_pages_are_summarized_only_in_the_compact_preview(self):
+        page = lambda path, n: {"path": path, "title": path.title(), "cards": [{"type": "markdown", "content": "row %d" % i} for i in range(n)]}
+        before = {"title": "T", "views": [page("home", 3), page("old", 9000), page("last", 2)]}
+        saved = json.loads(json.dumps(before))
+        after = {"title": "T", "views": [page("home", 3), page("last", 2)]}
+        compact = manager.compare_dashboard_configs(before, after)
+        exact = manager.compare_dashboard_configs(before, after, compact=False)
+        self.assertLess(len(compact), 2000)
+        self.assertIn("whole_page_deleted", compact)
+        self.assertIn(manager.digest(page("old", 9000)), compact)
+        self.assertIn("row 8999", exact)
+        self.assertNotIn("whole_page_deleted", exact)
+        self.assertEqual(before, saved)
+        notice = manager.removed_views_notice(before, after)
+        self.assertIn("Pages this deletes: 1", notice)
+        self.assertIn("(old)", notice)
+        self.assertEqual(manager.removed_views_notice(before, before), "")
+
+    def test_changes_beside_a_deleted_page_and_ambiguous_paths_stay_fully_visible(self):
+        before = {"views": [{"path": "home", "cards": [{"content": "before"}]}, {"path": "old", "cards": []},
+                            {"cards": [{"content": "nameless"}]}, {"path": "twin", "cards": [{"content": "twin one"}]},
+                            {"path": "twin", "cards": [{"content": "twin two"}]}]}
+        after = {"views": [{"path": "home", "cards": [{"content": "after"}]}, {"path": "new", "cards": [{"content": "added"}]}]}
+        compact = manager.compare_dashboard_configs(before, after)
+        for text in ("before", "after", "added", "nameless", "twin one", "twin two"):
+            self.assertIn(text, compact)
+        self.assertEqual([v["path"] for v in manager.removed_views(before, after)], ["old"])
+
+    def test_deleted_page_names_are_escaped(self):
+        before = {"views": [{"path": "a<b", "title": "<script>x</script>"}, {"path": "home"}]}
+        self.assertNotIn("<script>", manager.removed_views_notice(before, {"views": [{"path": "home"}]}))
 
 
 class ACControlsTests(unittest.TestCase):
