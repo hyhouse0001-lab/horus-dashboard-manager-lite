@@ -273,7 +273,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.88", manifest)
+        self.assertIn("version: 0.3.89", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
@@ -872,7 +872,7 @@ class MobileRestartTests(unittest.TestCase):
         import inspect
         self.assertNotIn("homeassistant/" + "restart", inspect.getsource(manager.apply_proposal))
         self.assertNotIn("homeassistant/" + "restart", inspect.getsource(manager.refresh_kiosk_after_apply))
-        apply_route = source.split('elif route.path == "/apply":', 1)[1].split("            LOG.info", 1)[0]
+        apply_route = source.split("    def approve_update(self, data):", 1)[1].split("    def do_GET", 1)[0]
         self.assertNotIn("validate_and_restart_eye", apply_route)
         self.assertEqual(source.count('post("services/homeassistant/restart")'), 1)
         self.assertEqual(source.count("status = status + \" \" + validate_and_restart_eye()"), 7)
@@ -897,4 +897,4 @@ class MobileRestartTests(unittest.TestCase):
         self.assertIn("illuminated_standby_tv.unstage()", standby_route)
         self.assertFalse(hasattr(manager, "request_mobile_core_" + "restart"))
         self.assertIn("Core stays running", source)
-        self.assertIn("if refresh_kiosk_after_apply():", source)
+        self.assertIn("refreshed = refresh_kiosk_after_apply()", source)
