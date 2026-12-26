@@ -90,10 +90,10 @@ def ago(stamp, now=None):
 
 
 def home(status, csrf, artwork):
-    checking = status is None
-    if checking:
+    if status is None:
         status = state("wait", "Checking…", "This takes a few seconds.")
-    return (('<meta http-equiv="refresh" content="3">' if checking else '') + '<p class="lead">' + LEAD + '</p>' + status +
+    waiting = 'class="module state wait"' in status
+    return (('<meta http-equiv="refresh" content="4">' if waiting else '') + '<p class="lead">' + LEAD + '</p>' + status +
             '<p class="ask"><strong>Something wrong?</strong></p><div class="rows">' +
             form_row("kiosk-reload", csrf, "reload", "The wall tablet is frozen", "Reload it") +
             link_row("undo", "undo", "The dashboard looks wrong", "Go back to the last version") +

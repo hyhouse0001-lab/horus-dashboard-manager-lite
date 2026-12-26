@@ -26,5 +26,5 @@ def stage(apply_sports,root=Path("/homeassistant"),nanit_backup=nanit.BACKUP,gal
     for mod,backup in ((nanit,nanit_backup),(gallery,gallery_backup)):
         try: results.append(_stage(mod,root,Path(backup)))
         except Exception as exc:
-            raise ValueError("Sports may be applied; native staging stopped at "+mod.DOMAIN+". No Core restart. Review Operational Controls. "+str(exc)) from exc
+            raise ValueError("Sports may be applied; native staging stopped at "+mod.DOMAIN+". No Core restart. Review Finished projects. "+str(exc)) from exc
     return " ".join(results)+" Validate Core and restart once when safe."

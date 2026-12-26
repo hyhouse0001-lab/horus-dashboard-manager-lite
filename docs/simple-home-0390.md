@@ -6,7 +6,7 @@ The first screen had seven equal buttons with technical names, and a second page
 - **Something wrong?** Reload the wall tablet, go back to the last version, check the connection. Going back opens a page that says what it undoes and asks once.
 - **Reload** is new. It is the reload that already follows every update (`refresh_kiosk_after_apply`), at most once in 20 seconds. It changes nothing in Home Assistant.
 - **Technical tools:** updates, automatic checks (with their state and only the button that changes it), cameras, artwork. **Finished projects** keeps every older install and restore step, unchanged.
-- The status is read in the background and kept for 10 seconds; the page never waits longer than about 3 seconds. The full check of older system releases (about 25 seconds) runs at start and after each action instead of when the page opens.
+- The status is read in the background and kept for 10 seconds; the page never waits longer than about 3 seconds. The full check of older system releases (about 25 seconds) runs at start, after each action and again later, instead of when the page opens. Its answer counts only if Home Assistant was reachable before and after.
 
 Unchanged: every POST route and its guard, the form token, backups, hash checks, verification, restore and limits. No dashboard file, component, script or Home Assistant restart.
 

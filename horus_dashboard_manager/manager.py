@@ -1918,7 +1918,7 @@ def manual_gallery_card():
     if manual_gallery_phase() != "new" or not manual_gallery_prerequisite():
         return '<section class="card"><h3>The Fuller Collection &amp; Nanit motion</h3><p>Verify exact GUARDIAN predecessor or recover assets.</p></section>'
     return ('<section class="card"><h3>The Fuller Collection &amp; Nanit motion</h3><p>Manual artwork, interpretive placards, individual motion report support. '
-            'Activate the native motion observer separately in Operational Controls. No Core restart for frontend.</p><div class="actions">'
+            'Activate the native motion observer separately in Finished projects. No Core restart for frontend.</p><div class="actions">'
             + form_button("/manual-gallery-apply", "Approve & Apply") + '</div></section>')
 
 def manual_gallery_applied():
@@ -2015,7 +2015,7 @@ def veritas_applicable():
 def veritas_card():
     if veritas_phase() == "recovery_required":
         return ('<section class="card"><h3>PROJECT VERITAS — recovery required</h3><p>The installed files do not match the pinned VERITAS '
-                'release or its predecessor. No changes will be made automatically; review the add-on log and use Operational controls.</p></section>')
+                'release or its predecessor. No changes will be made automatically; review the add-on log and use Technical tools.</p></section>')
     return ('<section class="card"><h3>PROJECT VERITAS — verified background activity</h3><p>A persistent 30-day ledger that confirms what actually '
             'appeared as the Home background: independent provider records (Blink cloud clip history, Nanit cloud events, Reolink recordings when '
             'available), Home Assistant receipt, the HORUS decision with its exact reason, and each device\'s first advancing video frame. Hourly '
@@ -3079,13 +3079,55 @@ ADVANCED = {"state": None}      # pending, complete or empty; None while it is n
 ADVANCED_CHECK = threading.Event()
 
 
-def advanced_worker(retry=60):
-    """The full check of older system releases takes about 25 seconds, so it runs once at start and after each action."""
+def advanced_worker():
+    """The full check of older system releases takes about 25 seconds, so it does not run when a page opens.
+
+    It runs at start, after each action, and again later. While Home Assistant is away the releases protect
+    themselves by answering "recovery required", so an answer counts only if Home Assistant was there before and after.
+    """
+    failures = 0
     while True:
         ADVANCED_CHECK.clear()
-        result = advanced_release_state()
-        ADVANCED["state"] = result if result in ("pending", "complete", "empty") else None
-        ADVANCED_CHECK.wait(None if ADVANCED["state"] else retry)
+        result = advanced_release_state() if home_assistant_answers() else None
+        if result not in ("pending", "complete", "empty") or not home_assistant_answers():
+            result = None
+        failures = 0 if result else failures + 1
+        if ADVANCED_CHECK.is_set():
+            continue            # something was pressed meanwhile
+        if ADVANCED["state"] != result:
+            ADVANCED["state"] = result
+            HOME.changed()
+        # A staged release can finish by itself, so "pending" is looked at again soon.
+        ADVANCED_CHECK.wait({"pending": 300, None: min(900, 60 * 2 ** min(failures - 1, 4))}.get(result, 21600))
+
+
+def home_assistant_answers():
+    try:
+        read_dashboard()
+        return True
+    except Exception:
+        return False
+
+
+def another_step_runs():
+    if APPLYING.locked() or not LOCK.acquire(blocking=False):
+        return True
+    LOCK.release()
+    return False
+
+
+def interrupted_state():
+    """Only a dashboard update can be put back from here. A system update has its own button on its own page."""
+    ids = assets.pending()
+    try:
+        ours = len(ids) == 1 and isinstance(assets.load(ids[0]).get("context", {}).get("backup"), str)
+    except Exception:
+        ours = False
+    if ours:
+        return simple_home.state("alert", "An update was interrupted", "Horus can put the last working version back.",
+                                 form_button("/recover-assets", "Put it back"))
+    return simple_home.state("alert", "A system update was interrupted", "The next page can put the last working version back.",
+                             simple_home.link("advanced", "See what to do", gold=True))
 
 
 def dashboard_is_synced(live):
@@ -3095,18 +3137,18 @@ def dashboard_is_synced(live):
 
 def home_status():
     """One sentence about now and at most one button. Reads only."""
-    if APPLYING.locked():
-        return simple_home.state("wait", "Horus is working", "An update is being applied. Open this page again in a minute.")
+    if another_step_runs():
+        return simple_home.state("wait", "Horus is working", "A step is still running. This page updates by itself.")
     if assets.pending():
-        return simple_home.state("alert", "An update was interrupted", "Horus can put the last working version back.",
-                                 form_button("/recover-assets", "Put it back"))
+        return interrupted_state()
     try:
         live = read_dashboard()
     except Exception:
+        ADVANCED["state"] = None
         return simple_home.state("alert", "Can't reach Home Assistant", "It may be restarting. Wait a minute, then check again.",
                                  simple_home.link("test", "Check again"))
     if ADVANCED["state"] == "pending":
-        return simple_home.state("update", "A system update needs you", "The next page says what it does and if anything restarts.",
+        return simple_home.state("update", "A system update needs you", "The next page says what it is and if anything restarts.",
                                  simple_home.link("advanced", "See what it is", gold=True))
     state = state_read()
     when = "" if state.get("rolled_back") else simple_home.ago(state.get("applied_at_utc"))
@@ -3116,29 +3158,24 @@ def home_status():
         github_token()
     except BridgeError:
         return simple_home.state("good", working, "Updates are off. To turn them on, add the GitHub token in this app's Configuration tab.")
-    none = simple_home.state("good", working, last + ("No updates waiting." if ADVANCED["state"] else "Still checking for updates."))
     try:
-        proposal, sha = load_proposal()
-        if already_applied(proposal, sha, live):
-            return none
-        require_fresh(proposal, live)
-        asset_bridge.prepare(proposal, live)
-    except (NothingWaiting, asset_bridge.AlreadyInstalled):
-        return none
-    except DashboardMoved:
         try:
-            if dashboard_is_synced(live):
-                return none
-        except Exception:
-            return none
-        return simple_home.state("good", working, "It changed since Horus last saved a copy. Save one so the next update fits.",
-                                 form_button("/sync", "Save a copy"))
+            proposal, sha = load_proposal()
+            if not already_applied(proposal, sha, live):
+                require_fresh(proposal, live)
+                asset_bridge.prepare(proposal, live)
+                return simple_home.state("update", "An update is ready", proposal["summary"], simple_home.link("preview", "See what's new", gold=True))
+        except (NothingWaiting, DashboardMoved, asset_bridge.AlreadyInstalled):
+            pass
+        if not dashboard_is_synced(live):
+            return simple_home.state("good", working, "It changed since Horus last saved a copy. Save one so the next update fits.",
+                                     form_button("/sync", "Save a copy"))
     except MissingControls:
         return simple_home.state("update", "An update is ready", "It needs a few controls installed first. The next page does that.",
                                  simple_home.link("preview", "See what's new", gold=True))
     except Exception:
         return simple_home.state("good", working, last + "Horus could not check for updates just now.")
-    return simple_home.state("update", "An update is ready", proposal["summary"], simple_home.link("preview", "See what's new", gold=True))
+    return simple_home.state("good", working, last + ("No updates waiting." if ADVANCED["state"] else "Still checking for updates."))
 
 
 HOME = simple_home.Status(lambda: home_status())
@@ -3228,9 +3265,11 @@ class Handler(BaseHTTPRequestHandler):
         back = action_link("./", "Back to Horus", secondary=True)
         def nothing(text):
             self.show(200, "Go back", simple_home.state("wait", "Nothing to undo", text) + '<div class="actions">' + back + '</div>')
+        if another_step_runs():
+            return self.show(200, "Go back", simple_home.state("wait", "Horus is working", "A step is still running. Try again in a minute.")
+                             + '<div class="actions">' + back + '</div>')
         if assets.pending():
-            return self.show(200, "Go back", simple_home.state("alert", "An update was interrupted", "Finish that first. Horus can put the last working version back.",
-                             form_button("/recover-assets", "Put it back")) + '<div class="actions">' + back + '</div>')
+            return self.show(200, "Go back", interrupted_state() + '<div class="actions">' + back + '</div>')
         state = state_read()
         if not state.get("backup") or state.get("rolled_back"):
             return nothing("The dashboard is already on the last saved version.")
@@ -3241,6 +3280,16 @@ class Handler(BaseHTTPRequestHandler):
                              + '<div class="actions">' + back + '</div>')
         if digest(live) != state.get("after_sha256"):
             return nothing("The dashboard was changed by hand after the last update, so Horus will not overwrite it.")
+        try:            # the same conditions as the button itself, so it is never offered in vain
+            require_current_advanced_action("/rollback")
+            with open(os.path.join(BACKUPS_DIR, os.path.basename(str(state["backup"]))), encoding="utf-8") as handle:
+                if digest(json.load(handle)) != state.get("before_sha256"):
+                    raise BridgeError("Backup hash verification failed")
+            if state.get("asset_backup"):
+                assets.check_restore(state["asset_backup"], asset_bridge.resource)
+        except Exception as exc:
+            LOG.warning("Going back is not available: %s", type(exc).__name__)
+            return nothing("Horus itself changed after that update, or the saved version cannot be used. See Technical tools, Updates, System updates.")
         when = simple_home.ago(state.get("applied_at_utc"))
         self.show(200, "Go back", simple_home.state("alert", "Go back to the last version?", "This undoes the update from " + (when or "last time") + ". "
                   "Your devices and settings stay as they are.")
@@ -3253,7 +3302,7 @@ class Handler(BaseHTTPRequestHandler):
         later = "<p>Still frozen after a minute? Check that it is plugged in and on Wi-Fi, then hold its power button to restart it.</p>"
         sent = simple_home.state("good", "Reload sent", "The wall tablet should be back in about 10 seconds.") + later + back
         if not RELOADING.acquire(blocking=False):
-            return self.show(200, "Wall tablet", sent)
+            return self.show(200, "Wall tablet", simple_home.state("wait", "Already reloading", "Give the wall tablet about 10 seconds.") + later + back)
         try:
             if RELOADED["at"] is not None and time.monotonic() - RELOADED["at"] < 20:
                 return self.show(200, "Wall tablet", sent)
@@ -3268,8 +3317,10 @@ class Handler(BaseHTTPRequestHandler):
             LOG.info("Wall tablet reload requested: %s", "accepted" if accepted else "not accepted")
         finally:
             RELOADING.release()
-        self.show(200 if accepted else 503, "Wall tablet", sent if accepted else
-                  simple_home.state("alert", "The tablet did not answer", "It may be off or not on Wi-Fi.") + later + back)
+        if accepted:
+            return self.show(200, "Wall tablet", sent)
+        self.show(503, "Wall tablet", (simple_home.state("alert", "The tablet did not answer", "It may be off or not on Wi-Fi.") + later
+                  if home_assistant_answers() else simple_home.state("alert", "Can't reach Home Assistant", "It may be restarting. Wait a minute, then try again.")) + back)
 
     def approve_update(self, data):
         """One approval, one run. A second tap never starts, queues or repeats it."""
@@ -3549,7 +3600,8 @@ class Handler(BaseHTTPRequestHandler):
                                 html.escape(failure) + '</p></div>' if failure else '') +
                                simple_home.state("update", "What changes", proposed["summary"])
                                + removed_views_notice(live, proposed["config"]) +
-                               '<p>A copy of the current version is saved first. The wall tablet reloads; Home Assistant does not restart.</p>'
+                               '<p>A copy of the current version is saved first. The wall tablet reloads; Home Assistant does not restart.</p>' +
+                               ('<p>It also installs dashboard code, listed under Technical details. Approve it only if you asked for this update.</p>' if asset_text else '') +
                                '<div class="actions">' + form_button("/apply", "Approve & Apply", extra) + action_link("./", "Not now", secondary=True) + '</div>' +
                                '<details><summary>Technical details</summary><div style="padding:0 18px 12px"><p>Current pages: ' + str(len(live["views"])) +
                                ' | After the update: ' + str(len(proposed["config"]["views"])) + '</p>' + asset_display +

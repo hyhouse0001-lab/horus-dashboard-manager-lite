@@ -51,14 +51,43 @@ class Screen(base.OneTap):
         self.proposal = None
         with patch.dict(manager.ADVANCED, state=None): self.assertIn("Still checking for updates.", self.home())
         manager.HOME.changed()
-        with patch.object(manager.assets, "pending", return_value=["a"]): text = self.home()
-        self.assertIn("An update was interrupted", text); self.assertIn('action="recover-assets"', text); self.assertNotIn("is working", text)
+        for context, title, button in (({"backup": "x.json"}, "An update was interrupted", 'action="recover-assets"'), ({"operation": "x"}, "A system update was interrupted", 'href="advanced"')):
+            with patch.object(manager.assets, "pending", return_value=["a"]), patch.object(manager.assets, "load", return_value={"context": context}):
+                for text in (self.home(), self.undo()):
+                    self.assertIn(title, text); self.assertIn(button, text); self.assertNotIn("dashboard is working", text)
+                    self.assertEqual('action="recover-assets"' in text, "backup" in context)
+            manager.HOME.changed()
         manager.HOME.changed()
         with patch.object(manager, "read_dashboard", side_effect=manager.BridgeError("down")): text = self.home()
         self.assertIn("reach Home Assistant", text); self.assertNotIn("is working", text)
         manager.HOME.changed()
         with patch.object(manager, "load_proposal", side_effect=manager.BridgeError("GitHub is unreachable")): text = self.home()
         self.assertIn("could not check for updates", text); self.assertNotIn("No updates waiting", text)
+
+    def test_a_running_step_is_not_called_interrupted(self):
+        busy, done = threading.Event(), threading.Event()
+        def step():
+            with manager.LOCK: busy.set(); done.wait(10)
+        t = threading.Thread(target=step); t.start(); busy.wait(5)
+        try:
+            with patch.object(manager.assets, "pending", return_value=["a"]):
+                for text in (self.home(), self.undo()):
+                    self.assertIn("Horus is working", text); self.assertNotIn("interrupted", text); self.assertNotIn("recover-assets", text)
+            self.assertIn('http-equiv="refresh"', self.home())
+        finally: done.set(); t.join()
+
+    def test_a_copy_that_failed_after_an_update_is_offered(self):
+        def fail(*a): raise manager.BridgeError("GitHub is unreachable")
+        with patch.object(manager, "github_put", fail): text = self.tap()[1]
+        self.assertIn("The first page will offer it", text); self.synced = False
+        self.assertIn('action="sync"', self.home())
+        self.proposal = None; manager.HOME.changed(); self.assertIn('action="sync"', self.home())
+
+    def test_going_back_is_not_offered_when_it_would_be_refused(self):
+        self.tap()
+        with patch.object(manager, "ac_instant_phase", return_value="installed"): self.assertNotIn('action="rollback"', self.undo())
+        for name in os.listdir(manager.BACKUPS_DIR): open(os.path.join(manager.BACKUPS_DIR, name), "w").close()
+        self.assertNotIn('action="rollback"', self.undo())
 
     def test_a_changed_dashboard_asks_for_a_copy_once(self):
         self.live["views"][0]["cards"][0]["content"] = "by hand"; self.synced = False
@@ -88,7 +117,9 @@ class Screen(base.OneTap):
         self.assertEqual((len(self.reloads), self.saves, self.live), (1, [], self.before))
         manager.RELOADED["at"] = None; self.accept = False
         status, text = self.post("/kiosk-reload"); self.assertEqual(status, 503); self.assertIn("did not answer", text)
-        self.assertEqual(self.request("POST", "/kiosk-reload", csrf="wrong")[0], 409); self.assertEqual(len(self.reloads), 2)
+        with patch.object(manager, "read_dashboard", side_effect=manager.BridgeError("down")): text = self.post("/kiosk-reload")[1]
+        self.assertIn("reach Home Assistant", text); self.assertNotIn("Wi-Fi", text)
+        self.assertEqual(self.request("POST", "/kiosk-reload", csrf="wrong")[0], 409); self.assertEqual(len(self.reloads), 3)
 
     def test_going_back_explains_asks_once_and_works(self):
         self.assertIn("Nothing to undo", self.undo())
@@ -126,17 +157,38 @@ class Parts(unittest.TestCase):
     def test_text_is_escaped(self):
         self.assertNotIn("<b>x", simple_home.state("good", "<b>x", "<b>x"))
 
-    def test_system_updates_are_checked_at_start_and_after_actions(self):
-        seen = []
+    def worker(self, steps, pressed=()):
+        """steps: (Home Assistant answers before, result, answers after). Returns the stored state and the wait after each check."""
         class Stop(BaseException): pass
-        def check():
-            seen.append(1)
-            if len(seen) == 1: manager.ADVANCED_CHECK.set(); return "unverified"
-            if len(seen) == 2: manager.ADVANCED_CHECK.set(); return "pending"
-            raise Stop
-        with patch.object(manager, "advanced_release_state", check), patch.dict(manager.ADVANCED, state=None):
+        seen, answers = [], [x for up, _, after in steps for x in ((up, after) if up else (up, up))]
+        results = iter([result for up, result, _ in steps if up])
+        class Event:
+            checks = 0; flag = False
+            def clear(self): self.flag = False
+            def set(self): self.flag = True
+            def is_set(self): Event.checks += 1; return Event.checks - 1 in pressed
+            def wait(self, seconds):
+                seen.append((manager.ADVANCED["state"], seconds))
+                if len(seen) + len(pressed) == len(steps): raise Stop
+        def answers_now():
+            return answers.pop(0)
+        with patch.object(manager, "advanced_release_state", lambda: next(results)), patch.object(manager, "home_assistant_answers", answers_now), \
+             patch.object(manager, "ADVANCED_CHECK", Event()), patch.dict(manager.ADVANCED, state=None):
             with self.assertRaises(Stop): manager.advanced_worker()
-            self.assertEqual(manager.ADVANCED["state"], "pending")
+        return seen
+
+    def test_an_answer_counts_only_while_home_assistant_is_there(self):
+        # down, lost during the check, back: the false "pending" is never stored, and it looks again by itself
+        seen = self.worker([(True, "pending", False), (True, "complete", True)])
+        self.assertEqual(seen, [(None, 60), ("complete", 21600)])
+
+    def test_pending_is_looked_at_again_and_failures_back_off(self):
+        self.assertEqual(self.worker([(True, "pending", True), (True, "complete", True)]), [("pending", 300), ("complete", 21600)])
+        waits = [w for _, w in self.worker([(True, "unverified", True)] * 7)]
+        self.assertEqual(waits, [60, 120, 240, 480, 900, 900, 900])
+
+    def test_an_action_during_the_check_starts_it_again(self):
+        self.assertEqual(self.worker([(True, "pending", True), (True, "complete", True)], pressed=(0,)), [("complete", 21600)])
 
 
 if __name__ == "__main__":
