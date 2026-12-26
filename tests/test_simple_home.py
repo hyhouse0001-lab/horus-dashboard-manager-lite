@@ -64,6 +64,12 @@ class Screen(base.OneTap):
         with patch.object(manager, "load_proposal", side_effect=manager.BridgeError("GitHub is unreachable")): text = self.home()
         self.assertIn("could not check for updates", text); self.assertNotIn("No updates waiting", text)
 
+    def test_opening_it_during_an_outage_leaves_nothing_behind(self):
+        self.proposal = None; self.assertIn("No updates waiting.", self.home()); manager.HOME.changed()
+        with patch.object(manager, "read_dashboard", side_effect=manager.BridgeError("down")): self.assertIn("reach Home Assistant", self.home())
+        manager.HOME.changed(); text = self.home()
+        self.assertIn("No updates waiting.", text); self.assertNotIn("Still checking", text)
+
     def test_a_running_step_is_not_called_interrupted(self):
         busy, done = threading.Event(), threading.Event()
         def step():

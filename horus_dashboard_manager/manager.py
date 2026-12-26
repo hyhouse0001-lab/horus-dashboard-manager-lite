@@ -3126,7 +3126,7 @@ def interrupted_state():
     if ours:
         return simple_home.state("alert", "An update was interrupted", "Horus can put the last working version back.",
                                  form_button("/recover-assets", "Put it back"))
-    return simple_home.state("alert", "A system update was interrupted", "The next page can put the last working version back.",
+    return simple_home.state("alert", "A system update was interrupted", "The next page says what to do.",
                              simple_home.link("advanced", "See what to do", gold=True))
 
 
@@ -3144,7 +3144,6 @@ def home_status():
     try:
         live = read_dashboard()
     except Exception:
-        ADVANCED["state"] = None
         return simple_home.state("alert", "Can't reach Home Assistant", "It may be restarting. Wait a minute, then check again.",
                                  simple_home.link("test", "Check again"))
     if ADVANCED["state"] == "pending":
