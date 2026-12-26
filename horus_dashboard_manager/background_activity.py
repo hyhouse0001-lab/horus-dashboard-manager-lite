@@ -188,7 +188,7 @@ def render(summary, history, reconciliation, win, cam, client, csrf_form):
         out += "</table>"
     exp = "background-export_%s_%s_%s" % (win, cam or "all", client or "all")
     out += ('<div class="actions" style="margin-top:14px">' + _link(exp + ".json", "Export JSON") + _link(exp + ".csv", "Export CSV")
-            + _link("operational", "Operational controls") + "</div></div>")
+            + _link("operational", "Technical tools") + "</div></div>")
     return out
 
 

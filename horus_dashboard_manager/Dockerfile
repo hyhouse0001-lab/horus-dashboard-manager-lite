@@ -81,6 +81,7 @@ COPY illuminated_early_progress.py /illuminated_early_progress.py
 COPY illuminated_mystery.py /illuminated_mystery.py
 COPY asset_manager.py /asset_manager.py
 COPY asset_bridge.py /asset_bridge.py
+COPY simple_home.py /simple_home.py
 COPY gallery_import.py /gallery_import.py
 COPY manual_gallery.py /manual_gallery.py
 COPY gallery_curator.py /gallery_curator.py

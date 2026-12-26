@@ -138,7 +138,7 @@ class OneTap(unittest.TestCase):
         _, text, headers = self.request("GET", "/preview"); policy = headers["Content-Security-Policy"]
         nonce = text.split('<script nonce="', 1)[1].split('"', 1)[0]
         self.assertIn("script-src 'nonce-" + nonce + "';", policy); self.assertIn("form-action 'self'", policy)
-        self.assertIn("a.control[href=preview]", text)        # never the export or other links, which may not leave the page
+        self.assertIn("[href=preview]", text); self.assertNotIn("background-export", text)     # export links may not leave the page
         self.assertEqual(text.count("<script"), 1); self.assertNotIn(nonce, self.request("GET", "/preview")[1])
 
 
