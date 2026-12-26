@@ -395,14 +395,22 @@ def require_fresh(proposal, live):
 def already_applied(proposal, sha, live):
     """This exact proposal was applied and not restored since.
 
-    It may be offered again only when the dashboard is back on the version it was prepared for, for
-    example after a manual restore in Home Assistant.
+    It may be offered again when the dashboard is back on the version it was prepared for, or when its
+    files are no longer installed, for example after a restore in Home Assistant. An interrupted update
+    is never "applied": the ordinary checks then ask for recovery.
     """
     state = state_read()
-    if state.get("proposal_sha") != sha or state.get("rolled_back"):
+    if state.get("proposal_sha") != sha or state.get("rolled_back") or assets.pending():
         return False
     current = digest(live)
-    return current == state.get("after_sha256") or current != proposal["base_sha256"]
+    if current != state.get("after_sha256"):
+        return current != proposal["base_sha256"]
+    if proposal.get("assets"):
+        try:
+            assets.verify(proposal["assets"], asset_bridge.resource)
+        except assets.AssetError:
+            return False
+    return True
 
 
 def backup(config):
@@ -1587,7 +1595,7 @@ def compare_dashboard_configs(before, after, compact=True):
 
 
 def page(title, content):
-    # Zero-JavaScript, CSP-compatible Home Assistant ingress interface.
+    # CSP-compatible Home Assistant ingress interface. The only script is ONE_TAP, nonce-locked by Handler.show.
     style = """*{box-sizing:border-box}
     :root{color-scheme:dark;--iron:#000;--batten:#eee9e1;--limestone:#b9afa0;
     --slate:#9a9084;--lantern:#f3b55c;--boxwood:#9dbb97;--signal:#ff927c;
@@ -3066,6 +3074,7 @@ def require_current_advanced_action(action):
         raise BridgeError("This project is archived in GitHub. Reopen the manager for the current release.")
 
 
+LAST_FAILURE = {}   # why the last approval stopped, by proposal; shown in Preview, also when its own page was lost
 LOCK_WAIT = 10      # seconds a page waits for another step before it says so
 # First tap: the button says "Working…" and later taps on it do nothing. It recovers after a lost connection
 # or a return with the Back button; repeating is safe, because the server never runs one approval twice.
@@ -3076,7 +3085,7 @@ ONE_TAP = ("(()=>{const all=[];"
            "el.removeAttribute('aria-busy');el.style.opacity='';};"
            "addEventListener('submit',e=>{const b=e.target.querySelector('button[type=submit]');"
            "if(b&&!busy(b,'Working\u2026'))e.preventDefault();});"
-           "addEventListener('click',e=>{const a=e.target.closest('a.control');"
+           "addEventListener('click',e=>{const a=e.target.closest('a.control[href=preview]');"
            "if(a&&!e.defaultPrevented&&!busy(a,'Opening\u2026'))e.preventDefault();});"
            "addEventListener('pageshow',e=>{if(e.persisted)all.splice(0).forEach(free);});})()")
 
@@ -3116,14 +3125,14 @@ class Handler(BaseHTTPRequestHandler):
                   '<div class="actions">' + action_link("preview", "Check now", secondary=True) + '</div>')
 
     def show_not_waiting(self, applied):
-        text = ("<p><strong>Already applied. Nothing to do.</strong></p><p>This update is on your dashboard.</p>" if applied else
+        text = ("<p><strong>Already applied. Nothing to do.</strong></p><p>This update has already been approved and applied.</p>" if applied else
                 "<p><strong>No update is waiting.</strong></p><p>Your dashboard is up to date.</p>")
         self.show(200, "Already applied" if applied else "Nothing to update", '<div class="module good">' + text +
                   '</div><div class="actions">' + action_link("./", "Dashboard Manager", secondary=True) + '</div>')
 
     def show_moved(self):
         self.show(409, "Dashboard changed", '<div class="module alert"><p>Your dashboard changed after this update was prepared, '
-                  'so it cannot be applied. Nothing was changed.</p><p>Sync the dashboard, then ask for the update to be '
+                  'so it cannot be applied.</p><p>Sync the dashboard, then ask for the update to be '
                   'prepared again.</p></div><div class="actions">' + form_button("/sync", "Sync dashboard to GitHub") +
                   action_link("./", "Back", secondary=True) + '</div>')
 
@@ -3131,6 +3140,8 @@ class Handler(BaseHTTPRequestHandler):
         """One approval, one run. A second tap never starts, queues or repeats it."""
         if not APPLYING.acquire(blocking=False):
             return self.show_working()
+        LAST_FAILURE.clear()
+        sha = None
         try:
             if not LOCK.acquire(timeout=LOCK_WAIT):
                 raise BridgeError("Another step is still running. Nothing was changed. Try again in a minute.")
@@ -3148,6 +3159,11 @@ class Handler(BaseHTTPRequestHandler):
         except DashboardMoved:
             LOG.warning("Action /apply refused (HTTP 409): dashboard changed since the proposal was prepared")
             return self.show_moved()
+        except Exception as exc:
+            if sha:
+                LAST_FAILURE[sha] = (str(exc) if isinstance(exc, (BridgeError, assets.AssetError))
+                                     else "Unexpected operation failure; inspect add-on logs")
+            raise
         finally:
             APPLYING.release()
         message = ("<p>Fuller Family saved and verified with " +
@@ -3421,7 +3437,10 @@ class Handler(BaseHTTPRequestHandler):
                              html.escape(sha, quote=True) + '">')
                     extra += '<input type="hidden" name="asset_hash" value="' + html.escape(asset_hash, quote=True) + '">'
                     restart_notice = "<p>Approval refreshes the kiosk browser only; Home Assistant Core stays running. Mobile Companion apps may need to reload their dashboard or reset their local frontend cache.</p>"
-                    content = ('<p><strong>Change:</strong> ' + html.escape(proposed["summary"]) + '</p>' + restart_notice +
+                    failure = LAST_FAILURE.get(sha)
+                    content = (('<div class="module alert"><p><strong>The last approval did not finish:</strong> ' +
+                                html.escape(failure) + '</p></div>' if failure else '') +
+                               '<p><strong>Change:</strong> ' + html.escape(proposed["summary"]) + '</p>' + restart_notice +
                                '<p>Current views: ' + str(len(live["views"])) +
                                ' | Proposed views: ' + str(len(proposed["config"]["views"])) + '</p>'
                                + removed_views_notice(live, proposed["config"]) +

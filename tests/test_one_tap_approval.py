@@ -11,8 +11,9 @@ from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "horus_dashboard_manager"))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "horus_dashboard_manager")]
 import manager
+from test_asset_apply import AssetApplyTests
 
 SHA = "a" * 40
 
@@ -84,8 +85,9 @@ class OneTap(unittest.TestCase):
             status, text = self.tap()
         self.assertEqual(status, 409); self.assertIn("rejected", text)
         self.assertEqual(self.live, self.before); self.assertFalse(manager.APPLYING.locked())
-        self.assertIn("Approve &amp; Apply", self.preview()[1])
-        self.assertIn("Dashboard updated", self.tap()[1]); self.assertEqual(self.live, self.target)
+        text = self.preview()[1]
+        self.assertIn("Approve &amp; Apply", text); self.assertIn("The last approval did not finish:</strong> Home Assistant rejected", text)
+        self.assertIn("Dashboard updated", self.tap()[1]); self.assertEqual(self.live, self.target); self.assertEqual(manager.LAST_FAILURE, {})
 
     def test_an_unexpected_error_releases_both_locks(self):
         with patch.object(manager, "apply_proposal", side_effect=RuntimeError("private detail")):
@@ -136,7 +138,38 @@ class OneTap(unittest.TestCase):
         _, text, headers = self.request("GET", "/preview"); policy = headers["Content-Security-Policy"]
         nonce = text.split('<script nonce="', 1)[1].split('"', 1)[0]
         self.assertIn("script-src 'nonce-" + nonce + "';", policy); self.assertIn("form-action 'self'", policy)
+        self.assertIn("a.control[href=preview]", text)        # never the export or other links, which may not leave the page
         self.assertEqual(text.count("<script"), 1); self.assertNotIn(nonce, self.request("GET", "/preview")[1])
+
+
+class Files(AssetApplyTests):
+    """The same real pages, with real files, resource rows and journals; the proposal changes only a file."""
+    def setUp(self):
+        super().setUp()
+        self.after = self.before; self.proposal.update(config=self.before)
+        for name, value in {"refresh_kiosk_after_apply": lambda: True, "ac_instant_phase": lambda: "waiting"}.items(): patch.object(manager, name, value).start()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
+
+    page = OneTap.request
+    def view(self): return self.page("GET", "/preview")[1]
+    def tap(self): return self.page("POST", "/apply", proposal_sha="proposal", asset_hash=self.preview())[1]
+
+    def test_only_installed_files_count_as_applied(self):
+        self.assertIn("Approve &amp; Apply", self.view()); self.assertIn("Dashboard updated", self.tap())
+        self.assertIn("Already applied", self.view())
+        manager.assets.path("horus-demo.js").unlink(); self.rows.clear()        # a partial restore in Home Assistant
+        self.assertIn("Approve &amp; Apply", self.view()); self.assertIn("Dashboard updated", self.tap())
+        self.assertIn("Already applied", self.view())
+
+    def test_an_interrupted_restore_asks_for_recovery(self):
+        self.tap(); manager.assets.mark_pending(manager.state_read()["asset_backup"])
+        text = self.view()
+        self.assertIn("Unfinished asset transaction", text); self.assertNotIn("Already applied", text)
+
+
+for name in [n for n in dir(AssetApplyTests) if n.startswith("test_")]: setattr(Files, name, None)      # they run in their own file
 
 
 class Guard(unittest.TestCase):
@@ -152,6 +185,8 @@ class Guard(unittest.TestCase):
                     manager.require_current_advanced_action(action)
         with patch.object(manager, "ac_instant_phase", side_effect=AssertionError): manager.require_current_advanced_action("/sync")
 
+
+del AssetApplyTests
 
 if __name__ == "__main__":
     unittest.main()
