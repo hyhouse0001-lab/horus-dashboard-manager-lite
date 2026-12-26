@@ -112,11 +112,20 @@ GITHUB_DOCUMENT_LIMIT = 2_000_000
 GITHUB_JSON_RESPONSE_LIMIT = 3_000_000
 CSRF = secrets.token_urlsafe(32)
 LOCK = threading.RLock()
+APPLYING = threading.Lock()     # held for one whole dashboard approval; extra taps are answered at once, never queued
 LOG = logging.getLogger("horus-dashboard-manager")
 
 
 class BridgeError(Exception):
     """Safe, short error suitable for an authenticated ingress page."""
+
+
+class NothingWaiting(BridgeError):
+    """There is no update to approve. Not a failure."""
+
+
+class DashboardMoved(BridgeError):
+    """The live dashboard is no longer the one the update was prepared for."""
 
 
 class MissingControls(BridgeError):
@@ -358,7 +367,7 @@ def sync_to_github():
 def load_proposal():
     document, sha = github_get(PROPOSAL_PATH)
     if document is None:
-        raise BridgeError("No proposal in the private GitHub repository yet")
+        raise NothingWaiting("No proposal in the private GitHub repository yet")
     if not isinstance(document, dict):
         raise BridgeError("Invalid proposal structure")
     if document.get("schema_version") != 1 or document.get("dashboard") != PATH:
@@ -378,9 +387,22 @@ def load_proposal():
 
 def require_fresh(proposal, live):
     if not hmac.compare_digest(proposal["base_sha256"], digest(live)):
-        raise BridgeError("Dashboard changed since sync. Sync again before applying.")
+        raise DashboardMoved("Dashboard changed since sync. Sync again before applying.")
     if digest(proposal["config"]) == digest(live) and not proposal.get("assets"):
-        raise BridgeError("Proposal is identical to the current dashboard")
+        raise NothingWaiting("Proposal is identical to the current dashboard")
+
+
+def already_applied(proposal, sha, live):
+    """This exact proposal was applied and not restored since.
+
+    It may be offered again only when the dashboard is back on the version it was prepared for, for
+    example after a manual restore in Home Assistant.
+    """
+    state = state_read()
+    if state.get("proposal_sha") != sha or state.get("rolled_back"):
+        return False
+    current = digest(live)
+    return current == state.get("after_sha256") or current != proposal["base_sha256"]
 
 
 def backup(config):
@@ -2901,6 +2923,14 @@ def _legacy_advanced_install_markup():
     return '<p class="muted">No pending updates.</p>'
 
 def require_current_advanced_action(action):
+    if action == '/sync':
+        return          # copies the live dashboard to GitHub; no release step below ever refuses it
+    if action in ('/apply', '/rollback'):
+        # Dashboard proposals and their restore. Of everything below, only an open Instant AC journal refuses them.
+        # Asking Home Assistant about every other release took about 25 seconds and could not change the answer.
+        if ac_instant_phase() in ('installed','recovery_required','superseded','unowned'):
+            raise BridgeError('Restore instant AC controls first')
+        return
     idle = page_idle_phase()
     if action in ('/page-idle-apply','/page-idle-rollback'):
         if idle in (('new',) if action.endswith('-apply') else ('installed','recovery_required')):
@@ -3036,6 +3066,21 @@ def require_current_advanced_action(action):
         raise BridgeError("This project is archived in GitHub. Reopen the manager for the current release.")
 
 
+LOCK_WAIT = 10      # seconds a page waits for another step before it says so
+# First tap: the button says "Working…" and later taps on it do nothing. It recovers after a lost connection
+# or a return with the Back button; repeating is safe, because the server never runs one approval twice.
+ONE_TAP = ("(()=>{const all=[];"
+           "const busy=(el,label)=>{if(el.dataset.busy)return false;el.dataset.busy=el.textContent;el.textContent=label;"
+           "el.setAttribute('aria-busy','true');el.style.opacity='.6';all.push(el);setTimeout(()=>free(el),180000);return true;};"
+           "const free=el=>{if(!el.dataset.busy)return;el.textContent=el.dataset.busy;delete el.dataset.busy;"
+           "el.removeAttribute('aria-busy');el.style.opacity='';};"
+           "addEventListener('submit',e=>{const b=e.target.querySelector('button[type=submit]');"
+           "if(b&&!busy(b,'Working\u2026'))e.preventDefault();});"
+           "addEventListener('click',e=>{const a=e.target.closest('a.control');"
+           "if(a&&!e.defaultPrevented&&!busy(a,'Opening\u2026'))e.preventDefault();});"
+           "addEventListener('pageshow',e=>{if(e.persisted)all.splice(0).forEach(free);});})()")
+
+
 class Handler(BaseHTTPRequestHandler):
     def allowed(self):
         # Requests must pass through Home Assistant's admin-only ingress proxy.
@@ -3058,7 +3103,67 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def show(self, status, title, content):
-        self.respond(status, page(title, content))
+        nonce = client_enrollment.nonce()
+        self.respond(status, page(title, content + '<script nonce="' + html.escape(nonce, quote=True) + '">' + ONE_TAP + '</script>'),
+                     csp="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-" + nonce +
+                         "'; form-action 'self'; base-uri 'none'")
+
+    def show_working(self):
+        """Answers at once while another step runs, and opens the result by itself."""
+        self.show(200, "Still working", '<meta http-equiv="refresh" content="4;url=preview">'
+                  '<div class="module"><p><strong>Horus is still working on the last step.</strong></p>'
+                  '<p>You do not need to tap again. This page updates by itself.</p></div>'
+                  '<div class="actions">' + action_link("preview", "Check now", secondary=True) + '</div>')
+
+    def show_not_waiting(self, applied):
+        text = ("<p><strong>Already applied. Nothing to do.</strong></p><p>This update is on your dashboard.</p>" if applied else
+                "<p><strong>No update is waiting.</strong></p><p>Your dashboard is up to date.</p>")
+        self.show(200, "Already applied" if applied else "Nothing to update", '<div class="module good">' + text +
+                  '</div><div class="actions">' + action_link("./", "Dashboard Manager", secondary=True) + '</div>')
+
+    def show_moved(self):
+        self.show(409, "Dashboard changed", '<div class="module alert"><p>Your dashboard changed after this update was prepared, '
+                  'so it cannot be applied. Nothing was changed.</p><p>Sync the dashboard, then ask for the update to be '
+                  'prepared again.</p></div><div class="actions">' + form_button("/sync", "Sync dashboard to GitHub") +
+                  action_link("./", "Back", secondary=True) + '</div>')
+
+    def approve_update(self, data):
+        """One approval, one run. A second tap never starts, queues or repeats it."""
+        if not APPLYING.acquire(blocking=False):
+            return self.show_working()
+        try:
+            if not LOCK.acquire(timeout=LOCK_WAIT):
+                raise BridgeError("Another step is still running. Nothing was changed. Try again in a minute.")
+            try:
+                proposal, sha = load_proposal()
+                if already_applied(proposal, sha, read_dashboard()):
+                    return self.show_not_waiting(True)
+                require_current_advanced_action("/apply")
+                result = apply_proposal(data.get("proposal_sha", [""])[0], data.get("asset_hash", [""])[0])
+                refreshed = refresh_kiosk_after_apply()
+            finally:
+                LOCK.release()
+        except NothingWaiting:
+            return self.show_not_waiting(False)
+        except DashboardMoved:
+            LOG.warning("Action /apply refused (HTTP 409): dashboard changed since the proposal was prepared")
+            return self.show_moved()
+        finally:
+            APPLYING.release()
+        message = ("<p>Fuller Family saved and verified with " +
+                   str(result["views"]) + " view(s). Automatic backup created.</p>")
+        if refreshed:
+            message += "<p>Kiosk cache clear, blank-page transition and dashboard reload accepted by Home Assistant.</p>"
+        else:
+            message += "<p>Dashboard saved; kiosk refresh incomplete after retry. Check the tablet and reopen the dashboard if needed.</p>"
+        if not result["synced"]:
+            message += "<p>GitHub post-deployment sync failed. Use Sync current dashboard.</p>"
+        message += "<p>Home Assistant Core remains running. Reopen the mobile dashboard if the Companion app still shows old content.</p>"
+        LOG.info("/apply succeeded (Fuller Family Test only)")
+        try:
+            self.show(200, "Dashboard updated", message + '<div class="actions">' + action_link("./", "Dashboard Manager", secondary=True) + '</div>')
+        except (BrokenPipeError, ConnectionResetError):
+            LOG.info("The page was closed before the result was shown; the update is applied")
 
     def show_clients(self, notice=None, status=200):
         script_nonce = client_enrollment.nonce()
@@ -3298,10 +3403,14 @@ class Handler(BaseHTTPRequestHandler):
             except assets.AssetError as exc:
                 self.show(409, "Gallery unavailable", "<p>" + html.escape(str(exc)) + "</p>")
         elif url.path == "/preview":
-            with LOCK:
+            if APPLYING.locked() or not LOCK.acquire(timeout=LOCK_WAIT):
+                return self.show_working()
+            try:
                 try:
                     proposed, sha = load_proposal()
                     live = read_dashboard()
+                    if already_applied(proposed, sha, live):
+                        return self.show_not_waiting(True)
                     require_fresh(proposed, live)
                     asset_hash, asset_text = asset_bridge.prepare(proposed, live)
                     asset_display = ("<div class=\'module\'><h2>Verified assets requested</h2><p>Frontend modules run in Home Assistant browsers and resources are global. Approve only reviewed code.</p><pre>" + html.escape(asset_text) + "</pre></div>") if asset_text else ""
@@ -3326,6 +3435,10 @@ class Handler(BaseHTTPRequestHandler):
                                asset_display + '<div class="actions">' + form_button("/apply", "Approve & Apply", extra) + '</div>' +
                                '<div class="actions">' + action_link("./", "Cancel", secondary=True) + '</div>')
                     self.show(200, "Review Fuller Family update", content)
+                except (NothingWaiting, asset_bridge.AlreadyInstalled):
+                    self.show_not_waiting(False)
+                except DashboardMoved:
+                    self.show_moved()
                 except MissingControls as exc:
                     self.show(409, "Install Required Controls",
                               "<div class='module alert'><p>" + html.escape(str(exc)) +
@@ -3337,6 +3450,8 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as exc:
                     self.show(409, "Not ready to apply",
                               "<p>" + html.escape(str(exc)) + '</p><div class="actions">' + action_link("./", "Back", secondary=True) + '</div>')
+            finally:
+                LOCK.release()
         elif url.path == "/full-diff":
             with LOCK:
                 try:
@@ -3418,6 +3533,9 @@ class Handler(BaseHTTPRequestHandler):
             supplied = data.get("csrf", [""])[0]
             if not hmac.compare_digest(CSRF, supplied):
                 raise BridgeError("Approval form expired. Reopen the manager.")
+            if route.path == "/apply":
+                self.approve_update(data)
+                return
             with LOCK:
                 require_current_advanced_action(route.path)
                 if route.path in ('/page-idle-apply','/page-idle-rollback'):
@@ -4045,19 +4163,6 @@ class Handler(BaseHTTPRequestHandler):
                     set_watchdog(enabled)
                     title = "Kiosk watchdog " + ("enabled" if enabled else "disabled")
                     message = "<p>Camera recovery stays in the dashboard. Full kiosk recovery is " + ("enabled" if enabled else "disabled") + ".</p>"
-                elif route.path == "/apply":
-                    sha = data.get("proposal_sha", [""])[0]
-                    result = apply_proposal(sha, data.get("asset_hash", [""])[0])
-                    title = "Dashboard updated"
-                    message = ("<p>Fuller Family saved and verified with " +
-                               str(result["views"]) + " view(s). Automatic backup created.</p>")
-                    if refresh_kiosk_after_apply():
-                        message += "<p>Kiosk cache clear, blank-page transition and dashboard reload accepted by Home Assistant.</p>"
-                    else:
-                        message += "<p>Dashboard saved; kiosk refresh incomplete after retry. Check the tablet and reopen the dashboard if needed.</p>"
-                    if not result["synced"]:
-                        message += "<p>GitHub post-deployment sync failed. Use Sync current dashboard.</p>"
-                    message += "<p>Home Assistant Core remains running. Reopen the mobile dashboard if the Companion app still shows old content.</p>"
                 else:
                     result = rollback_last()
                     title = "Dashboard restored"
