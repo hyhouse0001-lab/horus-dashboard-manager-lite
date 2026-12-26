@@ -24,6 +24,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import asset_manager as assets
 import asset_bridge
+import simple_home
 import gallery_import
 import manual_gallery
 import gallery_curator
@@ -492,6 +493,7 @@ def apply_proposal(requested_sha, requested_assets=None):
         "before_sha256": prior_hash,
         "after_sha256": digest(actual),
         "proposal_sha": sha,
+        "summary": proposal["summary"],
         "applied_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "rolled_back": False,
     })
@@ -1145,7 +1147,7 @@ def promotion_test_markup():
                 attrs = json.loads(response.read(100000)).get("attributes", {})
         except Exception:
             pass
-    out = '<div class="module"><h2>Camera Promotion Test</h2><p>Keep Home visible. Each Blink test uses the normal live tile and backdrop path, not a real motion event. Genuine motion wins. A verified frame report holds the display for 15 seconds from receipt, at most 45 seconds total.</p>'
+    out = '<div class="module"><h2>Test a camera on the wall tablet</h2><p>Shows that camera full screen for up to 45 seconds, as if it saw motion. Open Home on the tablet first. Real motion wins.</p>'
     state = attrs.get("promotion_test")
     if attrs.get("component_version") == "1.5.2" and isinstance(state, dict):
         if state.get("active"):
@@ -1161,8 +1163,7 @@ def promotion_test_markup():
                 out += '<h3>' + label + '</h3><pre style="white-space:pre-wrap">' + html.escape(json.dumps(state[key], indent=2)) + '</pre>'
         out += action_link("operational", "Refresh test results", secondary=True)
     else:
-        out += '<p class="muted">Apply the verified native camera-test update in Advanced before using Blink tests.</p>'
-    out += '<p>Heru: use REFLEX motion diagnostics below. Reolink Front is the default background; verify advancing playback in Background Activity (not a synthetic Reolink motion event).</p>'
+        out += '<p class="muted">Not available with the camera version installed now.</p>'
     return out + '</div>'
 
 
@@ -1176,7 +1177,7 @@ def reflex_diagnostics_markup():
                 attrs = json.loads(response.read(100000)).get("attributes", {})
         except Exception:
             pass
-    result = '<div class="module"><h2>REFLEX motion diagnostics</h2><p>Test the existing nursery background path; no physical motion or phone notification.</p>'
+    result = '<div class="module"><h2>Test Heru\'s camera on the wall tablet</h2><p>Shows the nursery as if there was motion. Sends no phone notification.</p>'
     if attrs.get("source") == "reflex_timing_v1":
         result += form_button("/reflex-test-motion", "Test Heru Motion")
         for key, label in (("latest_test","Latest test"),("latest_real","Latest real motion")):
@@ -1185,7 +1186,7 @@ def reflex_diagnostics_markup():
                 result += '<h3>'+label+'</h3><pre style="white-space:pre-wrap">'+html.escape(json.dumps(row, indent=2))+'</pre>'
         result += action_link("operational", "Refresh timing results")
     else:
-        result += '<p>Timing service not installed or unavailable.</p>'
+        result += '<p class="muted">Not available right now.</p>'
     return result+'</div>'
 
 def sentinel_health_markup():
@@ -1200,7 +1201,7 @@ def sentinel_health_markup():
         except Exception:
             data = {}
     attrs = data.get("attributes", {}) if isinstance(data, dict) else {}
-    result = '<div class="module"><h2>Camera health (SENTINEL)</h2>'
+    result = '<div class="module"><h2>Camera health</h2>'
     cams = attrs.get("cameras")
     if not isinstance(cams, dict):
         return result + '<p>Camera health service not installed or unavailable.</p></div>'
@@ -1715,17 +1716,17 @@ def page(title, content):
     .mark{width:54px;height:54px;flex-basis:54px;font-size:28px}
     .control,button{min-height:58px}.module{padding:15px 16px}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
-    """
+    """ + simple_home.CSS
     body = ('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">'
             '<meta charset="utf-8"><title>' + html.escape(title) + '</title>'
             '<style>' + style + '</style></head><body><main><header class="brand">'
-            '<div class="mark">H</div><div><p class="eyebrow">HORUS / FULLER FAMILY</p><h1>' +
+            '<div class="mark">H</div><div><p class="eyebrow">' + ("FULLER FAMILY" if title == "Horus" else "HORUS / FULLER FAMILY") + '</p><h1>' +
             html.escape(title) + '</h1></div></header>' + content + '</main></body></html>')
     return body.encode("utf-8")
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/page-idle-apply", "/page-idle-rollback", "/ac-instant-apply", "/ac-instant-rollback", "/standby-lock-apply", "/standby-lock-rollback", "/ac-startup-apply", "/ac-startup-complete", "/ac-startup-rollback", "/ac-verified-apply", "/ac-verified-complete", "/ac-verified-rollback", "/remote-refine-apply", "/remote-refine-rollback", "/remote-apply", "/remote-rollback", "/dashboard-experience-apply", "/dashboard-experience-rollback", "/veritas-nanit-apply", "/veritas-nanit-rollback", "/stabilization-apply", "/stabilization-rollback", "/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-test-motion", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback"):
+    if action not in ("/page-idle-apply", "/page-idle-rollback", "/ac-instant-apply", "/ac-instant-rollback", "/standby-lock-apply", "/standby-lock-rollback", "/ac-startup-apply", "/ac-startup-complete", "/ac-startup-rollback", "/ac-verified-apply", "/ac-verified-complete", "/ac-verified-rollback", "/remote-refine-apply", "/remote-refine-rollback", "/remote-apply", "/remote-rollback", "/dashboard-experience-apply", "/dashboard-experience-rollback", "/veritas-nanit-apply", "/veritas-nanit-rollback", "/stabilization-apply", "/stabilization-rollback", "/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-test-motion", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/kiosk-reload", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -1736,13 +1737,13 @@ def form_button(action, label, extra="", danger=False):
 def home_gallery_upload():
     return ('<form class="gallery-upload" method="post" action="manual-gallery-import" enctype="multipart/form-data">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
-            '<label class="control primary gallery-picker" for="home-gallery-file">Add Artwork to Gallery</label>'
-            '<input required type="file" name="artwork" accept=".zip,application/zip,application/x-zip-compressed" id="home-gallery-file" aria-label="Add Artwork to Gallery">'
+            '<label class="control plain gallery-picker" for="home-gallery-file">Add artwork</label>'
+            '<input required type="file" name="artwork" accept=".zip,application/zip,application/x-zip-compressed" id="home-gallery-file" aria-label="Add artwork">'
             '<div class="gallery-confirm"><button class="control primary" type="submit">Import selected artwork</button></div></form>')
 
 
 def action_link(path, label, secondary=False):
-    if path not in ("test", "preview", "full-diff", "gallery", "operational", "./", "clients"):
+    if path not in ("test", "preview", "full-diff", "gallery", "operational", "./", "clients", "advanced", "archive", "undo"):
         raise ValueError("Invalid navigation target")
     return ('<a class="control ' + ("secondary" if secondary else "primary") +
             '" href="' + html.escape(path, quote=True) + '">' +
@@ -3074,18 +3075,104 @@ def require_current_advanced_action(action):
         raise BridgeError("This project is archived in GitHub. Reopen the manager for the current release.")
 
 
+ADVANCED = {"state": None}      # pending, complete or empty; None while it is not known
+ADVANCED_CHECK = threading.Event()
+
+
+def advanced_worker(retry=60):
+    """The full check of older system releases takes about 25 seconds, so it runs once at start and after each action."""
+    while True:
+        ADVANCED_CHECK.clear()
+        result = advanced_release_state()
+        ADVANCED["state"] = result if result in ("pending", "complete", "empty") else None
+        ADVANCED_CHECK.wait(None if ADVANCED["state"] else retry)
+
+
+def dashboard_is_synced(live):
+    snapshot, _ = github_get(SNAPSHOT_PATH)
+    return isinstance(snapshot, dict) and snapshot.get("base_sha256") == digest(live)
+
+
+def home_status():
+    """One sentence about now and at most one button. Reads only."""
+    if APPLYING.locked():
+        return simple_home.state("wait", "Horus is working", "An update is being applied. Open this page again in a minute.")
+    if assets.pending():
+        return simple_home.state("alert", "An update was interrupted", "Horus can put the last working version back.",
+                                 form_button("/recover-assets", "Put it back"))
+    try:
+        live = read_dashboard()
+    except Exception:
+        return simple_home.state("alert", "Can't reach Home Assistant", "It may be restarting. Wait a minute, then check again.",
+                                 simple_home.link("test", "Check again"))
+    if ADVANCED["state"] == "pending":
+        return simple_home.state("update", "A system update needs you", "The next page says what it does and if anything restarts.",
+                                 simple_home.link("advanced", "See what it is", gold=True))
+    state = state_read()
+    when = "" if state.get("rolled_back") else simple_home.ago(state.get("applied_at_utc"))
+    last = "Last updated " + when + ". " if when else ""
+    working = "The dashboard is working"
+    try:
+        github_token()
+    except BridgeError:
+        return simple_home.state("good", working, "Updates are off. To turn them on, add the GitHub token in this app's Configuration tab.")
+    none = simple_home.state("good", working, last + ("No updates waiting." if ADVANCED["state"] else "Still checking for updates."))
+    try:
+        proposal, sha = load_proposal()
+        if already_applied(proposal, sha, live):
+            return none
+        require_fresh(proposal, live)
+        asset_bridge.prepare(proposal, live)
+    except (NothingWaiting, asset_bridge.AlreadyInstalled):
+        return none
+    except DashboardMoved:
+        try:
+            if dashboard_is_synced(live):
+                return none
+        except Exception:
+            return none
+        return simple_home.state("good", working, "It changed since Horus last saved a copy. Save one so the next update fits.",
+                                 form_button("/sync", "Save a copy"))
+    except MissingControls:
+        return simple_home.state("update", "An update is ready", "It needs a few controls installed first. The next page does that.",
+                                 simple_home.link("preview", "See what's new", gold=True))
+    except Exception:
+        return simple_home.state("good", working, last + "Horus could not check for updates just now.")
+    return simple_home.state("update", "An update is ready", proposal["summary"], simple_home.link("preview", "See what's new", gold=True))
+
+
+HOME = simple_home.Status(lambda: home_status())
+RELOADING = threading.Lock()
+RELOADED = {"at": None}
+
+
+def entity_on(entity):
+    """True, False, or None when Home Assistant cannot say."""
+    try:
+        row = schlage_api("states/" + entity, missing=True)
+    except Exception:
+        return None
+    return False if row is None else {"on": True, "off": False}.get(row.get("state"))
+
+
+def reporting_on():
+    values = {entity_on(device_reporting.identity(device)[1]) for device in device_reporting.DEVICES}
+    return values.pop() if len(values) == 1 else None
+
+
 LAST_FAILURE = {}   # why the last approval stopped, by proposal; shown in Preview, also when its own page was lost
 LOCK_WAIT = 10      # seconds a page waits for another step before it says so
 # First tap: the button says "Working…" and later taps on it do nothing. It recovers after a lost connection
 # or a return with the Back button; repeating is safe, because the server never runs one approval twice.
 ONE_TAP = ("(()=>{const all=[];"
-           "const busy=(el,label)=>{if(el.dataset.busy)return false;el.dataset.busy=el.textContent;el.textContent=label;"
+           "const say=el=>el.querySelector('[data-busy-label]')||el;"
+           "const busy=(el,label)=>{if(el.dataset.busy)return false;el.dataset.busy=say(el).textContent;say(el).textContent=label;"
            "el.setAttribute('aria-busy','true');el.style.opacity='.6';all.push(el);setTimeout(()=>free(el),180000);return true;};"
-           "const free=el=>{if(!el.dataset.busy)return;el.textContent=el.dataset.busy;delete el.dataset.busy;"
+           "const free=el=>{if(!el.dataset.busy)return;say(el).textContent=el.dataset.busy;delete el.dataset.busy;"
            "el.removeAttribute('aria-busy');el.style.opacity='';};"
            "addEventListener('submit',e=>{const b=e.target.querySelector('button[type=submit]');"
            "if(b&&!busy(b,'Working\u2026'))e.preventDefault();});"
-           "addEventListener('click',e=>{const a=e.target.closest('a.control[href=preview]');"
+           "addEventListener('click',e=>{const a=e.target.closest('a.control:is([href=preview],[href=advanced],[href=operational],[href=archive],[href=undo],[href=test])');"
            "if(a&&!e.defaultPrevented&&!busy(a,'Opening\u2026'))e.preventDefault();});"
            "addEventListener('pageshow',e=>{if(e.persisted)all.splice(0).forEach(free);});})()")
 
@@ -3128,13 +3215,61 @@ class Handler(BaseHTTPRequestHandler):
         text = ("<p><strong>Already applied. Nothing to do.</strong></p><p>This update has already been approved and applied.</p>" if applied else
                 "<p><strong>No update is waiting.</strong></p><p>Your dashboard is up to date.</p>")
         self.show(200, "Already applied" if applied else "Nothing to update", '<div class="module good">' + text +
-                  '</div><div class="actions">' + action_link("./", "Dashboard Manager", secondary=True) + '</div>')
+                  '</div><div class="actions">' + action_link("./", "Back to Horus", secondary=True) + '</div>')
 
     def show_moved(self):
         self.show(409, "Dashboard changed", '<div class="module alert"><p>Your dashboard changed after this update was prepared, '
-                  'so it cannot be applied.</p><p>Sync the dashboard, then ask for the update to be '
-                  'prepared again.</p></div><div class="actions">' + form_button("/sync", "Sync dashboard to GitHub") +
+                  'so it cannot be applied.</p><p>Save a copy, then ask for the update to be '
+                  'prepared again.</p></div><div class="actions">' + form_button("/sync", "Save a copy") +
                   action_link("./", "Back", secondary=True) + '</div>')
+
+    def show_undo(self):
+        """Says exactly what going back undoes, then asks once."""
+        back = action_link("./", "Back to Horus", secondary=True)
+        def nothing(text):
+            self.show(200, "Go back", simple_home.state("wait", "Nothing to undo", text) + '<div class="actions">' + back + '</div>')
+        if assets.pending():
+            return self.show(200, "Go back", simple_home.state("alert", "An update was interrupted", "Finish that first. Horus can put the last working version back.",
+                             form_button("/recover-assets", "Put it back")) + '<div class="actions">' + back + '</div>')
+        state = state_read()
+        if not state.get("backup") or state.get("rolled_back"):
+            return nothing("The dashboard is already on the last saved version.")
+        try:
+            live = read_dashboard()
+        except Exception:
+            return self.show(503, "Go back", simple_home.state("alert", "Can't reach Home Assistant", "Nothing was changed. Wait a minute, then try again.")
+                             + '<div class="actions">' + back + '</div>')
+        if digest(live) != state.get("after_sha256"):
+            return nothing("The dashboard was changed by hand after the last update, so Horus will not overwrite it.")
+        when = simple_home.ago(state.get("applied_at_utc"))
+        self.show(200, "Go back", simple_home.state("alert", "Go back to the last version?", "This undoes the update from " + (when or "last time") + ". "
+                  "Your devices and settings stay as they are.")
+                  + ("<p><strong>What it undoes:</strong> " + html.escape(str(state["summary"])) + "</p>" if state.get("summary") else "")
+                  + '<div class="actions">' + form_button("/rollback", "Yes, go back", danger=True) + action_link("./", "Cancel", secondary=True) + '</div>')
+
+    def reload_tablet(self):
+        """The same reload that follows every update. Changes nothing in Home Assistant."""
+        back = '<div class="actions">' + action_link("./", "Back to Horus", secondary=True) + '</div>'
+        later = "<p>Still frozen after a minute? Check that it is plugged in and on Wi-Fi, then hold its power button to restart it.</p>"
+        sent = simple_home.state("good", "Reload sent", "The wall tablet should be back in about 10 seconds.") + later + back
+        if not RELOADING.acquire(blocking=False):
+            return self.show(200, "Wall tablet", sent)
+        try:
+            if RELOADED["at"] is not None and time.monotonic() - RELOADED["at"] < 20:
+                return self.show(200, "Wall tablet", sent)
+            if not LOCK.acquire(timeout=LOCK_WAIT):
+                raise BridgeError("Horus is busy with another step. Try again in a minute.")
+            try:
+                accepted = refresh_kiosk_after_apply()
+            finally:
+                LOCK.release()
+            if accepted:
+                RELOADED["at"] = time.monotonic()
+            LOG.info("Wall tablet reload requested: %s", "accepted" if accepted else "not accepted")
+        finally:
+            RELOADING.release()
+        self.show(200 if accepted else 503, "Wall tablet", sent if accepted else
+                  simple_home.state("alert", "The tablet did not answer", "It may be off or not on Wi-Fi.") + later + back)
 
     def approve_update(self, data):
         """One approval, one run. A second tap never starts, queues or repeats it."""
@@ -3166,18 +3301,15 @@ class Handler(BaseHTTPRequestHandler):
             raise
         finally:
             APPLYING.release()
-        message = ("<p>Fuller Family saved and verified with " +
-                   str(result["views"]) + " view(s). Automatic backup created.</p>")
-        if refreshed:
-            message += "<p>Kiosk cache clear, blank-page transition and dashboard reload accepted by Home Assistant.</p>"
-        else:
-            message += "<p>Dashboard saved; kiosk refresh incomplete after retry. Check the tablet and reopen the dashboard if needed.</p>"
+        message = "<p>The update is on your dashboard. The version before it is saved, so you can go back.</p>"
+        message += ("<p>The wall tablet is reloading now.</p>" if refreshed else
+                    "<p>The wall tablet did not answer. Check that it is on, then reload it from the first page.</p>")
         if not result["synced"]:
-            message += "<p>GitHub post-deployment sync failed. Use Sync current dashboard.</p>"
-        message += "<p>Home Assistant Core remains running. Reopen the mobile dashboard if the Companion app still shows old content.</p>"
+            message += "<p>The copy for the next update was not saved. The first page will offer it.</p>"
+        message += "<p>Close and reopen the dashboard on phones and iPads.</p>"
         LOG.info("/apply succeeded (Fuller Family Test only)")
         try:
-            self.show(200, "Dashboard updated", message + '<div class="actions">' + action_link("./", "Dashboard Manager", secondary=True) + '</div>')
+            self.show(200, "Dashboard updated", message + '<div class="actions">' + action_link("./", "Back to Horus", secondary=True) + '</div>')
         except (BrokenPipeError, ConnectionResetError):
             LOG.info("The page was closed before the result was shown; the update is applied")
 
@@ -3189,7 +3321,7 @@ class Handler(BaseHTTPRequestHandler):
         except BridgeError as exc:
             content = ('<div class="module alert"><h2>Telemetry devices unavailable</h2><p>' + html.escape(str(exc)) +
                        '. VERITAS 1.0.2 (horus_background) must be installed and Home Assistant running.</p></div>')
-        content += '<div class="actions">' + action_link("./", "Dashboard Manager", secondary=True) + '</div>'
+        content += '<div class="actions">' + action_link("./", "Back to Horus", secondary=True) + '</div>'
         self.respond(status, page("Telemetry devices", content), csp=client_enrollment.csp(script_nonce))
 
     def client_decision(self, path):
@@ -3222,57 +3354,23 @@ class Handler(BaseHTTPRequestHandler):
             info = {"status": "running", "mode": "single-dashboard", "target": PATH, "version": "0.3.15"}
             self.respond(200, json.dumps(info).encode("utf-8"), "application/json")
         elif url.path == "/test":
+            back = action_link("./", "Back to Horus", secondary=True)
             try:
                 current = read_dashboard()
-                content = ('<div class="module good"><span class="status">CONNECTED</span>'
-                           '<p><strong>FULLER FAMILY</strong></p>'
-                           '<p>' + str(len(current["views"])) + ' views available</p></div>'
-                           '<div class="actions">' + action_link("./", "Dashboard Manager",
-                           secondary=True) + '</div>')
-                self.show(200, "Connection Test", content)
+                self.show(200, "Connection", simple_home.state("good", "Connected", "Horus can reach Home Assistant, and the dashboard is there with "
+                          + str(len(current["views"])) + " pages.") + "<p>If one device is not responding, check its power and Wi-Fi. "
+                          "If the wall tablet is stuck, go back and reload it.</p>" + '<div class="actions">' + back + '</div>')
             except Exception as exc:
-                content = ('<div class="module alert"><span class="status">CONNECTION FAILED</span>'
-                           '<p>' + html.escape(str(exc)) + '</p></div><div class="actions">'
-                           + action_link("./", "Dashboard Manager", secondary=True) + '</div>')
-                self.show(503, "Connection Test", content)
+                self.show(503, "Connection", simple_home.state("alert", "Can't reach Home Assistant", "It may be restarting. Wait two minutes, then check again. "
+                          "If it still fails, check that the Home Assistant box has power and is plugged into the network.")
+                          + '<p class="muted">' + html.escape(str(exc)) + '</p><div class="actions">' + action_link("test", "Check again") + back + '</div>')
         elif url.path == "/":
-            try:
-                enabled = bool(github_token())
-            except BridgeError:
-                enabled = False
-            state = state_read()
-            content = ('<div class="module good"><span class="status">SINGLE DASHBOARD</span>'
-                       '<p><strong>FULLER FAMILY</strong></p></div>')
-            if not enabled:
-                content += ('<div class="module alert"><h2>Connect Private GitHub</h2>'
-                            '<p>Set the GitHub token under the add-on Configuration tab, save, '
-                            'then restart the add-on.</p></div>')
-                content += '<div class="actions home-actions">' + action_link("test", "Test connection")
-            else:
-                if assets.pending():
-                    content += ('<div class="module alert"><h2>Interrupted update</h2><p>Recover the verified previous dashboard and assets before applying another update.</p>' + form_button("/recover-assets", "Recover interrupted update", danger=True) + "</div>")
-                can_restore = bool(state.get("backup") and not state.get("rolled_back") and not assets.pending())
-                restore = (
-                    form_button("/rollback", "Restore previous dashboard", danger=True)
-                    if can_restore else
-                    '<button type="button" class="control danger" disabled>Restore previous dashboard</button>'
-                )
-                content += ('<div class="actions home-actions">'
-                            + form_button("/sync", "Sync dashboard to GitHub")
-                            + action_link("preview", "Preview proposed update")
-                            + action_link("test", "Test connection", secondary=True)
-                            + restore)
-            content += home_gallery_upload()
-            content += action_link("operational", "Operational controls")
-            content += '<details class="control-disclosure"><summary class="control primary">Advanced setup &amp; maintenance</summary><div class="disclosure-body">'
-            if enabled:
-                content += advanced_install_markup()
-            else:
-                content += '<p class="muted">GitHub connection required.</p>'
-            content += "</div></details></div>"
-            content += ('<p class="muted">Only Fuller Family can be changed. '
-                        'A proposal requires your approval before saving.</p>')
-            self.show(200, "Dashboard Manager", content)
+            self.show(200, "Horus", simple_home.home(HOME.get(), CSRF, home_gallery_upload()))
+        elif url.path == "/advanced":
+            self.show(200, "System updates", "<p>These change Horus itself. Read the card before you approve anything.</p>"
+                      + advanced_install_markup() + '<div class="actions">' + action_link("./", "Back to Horus", secondary=True) + "</div>")
+        elif url.path == "/undo":
+            self.show_undo()
         elif url.path == "/clients":
             self.show_clients()
         elif url.path == "/background":
@@ -3290,14 +3388,28 @@ class Handler(BaseHTTPRequestHandler):
             name = "horus-background-%s-%s-%s.%s" % (win, cam or "all", client or "all", fmt)
             self.respond(200, body, media, {"Content-Disposition": 'attachment; filename="%s"' % name})
         elif url.path == "/operational":
-            content = '<div class="actions">' + action_link("gallery", "Install Living Gallery artwork", secondary=True) + "</div>"
-            content += ('<div class="module"><h2>Schlage fast reporting trial</h2><p>Request a shared account refresh every 10 seconds. Native polling stays enabled. No lock or unlock commands. If cloud reporting fails, disable this trial.</p><div class="actions">' + form_button("/schlage-enable", "Approve &amp; Enable 10-second polling".replace("&amp;", "&")) + form_button("/schlage-disable", "Disable fast polling", danger=True) + "</div></div>")
-            content += sentinel_health_markup()
-            content += promotion_test_markup()
-            content += reflex_diagnostics_markup()
-            content += ('<div class="module"><h2>Background Activity (PROJECT VERITAS)</h2><p>Verified motion-to-background history, '
-                        'reconciliation, latency and exports.</p><div class="actions"><a class="control primary" href="background">Open Background Activity</a>'
-                        '<a class="control secondary" href="clients">Telemetry devices</a></div></div>')
+            with WATCHDOG_STATE_LOCK:
+                wd = dict(WATCHDOG_STATUS)
+            content = '<p>For whoever maintains Horus. You do not need these day to day.</p>'
+            content += simple_home.group("Updates", '<p>Save a copy of the dashboard, so the next update fits it.</p>'
+                        + form_button("/sync", "Save a copy") + '<p>See or undo changes to Horus itself.</p>' + action_link("advanced", "System updates", secondary=True))
+            content += simple_home.group("Automatic checks",
+                simple_home.switch("Door lock status", "Refreshes locked or unlocked every 10 seconds. Never moves a lock.", entity_on(SCHLAGE_POLL_ENTITY),
+                                   form_button("/schlage-enable", "Turn on"), form_button("/schlage-disable", "Turn off", danger=True))
+                + simple_home.switch("Wall tablet repair", "Reloads the tablet if its cameras stay stuck. Last signal: " + str(wd["last_heartbeat"] or "none")
+                                     + ". Last repair: " + str(wd["last_recovery"] or "none") + ".", watchdog_enabled(),
+                                     form_button("/watchdog-enable", "Turn on"), form_button("/watchdog-disable", "Turn off", danger=True))
+                + simple_home.switch("Phone and tablet reminders", "Tells you when one stops reporting its location or battery.", reporting_on(),
+                                     form_button("/reporting-enable", "Turn on"), form_button("/reporting-disable", "Turn off", danger=True)))
+            content += simple_home.group("Cameras", sentinel_health_markup() + promotion_test_markup() + reflex_diagnostics_markup()
+                + '<div class="module"><h2>Camera history</h2><p>When each camera saw motion and what the tablet showed.</p><div class="actions">'
+                  '<a class="control primary" href="background">Open history</a><a class="control secondary" href="clients">Devices that report</a></div></div>')
+            content += simple_home.group("Artwork", '<p>What is in the gallery and what has been shown.</p>' + action_link("gallery", "Open gallery details", secondary=True))
+            content += '<div class="actions">' + action_link("archive", "Finished projects", secondary=True) + action_link("./", "Back to Horus", secondary=True) + "</div>"
+            self.show(200, "Technical tools", content)
+        elif url.path == "/archive":
+            content = ('<div class="module alert"><p><strong>Leave these alone unless you know the project.</strong></p><p>They install or remove parts of '
+                       'finished work. Some restart Home Assistant.</p></div>')
             if veritas_nanit_phase() == "installed":
                 content += ('<div class="module"><h2>VERITAS Nanit release rollback</h2><p>Restore exact horus_blink_recovery '
                             '1.5.3 from the verified snapshot. Core restart follows.</p>'
@@ -3363,10 +3475,6 @@ class Handler(BaseHTTPRequestHandler):
                 content += '<div class="module"><h2>SENTINEL rollback</h2><p>Restores the pinned REFLEX suite native components and frontend, then validates and restarts Core.</p>' + form_button("/sentinel-rollback", "Restore REFLEX suite predecessor", danger=True) + "</div>"
             elif reflex_suite_phase() == "installed":
                 content += '<div class="module"><h2>Combined REFLEX rollback</h2><p>Restores pinned native and frontend predecessors, then validates and restarts Core.</p>' + form_button("/reflex-suite-rollback", "Restore combined predecessor", danger=True) + "</div>"
-            with WATCHDOG_STATE_LOCK:
-                wd = dict(WATCHDOG_STATUS)
-            content += ('<div class="module"><h2>HORUS Kiosk Health</h2><p>Two-second health checks; sustained camera failure escalates to the same kiosk refresh as Apply. Status: ' + html.escape(str(wd["phase"])) + ' | Recovery: ' + ("enabled" if watchdog_enabled() else "disabled") + '</p><p>Last heartbeat: ' + html.escape(str(wd["last_heartbeat"] or "not received")) + '<br>Last recovery: ' + html.escape(str(wd["last_recovery"] or "none")) + '<br>Recovery attempts this process: ' + str(wd["recoveries"]) + '</p><div class="actions">' + form_button("/watchdog-enable","Approve & Enable kiosk recovery") + form_button("/watchdog-disable","Disable kiosk recovery",danger=True) + "</div></div>")
-            content += ('<div class="module"><h2>Device Reporting Watchdog</h2><p>Native one-minute location and battery freshness checks for five fixed family devices. Pause the ChatGPT fallback before enabling to avoid duplicate reminders.</p><div class="actions">' + form_button("/reporting-enable", "Approve & Enable device reporting") + form_button("/reporting-disable", "Disable device reporting", danger=True) + "</div></div>")
             content += ('<div class="module"><h2>Nanit individual motion observer</h2><p>Uses the existing Nanit cloud coordinator, no additional camera stream or cloud poll. Requires Core validation and restart. '
                         'Do not restart while the monitor is needed.</p><div class="actions">'
                         + form_button("/nanit-motion-stage", "Stage motion observer") + form_button("/nanit-motion-rollback", "Restore observer configuration", danger=True) + '</div></div>')
@@ -3393,8 +3501,8 @@ class Handler(BaseHTTPRequestHandler):
                 content += ('<div class="module"><h2>Project AUREUS rollback</h2><p>Restore the previous Continuous Camera frontend from the verified asset backup. '
                             'Frontend only; no Home Assistant restart. The kiosk browser is refreshed once.</p><div class="actions">'
                             + form_button("/aureus-rollback", "Restore previous Security page", danger=True) + '</div></div>')
-            content += '<div class="actions">' + action_link("./", "Back to Dashboard Manager", secondary=True) + "</div>"
-            self.show(200, "Operational Controls", content)
+            content += '<div class="actions">' + action_link("operational", "Back to Technical tools", secondary=True) + "</div>"
+            self.show(200, "Finished projects", content)
         elif url.path == "/gallery":
             try:
                 verified = gallery_import.count()
@@ -3436,24 +3544,18 @@ class Handler(BaseHTTPRequestHandler):
                     extra = ('<input type="hidden" name="proposal_sha" value="' +
                              html.escape(sha, quote=True) + '">')
                     extra += '<input type="hidden" name="asset_hash" value="' + html.escape(asset_hash, quote=True) + '">'
-                    restart_notice = "<p>Approval refreshes the kiosk browser only; Home Assistant Core stays running. Mobile Companion apps may need to reload their dashboard or reset their local frontend cache.</p>"
                     failure = LAST_FAILURE.get(sha)
                     content = (('<div class="module alert"><p><strong>The last approval did not finish:</strong> ' +
                                 html.escape(failure) + '</p></div>' if failure else '') +
-                               '<p><strong>Change:</strong> ' + html.escape(proposed["summary"]) + '</p>' + restart_notice +
-                               '<p>Current views: ' + str(len(live["views"])) +
-                               ' | Proposed views: ' + str(len(proposed["config"]["views"])) + '</p>'
+                               simple_home.state("update", "What changes", proposed["summary"])
                                + removed_views_notice(live, proposed["config"]) +
-                               '<details><summary>Review changes (embedded graphics summarized by SHA-256)</summary><pre>' +
-                               html.escape(display_diff) + '</pre></details>' +
-                               '<p class="muted">SVG graphics are summarized here for readability. '
-                               'Their full exact content can be reviewed separately.</p>' +
-                               '<div class="actions">' +
-                               action_link("full-diff", "View complete, unabridged diff", secondary=True) +
-                               '</div>' +
-                               asset_display + '<div class="actions">' + form_button("/apply", "Approve & Apply", extra) + '</div>' +
-                               '<div class="actions">' + action_link("./", "Cancel", secondary=True) + '</div>')
-                    self.show(200, "Review Fuller Family update", content)
+                               '<p>A copy of the current version is saved first. The wall tablet reloads; Home Assistant does not restart.</p>'
+                               '<div class="actions">' + form_button("/apply", "Approve & Apply", extra) + action_link("./", "Not now", secondary=True) + '</div>' +
+                               '<details><summary>Technical details</summary><div style="padding:0 18px 12px"><p>Current pages: ' + str(len(live["views"])) +
+                               ' | After the update: ' + str(len(proposed["config"]["views"])) + '</p>' + asset_display +
+                               '<p class="muted">Embedded graphics are summarized by SHA-256 here. The unabridged diff lists every line.</p><pre>' +
+                               html.escape(display_diff) + '</pre>' + action_link("full-diff", "View complete, unabridged diff", secondary=True) + '</div></details>')
+                    self.show(200, "Update ready", content)
                 except (NothingWaiting, asset_bridge.AlreadyInstalled):
                     self.show_not_waiting(False)
                 except DashboardMoved:
@@ -3500,6 +3602,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return
+        try:
+            self.handle_post()
+        finally:        # the first screen looks again after every action
+            ADVANCED["state"] = None
+            ADVANCED_CHECK.set()
+            HOME.changed()
+
+    def handle_post(self):
         route = urlsplit(self.path)
         if route.path in client_enrollment.ACTIONS and not route.query and not route.fragment:
             self.client_decision(route.path)
@@ -3541,7 +3651,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/page-idle-apply", "/page-idle-rollback", "/ac-instant-apply", "/ac-instant-rollback", "/standby-lock-apply", "/standby-lock-rollback", "/ac-startup-apply", "/ac-startup-complete", "/ac-startup-rollback", "/ac-verified-apply", "/ac-verified-complete", "/ac-verified-rollback", "/remote-refine-apply", "/remote-refine-rollback", "/remote-apply", "/remote-rollback", "/dashboard-experience-apply", "/dashboard-experience-rollback", "/veritas-nanit-apply", "/veritas-nanit-rollback", "/stabilization-apply", "/stabilization-rollback", "/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-test-motion", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
+        if route.path not in ("/page-idle-apply", "/page-idle-rollback", "/ac-instant-apply", "/ac-instant-rollback", "/standby-lock-apply", "/standby-lock-rollback", "/ac-startup-apply", "/ac-startup-complete", "/ac-startup-rollback", "/ac-verified-apply", "/ac-verified-complete", "/ac-verified-rollback", "/remote-refine-apply", "/remote-refine-rollback", "/remote-apply", "/remote-rollback", "/dashboard-experience-apply", "/dashboard-experience-rollback", "/veritas-nanit-apply", "/veritas-nanit-rollback", "/stabilization-apply", "/stabilization-rollback", "/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-test-motion", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/kiosk-reload", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -3554,6 +3664,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise BridgeError("Approval form expired. Reopen the manager.")
             if route.path == "/apply":
                 self.approve_update(data)
+                return
+            if route.path == "/kiosk-reload":
+                self.reload_tablet()
                 return
             with LOCK:
                 require_current_advanced_action(route.path)
@@ -3846,10 +3959,8 @@ class Handler(BaseHTTPRequestHandler):
                     message = "<p>Correlation ID: "+html.escape(str(result["event_id"]))+". Display timing is pending until kiosk acknowledgement.</p>"+action_link("operational","View timing results")
                 elif route.path == "/sync":
                     result = sync_to_github()
-                    title = "Dashboard synced"
-                    message = ("<p>Current dashboard safely copied to the private GitHub repository. "
-                               "Views: " + str(result["views"]) + ".</p>"
-                               "<p>ChatGPT can now read the snapshot and prepare a proposal.</p>")
+                    title = "Copy saved"
+                    message = "<p>The current dashboard, with " + str(result["views"]) + " pages, is saved. The next update can start from it.</p>"
                 elif route.path in ("/blink-recovery-stage", "/blink-recovery-rollback"):
                     try:
                         status = blink_recovery_install.stage(github_request) if route.path == "/blink-recovery-stage" else blink_recovery_install.unstage()
@@ -4170,25 +4281,25 @@ class Handler(BaseHTTPRequestHandler):
                     message = "<p>Verified previous dashboard and assets restored. Views: " + str(count) + ".</p>"
                 elif route.path in ("/schlage-enable", "/schlage-disable"):
                     status = set_schlage_polling(route.path == "/schlage-enable")
-                    title = "Schlage polling trial"
-                    message = "<p>Verified automation state: " + html.escape(status) + ". Default Schlage polling remains available. No door controls changed.</p>"
+                    title = "Door lock status check"
+                    message = "<p>Verified automation state: " + html.escape(status) + ". No lock was moved.</p>"
                 elif route.path in ("/reporting-enable", "/reporting-disable"):
                     enabled = route.path == "/reporting-enable"
                     count = device_reporting.set_enabled(schlage_api, enabled, BridgeError, time.sleep)
-                    title = "Device reporting watchdog " + ("enabled" if enabled else "disabled")
+                    title = "Phone and tablet reminders " + ("on" if enabled else "off")
                     message = "<p>Verified native automations: " + str(count) + " of 5. No dashboard or camera changes.</p>"
                 elif route.path in ("/watchdog-enable", "/watchdog-disable"):
                     enabled = route.path == "/watchdog-enable"
                     set_watchdog(enabled)
-                    title = "Kiosk watchdog " + ("enabled" if enabled else "disabled")
-                    message = "<p>Camera recovery stays in the dashboard. Full kiosk recovery is " + ("enabled" if enabled else "disabled") + ".</p>"
+                    title = "Wall tablet repair " + ("on" if enabled else "off")
+                    message = "<p>Horus " + ("now reloads" if enabled else "no longer reloads") + " the tablet by itself when its cameras stay stuck.</p>"
                 else:
                     result = rollback_last()
                     title = "Dashboard restored"
-                    message = ("<p>Last deployed dashboard restored and verified. Views: " +
-                               str(result["views"]) + ".</p>")
+                    message = ("<p>You are back on the version before the last update, with " + str(result["views"]) + " pages.</p>"
+                               "<p>Close and reopen the dashboard on phones and iPads. If the wall tablet still looks wrong, reload it from the first page.</p>")
             LOG.info("%s succeeded (Fuller Family Test only)", route.path)
-            self.show(200, title, message + '<div class="actions">' + action_link("./", "Dashboard Manager", secondary=True) + '</div>')
+            self.show(200, title, message + '<div class="actions">' + action_link("./", "Back to Horus", secondary=True) + '</div>')
         except Exception as exc:
             detail = str(exc) if isinstance(exc, (BridgeError, assets.AssetError)) else "Unexpected operation failure; inspect add-on logs"
             # SENTINEL ledger (HTTP 409 staging conflicts): the guarded refusal reason shown to the owner is
@@ -4196,7 +4307,7 @@ class Handler(BaseHTTPRequestHandler):
             LOG.warning("Action %s refused (HTTP 409): %s: %s", route.path, type(exc).__name__,
                         detail[:240] if isinstance(exc, (BridgeError, assets.AssetError)) else "unexpected")
             self.show(409, "Action failed", "<p>" + html.escape(detail) +
-                      '</p><div class="actions">' + action_link("./", "Dashboard Manager", secondary=True) + '</div>')
+                      '</p><div class="actions">' + action_link("./", "Back to Horus", secondary=True) + '</div>')
 
     def do_PUT(self):
         self.show(405, "Not allowed", "<p>Only approved UI actions are supported.</p>")
@@ -4422,4 +4533,5 @@ if __name__ == "__main__":
     nanit_ownership_guard.start()
     gallery_observations.start()
     threading.Thread(target=watchdog_worker,name='horus-kiosk-watchdog',daemon=True).start()
+    threading.Thread(target=advanced_worker, name="horus-system-updates", daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8099), Handler).serve_forever()

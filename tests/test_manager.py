@@ -273,7 +273,7 @@ class ScopeTests(unittest.TestCase):
         manifest = (ROOT / "horus_dashboard_manager" / "config.yaml").read_text(encoding="utf-8")
         self.assertIn("name: Horus DBM", manifest)
         self.assertIn("panel_title: Horus DBM", manifest)
-        self.assertIn("version: 0.3.89", manifest)
+        self.assertIn("version: 0.3.90", manifest)
 
     def test_manager_links_are_styled_buttons(self):
         preview = manager.action_link("preview", "Preview")
@@ -286,45 +286,30 @@ class ScopeTests(unittest.TestCase):
         self.assertIn("HORUS / FULLER FAMILY", html_content)
         self.assertIn("radial-gradient", html_content)
 
-    def test_dashboard_home_and_gallery_routes_render(self):
+    def test_home_tools_and_gallery_routes_render(self):
         handler = manager.Handler.__new__(manager.Handler)
         handler.allowed = Mock(return_value=True)
         handler.show = Mock()
         handler.path = "/"
-        with patch.object(manager, "github_token", return_value="test"), patch.object(manager, "state_read", return_value={}), patch.object(manager.assets, "pending", return_value=False), patch.object(manager, "ACTIVE_ADVANCED_RELEASE", None):
+        with patch.object(manager.HOME, "get", return_value=manager.simple_home.state("good", "The dashboard is working", "No updates waiting.")):
             handler.do_GET()
         status, title, markup = handler.show.call_args.args
-        self.assertEqual(status, 200)
-        self.assertIn('<details class="control-disclosure"><summary class="control primary">Advanced setup &amp; maintenance</summary>', markup)
-        self.assertIn('href="operational"', markup)
-        self.assertNotIn('href="gallery"', markup)
-        self.assertIn('<form class="gallery-upload" method="post" action="manual-gallery-import" enctype="multipart/form-data">', markup)
-        self.assertIn('<label class="control primary gallery-picker" for="home-gallery-file">Add Artwork to Gallery</label>', markup)
-        self.assertIn('required type="file" name="artwork" accept=".zip,application/zip,application/x-zip-compressed"', markup)
-        self.assertIn('Import selected artwork', markup)
+        self.assertEqual((status, title), (200, "Horus"))
         upload = markup.split('<form class="gallery-upload"', 1)[1].split('</form>', 1)[0]
+        self.assertIn(' method="post" action="manual-gallery-import" enctype="multipart/form-data">', upload)
+        self.assertIn('for="home-gallery-file">Add artwork</label>', upload)
+        self.assertIn('required type="file" name="artwork" accept=".zip,application/zip,application/x-zip-compressed"', upload)
+        self.assertIn('Import selected artwork', upload)
         self.assertIn('name="csrf"', upload)
-        self.assertNotIn('action="gallery-import"', upload)
-
-        self.assertNotIn("Schlage fast reporting trial", markup)
-        self.assertNotIn("HORUS Kiosk Health", markup)
-        self.assertNotIn("Device Reporting Watchdog", markup)
-        advanced = markup.split('<summary class="control primary">Advanced setup &amp; maintenance</summary>', 1)[1].split("</details>", 1)[0]
-        self.assertIn("No pending updates", advanced)
-        self.assertNotIn("<form", advanced)
-        self.assertNotIn("Gallery", advanced)
-        self.assertNotIn("ILLUMINATED", markup)
         handler.path = "/operational"
-        handler.do_GET()
+        with patch.object(manager, "entity_on", return_value=None), patch.object(manager, "watchdog_enabled", return_value=True):
+            handler.do_GET()
         status, title, markup = handler.show.call_args.args
-        self.assertEqual((status, title), (200, "Operational Controls"))
-        self.assertIn('href="gallery"', markup)
-        self.assertIn('href="./"', markup)
-        for label in ("Schlage fast reporting trial", "HORUS Kiosk Health", "Device Reporting Watchdog"):
-            self.assertIn(label, markup)
-        for action in ("schlage-enable", "schlage-disable", "watchdog-enable", "watchdog-disable", "reporting-enable", "reporting-disable"):
-            self.assertIn('action="' + action + '"', markup)
-        self.assertNotIn("<details", markup)
+        self.assertEqual((status, title), (200, "Technical tools"))
+        for part in ('href="gallery"', 'href="./"', 'href="archive"', 'href="advanced"', 'action="sync"', 'action="schlage-enable"', 'action="schlage-disable"',
+                     'action="watchdog-disable"', 'action="reporting-enable"', 'action="reporting-disable"', 'href="background"', 'href="clients"'):
+            self.assertIn(part, markup)
+        self.assertNotIn('action="watchdog-enable"', markup)       # a known state shows only the button that changes it
         handler.path = "/gallery"
         with patch.object(manager.gallery_import, "count", return_value=5), patch.object(manager.manual_gallery, "read_catalog", return_value=[]):
             handler.do_GET()
@@ -365,44 +350,6 @@ class ScopeTests(unittest.TestCase):
                     self.assertIn("Kiosk refresh accepted." if refresh_result is True else "kiosk refresh unconfirmed", markup)
                 else:
                     self.assertEqual(title, "Gallery import failed")
-
-    def test_home_controls_share_geometry_and_accessible_disclosures(self):
-        handler = manager.Handler.__new__(manager.Handler)
-        handler.allowed = Mock(return_value=True)
-        handler.show = Mock()
-        handler.path = "/"
-        for state in ({}, {"backup": "verified"}):
-            with patch.object(manager, "github_token", return_value="test"), patch.object(manager, "state_read", return_value=state), patch.object(manager.assets, "pending", return_value=False):
-                handler.do_GET()
-            status, title, markup = handler.show.call_args.args
-            self.assertEqual(status, 200)
-            self.assertEqual(markup.count('class="actions home-actions"'), 1)
-            self.assertEqual(markup.count('<details class="control-disclosure">'), 1)
-            self.assertEqual(markup.count('<summary class="control primary">'), 1)
-            self.assertIn('<a class="control primary" href="operational">Operational controls</a>', markup)
-            self.assertIn('class="control danger"', markup)
-            for label in ("Sync dashboard to GitHub", "Preview proposed update", "Test connection", "Restore previous dashboard", "Operational controls", "Advanced setup &amp; maintenance"):
-                self.assertIn(label, markup)
-            self.assertEqual(markup.count("<div"), markup.count("</div>"))
-            self.assertEqual(markup.count("<details"), markup.count("</details>"))
-        css = manager.page("test", "").decode("utf-8")
-        self.assertIn(".home-actions > .control,.home-actions > form > .control,", css)
-        self.assertIn(".home-actions > .control-disclosure > .control", css)
-        self.assertIn("height:var(--home-control-height);min-height:var(--home-control-height)", css)
-        self.assertIn("font:600 15px/1.35 var(--sans)", css)
-        self.assertIn("--home-control-height:58px", css)
-        self.assertIn("--home-control-height:64px", css)
-        self.assertIn('.gallery-upload input[type=file]{position:absolute;', css)
-        self.assertIn('.gallery-upload:has(input[type=file]:focus-visible) .gallery-picker', css)
-        self.assertIn('.gallery-upload:has(input[type=file]:valid) .gallery-confirm{display:block}', css)
-        self.assertNotIn('.gallery-upload:has(input[type=file]:valid) .gallery-picker{height:auto', css)
-        self.assertIn('height:var(--home-control-height);opacity:0;cursor:pointer', css)
-
-
-        self.assertIn("summary.control::-webkit-details-marker{display:none}", css)
-        self.assertIn("details:not(.control-disclosure)[open] summary", css)
-        self.assertIn(".control-disclosure > summary.control:after", css)
-        self.assertIn(".control-disclosure[open] > summary.control:after", css)
 
     def test_manager_still_rejects_unlisted_navigation(self):
         with self.assertRaises(ValueError):
@@ -896,5 +843,5 @@ class MobileRestartTests(unittest.TestCase):
         self.assertIn('if route.path == "/illuminated-standby-stage":\n                        status = status + " " + validate_and_restart_eye()', standby_route)
         self.assertIn("illuminated_standby_tv.unstage()", standby_route)
         self.assertFalse(hasattr(manager, "request_mobile_core_" + "restart"))
-        self.assertIn("Core stays running", source)
+        self.assertIn("Home Assistant does not restart", source)
         self.assertIn("refreshed = refresh_kiosk_after_apply()", source)

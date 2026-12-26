@@ -209,7 +209,7 @@ class Release(unittest.TestCase):
         import ast
         import inspect
         import textwrap
-        parsed = ast.parse(textwrap.dedent(inspect.getsource(manager.Handler.do_POST)))
+        parsed = ast.parse(textwrap.dedent(inspect.getsource(manager.Handler.handle_post)))
         routes = set()
         for node in ast.walk(parsed):
             if isinstance(node, ast.Compare) and isinstance(node.left, ast.Attribute) and node.left.attr == 'path':
