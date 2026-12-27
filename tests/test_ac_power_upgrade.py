@@ -149,6 +149,34 @@ class Release(unittest.TestCase):
                         with self.assertRaises(manager.BridgeError): manager.require_current_advanced_action(action)
 
 
+class ShownOnce(unittest.TestCase):
+    """The whole page, as it is when the dashboard file is newer than every older release: those all say "waiting"."""
+    OLDER = ('page_idle_phase', 'ac_instant_phase', 'standby_lock_phase', 'ac_startup_phase', 'ac_verified_phase', 'refine_phase', 'remote_phase', 'experience_phase')
+
+    def page(self, state='pending', **phases):
+        older = {name: (lambda: 'waiting') for name in self.OLDER}
+        with patch.multiple(manager, page_idle_guards=lambda: False, standby_lock_guards=lambda: False, advanced_release_state=lambda: state,
+                            **{**older, **{name: (lambda value=value: value) for name, value in phases.items()}}):
+            return manager.advanced_install_markup()
+
+    def test_a_waiting_update_has_one_card(self):
+        for action, phases in (('ac-power-apply', {'ac_power_phase': 'new', 'tv_home_phase': 'installed', 'tv_local_phase': 'installed'}),
+                               ('tv-home-apply', {'ac_power_phase': 'waiting', 'tv_home_phase': 'new', 'tv_local_phase': 'installed'}),
+                               ('tv-home-apply', {'ac_power_phase': 'blocked', 'tv_home_phase': 'new', 'tv_local_phase': 'installed'}),
+                               ('tv-local-apply', {'ac_power_phase': 'waiting', 'tv_home_phase': 'waiting', 'tv_local_phase': 'new'})):
+            page = self.page(**phases)
+            self.assertEqual((page.count('action="' + action + '"'), page.count('Approve &amp; Apply')), (1, 1), action)
+
+    def test_an_older_release_without_a_place_of_its_own_still_shows_at_the_bottom(self):
+        release = {'id': 'x', 'render': lambda: 'OLDER CARD'}
+        with patch.object(manager, 'current_advanced_release', return_value=release):
+            self.assertEqual(self.page(ac_power_phase='installed', tv_home_phase='installed', tv_local_phase='installed').count('OLDER CARD'), 1)
+
+    def test_nothing_waiting(self):
+        page = self.page(state='complete', ac_power_phase='installed', tv_home_phase='installed', tv_local_phase='installed')
+        self.assertNotIn('Approve &amp; Apply', page); self.assertIn('No pending updates', page)
+
+
 class Pins(unittest.TestCase):
     def test_exact_commit_and_files(self):
         self.assertRegex(u.REF, '^[0-9a-f]{40}$'); self.assertEqual(set(u.FILES), set(SOURCES)); self.assertTrue(u.RELEASE_ID.endswith(u.REF))
