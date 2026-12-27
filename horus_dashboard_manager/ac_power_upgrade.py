@@ -26,8 +26,9 @@ FILES = {'__init__.py': ('ef82e4a81d984a3842ebf4e6a6b20488daba7e18', 3294),
          'manifest.json': ('556bf5ac894f802bca468f4b141df4485e5c9ce8', 324),
          'services.yaml': ('68c91749870e7cde02a4c2c24a9451c3fed05e6f', 279)}
 FRAGMENT = b"horus_ac_power:\n"
-# Our line alone on its line, with nothing indented below it.
-LINE = re.compile(rb'(?m)^horus_ac_power:[ \t]*\r?(?:\n|\Z)(?![ \t]+\S)')
+# Our line alone on its line, with nothing indented below it, also not after empty lines.
+LINE = re.compile(rb'(?m)^horus_ac_power:[ \t]*\r?(?:\n|\Z)(?!(?:[ \t]*\r?\n)*[ \t]+\S)')
+PREPARED = '.horus-ac-power-'
 
 
 def record():
@@ -102,12 +103,26 @@ def without_line(r, current):
     return LINE.sub(b'', current)
 
 
+def sweep(target):
+    """Folders an interrupted installation prepared. Home Assistant looks into every folder here, so one must not stay."""
+    for path in target.parent.glob(PREPARED + '*'):
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+
+
+def only_ours(target):
+    """Nothing but our exact files, also when an interrupted removal already took some."""
+    return target.is_dir() and all(path.name == '__pycache__' or path.name in FILES and not path.is_symlink() and path.is_file()
+                                   and (hw.blob(path.read_bytes()), path.stat().st_size) == FILES[path.name] for path in target.iterdir())
+
+
 def remove(r):
     config, target = places()
     current = config.read_bytes()
     wanted = without_line(r, current)
-    if target.exists() and not hw.installed_matches(target, FILES):
+    if target.exists() and not only_ours(target):
         raise ValueError('The horus_ac_power files were changed; nothing was removed')
+    sweep(target)
     # The line first: a line without its component would fail the next configuration check.
     if wanted != current:
         assets.atomic(config, wanted, config.stat().st_mode & 0o777)
@@ -131,11 +146,10 @@ def apply(fetch, api, validate):
     original = config.read_bytes()
     r = {'status': 'staging', 'ref': REF, 'configuration': base64.b64encode(original).decode()}
     save(r)
-    prepared = None
     try:
-        prepared = hw._write_dir(target.parent, '.horus-ac-power-', files)
+        sweep(target)
+        prepared = hw._write_dir(target.parent, PREPARED, files)
         prepared.rename(target)
-        prepared = None
         if config.read_bytes() != original:
             raise ValueError('configuration.yaml changed during installation')
         assets.atomic(config, with_line(original), config.stat().st_mode & 0o777)
@@ -145,8 +159,6 @@ def apply(fetch, api, validate):
         r['status'] = 'installed'
         save(r)
     except Exception as failure:
-        if prepared is not None and prepared.exists():
-            shutil.rmtree(prepared)
         try:
             remove(r)
             r['status'] = 'rolled_back'
@@ -154,7 +166,7 @@ def apply(fetch, api, validate):
         except Exception as recovery:
             raise ValueError('Installation failed and needs recovery; do not restart: ' + type(failure).__name__ + ' / ' + str(recovery)) from failure
         raise
-    return 'horus_ac_power ' + VERSION + ' is in place and the configuration verified. No AC was switched.'
+    return 'horus_ac_power ' + VERSION + ' is in place and configuration.yaml is valid. The page says when Home Assistant has loaded it. No AC was switched.'
 
 
 def restore():

@@ -82,13 +82,36 @@ class Release(unittest.TestCase):
                 else: self.fail('fewer steps than thought')
             if self.stop == 1: self.assertEqual(self.phase(), 'new'); self.untouched(); continue
             self.assertEqual(self.phase(), 'recovery_required')
-            u.restore(); [__import__('shutil').rmtree(p) for p in (self.root / 'custom_components').glob('.horus-ac-power-*')]
-            self.untouched(); self.assertEqual(self.phase(), 'new'); (self.root / 'record.json').unlink()
+            u.restore(); self.untouched(); self.assertEqual(self.phase(), 'new'); (self.root / 'record.json').unlink()
+
+    def test_a_way_back_stopped_anywhere_can_be_finished(self):
+        real = u.shutil.rmtree
+        for gone in ([], ['__init__.py'], ['manifest.json', 'services.yaml'], list(SOURCES)):
+            self.apply()
+            def half(path, *a, **k):
+                for name in gone: (path / name).unlink()
+                raise Killed()
+            with patch.object(u.shutil, 'rmtree', half), self.assertRaises(Killed): u.restore()
+            self.assertEqual(self.phase(), 'recovery_required'); self.assertNotIn(b'horus_ac_power', self.config.read_bytes())
+            u.restore(); self.untouched(); self.assertEqual(self.phase(), 'new')
+        self.assertIs(u.shutil.rmtree, real)
+
+    def test_a_disk_error_and_an_old_leftover_leave_no_prepared_folder(self):
+        left = self.root / 'custom_components' / '.horus-ac-power-old'; left.mkdir(); (left / 'manifest.json').write_bytes(SOURCES['manifest.json'])
+        self.apply(); self.assertFalse(left.exists()); u.restore(); self.untouched()
+        real = Path.write_bytes
+        def full(path, raw):
+            if path.name == 'services.yaml': raise OSError('disk full')
+            return real(path, raw)
+        with patch.object(Path, 'write_bytes', full), self.assertRaises(OSError): self.apply()
+        self.untouched(); self.assertEqual(self.phase(), 'new')
 
     def test_other_lines_and_other_peoples_files_are_kept(self):
         self.apply(); self.config.write_bytes(self.config.read_bytes() + b'\nmine:\n  a: 1\n'); u.restore()
         self.untouched(CONFIG + b'\n\nmine:\n  a: 1\n')
         self.config.write_bytes(CONFIG); self.apply(); self.config.write_bytes(CONFIG + b'\nhorus_ac_power:\n  x: 1\n'); self.assertEqual(self.phase(), 'recovery_required')
+        with self.assertRaisesRegex(ValueError, 'was edited'): u.restore()
+        self.config.write_bytes(CONFIG + b'\nhorus_ac_power:\n\n  x: 1\n'); self.assertEqual(self.phase(), 'recovery_required')
         with self.assertRaisesRegex(ValueError, 'was edited'): u.restore()
         self.config.write_bytes(CONFIG + b'\nhorus_ac_power:\n'); (self.target / '__init__.py').write_text('mine')
         with self.assertRaisesRegex(ValueError, 'nothing was removed'): u.restore()
