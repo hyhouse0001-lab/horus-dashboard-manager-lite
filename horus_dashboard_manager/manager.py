@@ -1397,7 +1397,7 @@ def script_request(script_id, method="GET", document=None):
     if script_id not in allowed or method not in ("GET", "POST", "DELETE") or (method == "DELETE" and script_id not in removable):
         raise BridgeError("Unapproved script operation")
     # The five AC IDs have two approved forms: the released one and the verified one that replaces it.
-    # Four TV IDs too: the released form, the one that works without SmartThings, and for one of them the one that shows the Apple TV home screen.
+    # Four TV IDs too: the released form, the one that works without SmartThings, and for two of them the one that shows the Apple TV home screen.
     if method == "POST" and document not in (allowed[script_id], ac_verified_presets().get(script_id, allowed[script_id]), tv_local_replaced().get(script_id, allowed[script_id]), tv_home_replaced().get(script_id, allowed[script_id])):
         raise BridgeError("Script differs from approved fixed preset")
     token = os.environ.get("SUPERVISOR_TOKEN")
@@ -2748,7 +2748,7 @@ def tv_home_card():
     return ('<section class="card"><h3>Living room On shows the Apple TV home screen</h3><p>'
             'On wakes the TV and the Apple TV together and goes to the Apple TV home screen, even if something was left paused. '
             'If the TV is already on and something is playing, On leaves it alone. The button looks the same. '
-            'Adds one small script and replaces one. No restart, and nothing is switched now. You can go back.</p>'
+            'Adds two small scripts and replaces two. No restart, and nothing is switched now. You can go back.</p>'
             + form_button('/tv-home-apply', 'Approve & Apply') + '</section>')
 
 TV_HOME_RELEASE = {'id':tv_home_upgrade.RELEASE_ID, 'actions':('/tv-home-apply',), 'render':tv_home_card,

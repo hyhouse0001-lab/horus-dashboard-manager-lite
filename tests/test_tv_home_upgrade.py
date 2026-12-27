@@ -11,7 +11,7 @@ import manager
 import tv_home_presets as presets
 import tv_home_upgrade as u
 
-POWER, HOME = 'horus_living_remote_power', 'horus_living_atv_home'
+POWER, OPEN, HOME, KEY = 'horus_living_remote_power', 'horus_living_open', 'horus_living_atv_home', 'horus_living_atv_home_key'
 
 
 class AppleTvHome(base.Home):
@@ -32,7 +32,7 @@ class AppleTvHome(base.Home):
         with self.assertRaises(ValueError): self.put()
         self.ready(); self.assertEqual(self.home(), 'new'); self.assertIn('No restart', self.put())
         self.assertEqual((self.home(), self.phase()), ('installed', 'installed'))
-        self.assertEqual([x for x in self.log if x[0] != 'GET' and not x[1].startswith('config')], [('POST', HOME), ('POST', POWER)])
+        self.assertEqual([x for x in self.log if x[0] != 'GET' and not x[1].startswith('config')], [('POST', KEY), ('POST', HOME), ('POST', POWER), ('POST', OPEN)])
         self.assertEqual({k: v for k, v in self.scripts.items() if v != self.installed.get(k)}, json.loads(json.dumps(presets.presets())))
         with self.assertRaises(ValueError): self.put()
         u.restore(self.script); self.assertEqual(self.scripts, self.installed); self.assertEqual((self.home(), self.phase()), ('new', 'installed'))
@@ -41,12 +41,12 @@ class AppleTvHome(base.Home):
 
     def test_home_failures_put_everything_back(self):
         self.ready()
-        for self.broken in (('POST', HOME), ('POST', POWER)):
+        for self.broken in (('POST', KEY), ('POST', HOME), ('POST', POWER), ('POST', OPEN)):
             with self.assertRaises(manager.BridgeError): self.put()
             self.assertEqual(self.scripts, self.installed); self.assertEqual(self.home(), 'new')
         self.broken = None; self.put(); self.broken = ('DELETE', HOME)
         with self.assertRaises(manager.BridgeError): u.restore(self.script)
-        self.assertEqual(self.home(), 'recovery_required'); self.broken = None; u.restore(self.script); self.assertEqual(self.scripts, self.installed)
+        self.assertEqual((self.home(), self.phase()), ('recovery_required', 'installed')); self.broken = None; u.restore(self.script); self.assertEqual(self.scripts, self.installed)
         with patch.object(u, 'put', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.put()
         self.assertEqual(self.home(), 'recovery_required'); u.restore(self.script); self.assertEqual(self.scripts, self.installed)
 
@@ -57,6 +57,13 @@ class AppleTvHome(base.Home):
         self.assertEqual((self.home(), self.phase()), ('recovery_required', 'recovery_required'))
         with self.assertRaisesRegex(ValueError, 'nothing was changed'): u.restore(self.script)
         self.assertEqual(self.scripts, edited)
+
+    def test_the_key_is_never_stopped_halfway(self):
+        for name, document in presets.presets().items():
+            text = json.dumps(document)
+            self.assertEqual('hold_secs' in text, name == KEY)
+            self.assertNotIn(json.dumps({'action': 'script.turn_off', 'target': {'entity_id': 'script.' + KEY}}), text)
+        self.assertEqual(presets.created()[KEY]['mode'], 'single')      # started with script.turn_on, so nothing that is stopped waits in it
 
     def test_home_page_and_guards(self):
         shown = {'new': {'tv-home-apply', 'tv-local-rollback'}, 'installed': {'tv-home-rollback'}, 'recovery_required': {'tv-home-rollback'}, 'unknown': set()}

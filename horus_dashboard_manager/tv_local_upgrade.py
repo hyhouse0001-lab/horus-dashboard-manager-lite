@@ -69,9 +69,9 @@ def phase(script, api, wake):
     """'new' | 'installed' | 'waiting' | 'recovery_required'."""
     r = record()
     if active(r):
-        # The next release (tv_home_upgrade) replaces one of these scripts again. That is not an edit by the owner.
-        ours = {**created(), **replaced()}
-        if r.get('status') != 'installed' or not (scripts_are(script, ours) or scripts_are(script, {**ours, **with_home()})):
+        # The next release (tv_home_upgrade) replaces some of these scripts again. That is not an edit by the owner.
+        ours, next_release = {**created(), **replaced()}, with_home()
+        if r.get('status') != 'installed' or any(config(script(name)) not in (document, next_release.get(name, document)) for name, document in ours.items()):
             return 'recovery_required'
         return 'installed' if loaded(wake) else 'recovery_required'
     return 'new' if linked(api) and scripts_are(script, released()) and not any(script(name) is not None for name in created()) else 'waiting'

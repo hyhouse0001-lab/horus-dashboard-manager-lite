@@ -1,6 +1,6 @@
 """Owner-approved: living room On also shows the Apple TV home screen (H-028). On top of the TV buttons release (tv_local_upgrade).
 
-One new script, then one replaced. No dashboard file, no restart, no TV or Apple TV command. A script edited by the owner is never
+Two new scripts, then two replaced. No dashboard file, no restart, no TV or Apple TV command. A script edited by the owner is never
 overwritten or deleted, a record is written before the first change, and any failure puts everything back.
 """
 import json
@@ -49,7 +49,7 @@ def apply(script, below):
         raise ValueError('The TV buttons must be installed first, with their scripts unchanged')
     save('staging')
     try:
-        put(script, created())          # first: the replaced script calls it
+        put(script, created())          # first: the replaced ones call them
         put(script, replaced())
         save('installed')
     except Exception as failure:
@@ -62,7 +62,7 @@ def apply(script, below):
 
 
 def restore(script):
-    """The script of the TV buttons release, exactly. Can be repeated after a failure."""
+    """The scripts of the TV buttons release, exactly. Can be repeated after a failure."""
     if not active(record()):
         raise ValueError('The On button was not changed by this release')
     before, after, new = released(), replaced(), created()

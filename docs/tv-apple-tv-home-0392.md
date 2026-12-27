@@ -9,10 +9,16 @@ The owner asked for one press that wakes the TV and the Apple TV and shows the A
 | TV on, nothing playing | Home screen |
 
 - The home screen is asked for by holding Back, which Apple documents as going to the Home Screen. The TV button can open the Apple TV app instead, depending on a setting, and a second press does something else.
-- It is sent by a script of its own (`horus_living_atv_home`), at the same time as the TV is woken. An Apple TV that does not answer never delays or fails the TV request.
-- Off drops a home request that is still waiting. Opening Home or an app from the remote page goes there itself, so nothing is added to it.
-- "TV on" is what Home Assistant last heard, up to about 10 seconds old. Pressed right after the TV was switched off with its own remote while the Apple TV still plays, On wakes the TV without going to the home screen.
+- The wait for the Apple TV (`horus_living_atv_home`) runs beside the TV request, so an Apple TV that does not answer never delays or fails it. The key itself (`horus_living_atv_home_key`) is a script that nothing stops: a hold that is cut off would leave the key down.
+- Off, Home and the app buttons drop a home request that is still waiting and let a key that is down go first. An app always wins over the home screen of On, whichever was pressed first; for 30 seconds after one was opened, On does not go home.
+- On right after Off wakes the Apple TV again, also while Home Assistant still shows it awake.
 
-One script is added and `horus_living_remote_power` is replaced, on top of the 0.3.91 TV buttons, which must go back second. No restart, no dashboard file, no command at install.
+What counts as playing is what Home Assistant shows:
+- Loading, seeking and stopped count as not playing.
+- A TV that uses another input or its own app counts as "nothing playing". On then goes to the Apple TV home screen, which may switch the input.
+- "TV off" is up to about 10 seconds old, and one failed poll also reads as off. If something plays and the TV is really on, On then goes to the home screen. An unknown or unavailable TV is not taken for off.
+- The other way round, a TV just switched off with its own remote still reads as on. If the Apple TV still plays, On wakes the TV without going home.
+
+Two scripts are added and two replaced (`horus_living_remote_power`, `horus_living_open`), on top of the 0.3.91 TV buttons, which must go back second. No restart, no dashboard file, no command at install.
 
 Not proven here: that the TV shows the Apple TV's input when it wakes. An Apple TV that wakes from sleep switches the input over HDMI if that is enabled; for one that is already awake no source confirms it. Tests use Home Assistant's real integrations with a simulated TV and Apple TV.
