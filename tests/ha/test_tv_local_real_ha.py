@@ -405,13 +405,12 @@ async def test_on_soon_after_off_wakes_it_and_goes_home(hass, house, lag, gap):
 
 
 async def test_off_during_the_pause_after_waking_drops_the_home_request_before_it_sends_sleep(hass, house):
-    tv = Tv(hass, False); await house.start(tv, atv="off", home=True)
-    first = hass.async_create_task(ask(hass, "horus_living_remote_power", "on"))
-    for _ in range(200):
-        if tv.reported: break
-        await asyncio.sleep(0.001)
-    await asyncio.gather(first, ask(hass, "horus_living_remote_power", "off"), return_exceptions=True); await later(house, 4)
-    assert "suspend" in house.keys and "menu down" not in house.keys[house.keys.index("suspend"):]
+    tv = Tv(hass, True); await house.start(tv, atv="off", home=True)
+    first = hass.async_create_task(ask(hass, "horus_living_remote_power", "on")); await asyncio.sleep(0.5 / SPEED)
+    assert house.keys == ["wakeup"] and hass.states.get("script." + H.HOME).state == "on"
+    assert await ask(hass, "horus_living_remote_power", "off") == "confirmed"
+    await asyncio.gather(first, return_exceptions=True); await later(house, 3)
+    assert house.keys == ["wakeup", "suspend"] and not tv.on
 
 
 async def test_off_drops_a_home_request_that_still_waits(hass, house):

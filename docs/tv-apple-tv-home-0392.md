@@ -10,8 +10,8 @@ The owner asked for one press that wakes the TV and the Apple TV and shows the A
 
 - The home screen is asked for by holding Back, which Apple documents as going to the Home Screen. The TV button can open the Apple TV app instead, depending on a setting, and a second press does something else.
 - The wait for the Apple TV (`horus_living_atv_home`) runs beside the TV request, so an Apple TV that does not answer never delays or fails it. The key itself (`horus_living_atv_home_key`) is a script that nothing stops: a hold that is cut off would leave the key down.
-- Off, Home and the app buttons drop a home request that is still waiting and let a key that is down go first. An app always wins over the home screen of On, whichever was pressed first; for 30 seconds after one was opened, On does not go home.
-- On right after Off wakes the Apple TV again, also while Home Assistant still shows it awake.
+- Off, Home and the app buttons drop a home request that is still waiting and let a key that is down go first. An app always wins over the home screen of On, whichever was pressed first; for 30 seconds after one was opened, On does not go home, even after an Off in between.
+- On right after Off wakes the Apple TV again, also while Home Assistant still shows it awake. Within about 3 seconds of an Off that stopped something playing, it may come back without the home screen; press On again.
 
 What counts as playing is what Home Assistant shows:
 - Loading, seeking and stopped count as not playing.
