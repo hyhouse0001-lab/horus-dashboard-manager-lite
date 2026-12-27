@@ -2725,7 +2725,7 @@ def tv_local_card():
             'On wakes a TV over the network, and for the living room also through the Apple TV. '
             'The bedroom TV can be switched on this way, but off only after it is paired once with Home Assistant. '
             'For this, On needs "Power On with Mobile" (or the same under another name) in the TV\'s network settings. '
-            'Adds Home Assistant\'s own Wake on LAN and changes eight TV scripts. No restart, and no TV is switched now. You can go back.</p>'
+            'Adds Home Assistant\'s own Wake on LAN and four small scripts, and replaces four TV scripts. No restart, and no TV is switched now. You can go back, but the old buttons need SmartThings.</p>'
             + form_button('/tv-local-apply', 'Approve & Apply') + '</section>')
 
 TV_LOCAL_RELEASE = {'id':tv_local_upgrade.RELEASE_ID, 'actions':('/tv-local-apply',), 'render':tv_local_card,
@@ -2902,9 +2902,9 @@ def advanced_install_markup():
         return tv_local_card()
     if tv in ('installed','recovery_required','unknown'):
         note = {'installed': 'TV buttons over the home network: installed and verified.',
-                'recovery_required': 'The TV buttons were not finished, or one of their scripts was edited.',
+                'recovery_required': 'The TV buttons need attention: the update was not finished, a TV script was edited, or Wake on LAN is switched off in Home Assistant.',
                 'unknown': 'TV buttons over the home network: installed. Home Assistant cannot be reached to check them.'}[tv]
-        return ('<p class="muted">' + note + '</p>' + form_button('/tv-local-rollback','Go back to the SmartThings TV buttons',danger=True)
+        return ('<p class="muted">' + note + '</p>' + ('' if tv == 'unknown' else form_button('/tv-local-rollback','Go back to the SmartThings TV buttons',danger=True))
                 + _older_install_markup())
     return _older_install_markup()
 

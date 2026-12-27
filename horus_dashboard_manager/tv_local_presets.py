@@ -18,9 +18,11 @@ WAKE_ACTION = 'wake_on_lan.send_magic_packet'
 # After its power key the Samsung TV integration answers "off" by itself for 20 s, whatever the TV does. Only a later report counts.
 BLIND = 22
 # The Apple TV going to sleep can switch the TV off over HDMI. Look again after this long, or the key would switch it back on.
-HDMI = 10
+HDMI = 15
 # A TV that was just woken may still report off. An "off" request waits this long for it instead of being fooled.
 WAKING = 30
+# A key pressed later than this in the minute could no longer be confirmed.
+LAST_KEY = 34
 APPLE_SLEEP = 'horus_living_atv_sleep'
 LIVING = 'media_player.living_room_the_tv_in_the_living_room_5'         # Samsung TV integration, on the home network
 LIVING_SEEN = 'remote.living_room_the_tv_in_the_living_room_3'          # its remote: see `seen` below
@@ -84,8 +86,10 @@ def _power(room, tv, seen):
     is_on, is_off, seconds = 'states(seen) in ' + ON, 'states(seen) in ' + OFF, 'now().timestamp()'
     # "Fresh": the TV said it after this request, after the integration's own "off", and after the Apple TV had time to act.
     after = [_at(key) + ' + %s' % BLIND] + ([_at(APPLE_SLEEP) + ' + %s' % HDMI] if room == 'living' else [])
-    fresh = "(states[seen] is not none and as_timestamp(states[seen].last_reported) > [as_timestamp(started), " + ', '.join(after) + "] | max)"
-    is_done = "((%s) if desired == 'on' else (%s and %s and %s - %s > %s))" % (is_on, is_off, fresh, seconds, _at(wake), WAKING)
+    def newer(than): return "(states[seen] is not none and as_timestamp(states[seen].last_reported) > [" + ', '.join(than) + "] | max)"
+    fresh = newer(['as_timestamp(started)', *after])
+    # On: an "on" from before a recent off proves nothing. Without a recent off it is believed as it stands.
+    is_done = "((%s and " % is_on + newer(['0', *after]) + ") if desired == 'on' else (%s and %s and %s - %s > %s))" % (is_off, fresh, seconds, _at(wake), WAKING)
     left = "[0.1, 58 - (now() - as_datetime(started)).total_seconds()] | max"
 
     def attempt(script):
@@ -101,7 +105,7 @@ def _power(room, tv, seen):
         'sequence': [
             _if("desired in ['on','off']"),
             {'variables': {'started': '{{ now().isoformat() }}', 'tv': tv, 'seen': seen}},
-            {'variables': {'already': "{{ states(seen) in (" + ON + " if desired == 'on' else " + OFF + ") }}"}},
+            {'variables': {'already': "{{ " + is_done + " if desired == 'on' else " + is_off + " }}"}},
             # A bedroom TV that is not paired cannot be switched off from here: say so at once.
             {'if': [_if("desired == 'on' or " + paired)], 'then': [{'repeat': {
                 'while': [_if('(now() - as_datetime(started)).total_seconds() < 56'), _if('repeat.index == 1 or not ' + is_done)],
@@ -109,7 +113,7 @@ def _power(room, tv, seen):
                     {'choose': [
                         # Waking a TV that is on does nothing, so the first round always sends it: its report may be old.
                         {'conditions': [_if("desired == 'on'")], 'sequence': attempt(wake)},
-                        {'conditions': [_if(is_on + ' and ' + fresh)], 'sequence': attempt(key)}],
+                        {'conditions': [_if(is_on + ' and ' + fresh + ' and (now() - as_datetime(started)).total_seconds() < %s' % LAST_KEY)], 'sequence': attempt(key)}],
                      # Off, and the last report is too old to act on: ask the TV, at most every 5 seconds.
                      'default': [{'if': [_if('repeat.index % 5 == 1 and not ' + fresh)], 'then': [ask]}]},
                     {'wait_template': '{{ ' + is_done + ' }}', 'continue_on_timeout': True,

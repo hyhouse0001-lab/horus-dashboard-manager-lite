@@ -47,11 +47,11 @@ class Tv:
 def fast(node):
     """The same scripts with every number of seconds divided by SPEED."""
     text = json.dumps(node)
-    for old, new in ((" + 22", " + %s" % (22 / SPEED)), (" + 10]", " + %s]" % (10 / SPEED)), (" > 30)", " > %s)" % (30 / SPEED)), ("< 56", "< %s" % (56 / SPEED)),
+    for old, new in ((" + 22", " + %s" % (22 / SPEED)), (" + 15]", " + %s]" % (15 / SPEED)), ("< 34", "< %s" % (34 / SPEED)), (" > 30)", " > %s)" % (30 / SPEED)), ("< 56", "< %s" % (56 / SPEED)),
                      ("0.1, 58 -", "0.02, %s -" % (58 / SPEED)), ("8 if desired == 'on' else 1", "%s if desired == 'on' else %s" % (8 / SPEED, 1 / SPEED)),
                      ('"milliseconds": 150', '"milliseconds": 5'), ('"seconds": 4}', '"seconds": 0.2}'), ('"seconds": 20}', '"seconds": 1}'), ('"milliseconds": 1200', '"milliseconds": 20')):
         text = text.replace(old, new)
-    assert not re.search(r"\+ 22\b|> 30\)|< 56|58 -", text)
+    assert not re.search(r"\+ 22\b|> 30\)|< 56|< 34|\+ 15\]|58 -", text)
     return json.loads(text)
 
 
@@ -166,7 +166,7 @@ async def test_the_apple_tv_sleeps_but_hdmi_control_is_off(hass, house):
 async def test_a_tv_that_ignores_the_key_is_an_honest_failure(hass, house):
     tv = Tv(hass, True, obeys=False); await house.start(tv)
     assert await ask(hass, "horus_living_remote_power", "off") == "failed"
-    assert tv.on and tv.keys in (2, 3)
+    assert tv.on and tv.keys == 2
 
 
 async def test_a_report_rewritten_without_asking_the_tv_proves_nothing(hass, house):
@@ -223,6 +223,15 @@ async def test_on_right_after_off_ends_on(hass, house):
     assert await ask(hass, "horus_living_remote_power", "on") == "confirmed" and tv.on
     await asyncio.gather(first, return_exceptions=True)
     assert tv.keys == 1
+
+
+@pytest.mark.parametrize("gap", [0.3, 1, 2, 3, 4, 6, 9, 14])
+async def test_on_soon_after_off_with_the_apple_tv_awake_does_not_trust_the_old_on(hass, house, gap):
+    tv = Tv(hass, True); await house.start(tv, atv="playing")
+    first = hass.async_create_task(ask(hass, "horus_living_remote_power", "off")); await asyncio.sleep(gap / SPEED)
+    assert await ask(hass, "horus_living_remote_power", "on") == "confirmed"
+    assert tv.on and tv.reported and tv.keys == 0
+    await asyncio.gather(first, return_exceptions=True)
 
 
 async def test_off_right_after_on_ends_off(hass, house):

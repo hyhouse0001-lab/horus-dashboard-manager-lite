@@ -104,7 +104,7 @@ class Home(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, 'sent'): manager.script_request(name, 'POST', document)
 
     def test_page_buttons_and_guards(self):
-        shown = {'new': {'tv-local-apply'}, 'installed': {'tv-local-rollback'}, 'recovery_required': {'tv-local-rollback'}, 'unknown': {'tv-local-rollback'}}
+        shown = {'new': {'tv-local-apply'}, 'installed': {'tv-local-rollback'}, 'recovery_required': {'tv-local-rollback'}, 'unknown': set()}
         for phase, buttons in shown.items():
             with patch.object(manager, 'tv_local_phase', return_value=phase), patch.object(manager, '_older_install_markup', return_value=''):
                 page = manager.advanced_install_markup()

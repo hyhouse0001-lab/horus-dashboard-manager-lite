@@ -14,10 +14,11 @@ The integration switches a Samsung TV off with the power key. The same key switc
 
 - It is pressed only when the TV was asked after the request, and said it is on.
 - For 20 s after a press the integration answers "off" by itself. Only a later report counts.
-- When the Apple TV goes to sleep it can switch the TV off over HDMI, so the TV is looked at 10 s later. Without that, the key would switch it on again.
+- When the Apple TV goes to sleep it can switch the TV off over HDMI, so the TV is looked at 15 s later. Without that, the key would switch it on again.
 - Only the integration's *remote* is believed. Its media player is also rewritten, unchanged, by update_entity calls and volume events.
+- An "on" from before a recent Off is not believed either: On keeps trying until the TV says so again.
 
-An Off that needs the key while the Apple TV is awake therefore takes about 10 s, and the answer about 20 s more.
+An Off that needs the key while the Apple TV is awake therefore takes about 15 s, and the answer about 20 s more.
 
 ## Install and go back
 
