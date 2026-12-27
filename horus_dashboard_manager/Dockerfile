@@ -14,6 +14,8 @@ COPY ac_instant_upgrade.py /ac_instant_upgrade.py
 COPY page_idle_upgrade.py /page_idle_upgrade.py
 COPY tv_local_presets.py /tv_local_presets.py
 COPY tv_local_upgrade.py /tv_local_upgrade.py
+COPY tv_home_presets.py /tv_home_presets.py
+COPY tv_home_upgrade.py /tv_home_upgrade.py
 COPY living_remote_presets.py /living_remote_presets.py
 COPY tv_power_presets.py /tv_power_presets.py
 COPY nursery_awake_stop.py /nursery_awake_stop.py

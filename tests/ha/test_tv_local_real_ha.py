@@ -18,6 +18,7 @@ from homeassistant.setup import async_setup_component
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "horus_dashboard_manager"))
 import tv_local_presets as L
 import living_remote_presets as R
+import tv_home_presets as H
 
 SPEED = 20
 LIVING, BEDROOM, ATV = L.LIVING, L.BEDROOM, R.ATV
@@ -91,11 +92,12 @@ async def house(hass):
         return entry
 
     class House: pass
-    h = House(); h.tvs, h.pair, h.hass, h.sent, h.hdmi = tvs, pair, hass, [], True
+    h = House(); h.tvs, h.pair, h.hass, h.sent, h.hdmi, h.calls, h.when, h.answers = tvs, pair, hass, [], True, [], [], True
 
     async def remote(call):
         command = call.data["command"]; command = command[0] if isinstance(command, list) else command
-        h.sent.append(command)
+        h.sent.append(command); h.calls.append(dict(call.data)); h.when.append(hass.loop.time())
+        if not h.answers: return
         if command == "suspend":
             hass.states.async_set(ATV, "off")
             if h.hdmi and tvs["living"].on: hass.loop.call_later(2 / SPEED, tvs["living"].turn, False)
@@ -103,7 +105,7 @@ async def house(hass):
             hass.states.async_set(ATV, "idle")
             if h.hdmi and not tvs["living"].on: hass.loop.call_later(2 / SPEED, tvs["living"].turn, True)
 
-    async def start(living=None, bedroom=None, atv="off"):
+    async def start(living=None, bedroom=None, atv="off", home=False):
         if living:
             tvs["living"] = living; await pair("living", LIVING)
             for _ in range(200):                       # the first poll
@@ -119,7 +121,7 @@ async def house(hass):
             entities.async_get_or_create("media_player", "dlna_dmr", "d", suggested_object_id=BEDROOM.split(".")[1], device_id=device.id)
             hass.states.async_set(BEDROOM, "idle" if bedroom.on else "unavailable")
         hass.services.async_register("remote", "send_command", remote)
-        assert await async_setup_component(hass, "script", {"script": fast({**R.presets(), **L.presets()})})
+        assert await async_setup_component(hass, "script", {"script": fast({**R.presets(), **L.presets(), **(H.presets() if home else {})})})
         await hass.async_block_till_done()
     h.start = start
     yield h
@@ -291,3 +293,79 @@ async def test_the_placeholder_entry_offers_the_wake_action_and_goes_away_again(
     assert entry.state.value == "loaded" and u.PLACEHOLDER in entry.title and hass.services.has_service("wake_on_lan", "send_magic_packet")
     await hass.config_entries.async_remove(entry.entry_id)
     assert not hass.config_entries.async_entries("wake_on_lan")
+
+
+# Living room On with the Apple TV home screen (tv_home_presets.py).
+
+async def later(house, count):
+    """What the Apple TV got, once everything had time to happen."""
+    for _ in range(100):
+        if len(house.sent) >= count: break
+        await asyncio.sleep(0.02)
+    await asyncio.sleep(6 / SPEED)
+    return house.sent
+
+
+@pytest.mark.parametrize("atv", ["off", "standby", "paused", "idle", "playing"])
+async def test_on_with_the_tv_off_wakes_both_and_goes_home_once(hass, house, atv):
+    """"playing" too: with the TV off that is music, or a video nobody sees."""
+    tv = Tv(hass, False); await house.start(tv, atv=atv, home=True)
+    assert await ask(hass, "horus_living_remote_power", "on") == "confirmed" and tv.on and tv.keys == 0
+    assert await later(house, 2) == ["wakeup", "menu"]
+    assert house.calls[-1]["hold_secs"] == 1 and tv.on
+
+
+async def test_the_apple_tv_does_not_wait_for_the_tv(hass, house):
+    house.hdmi = False
+    tv = Tv(hass, False, delay=10); await house.start(tv, atv="paused", home=True); began = hass.loop.time()
+    assert await ask(hass, "horus_living_remote_power", "on") == "confirmed"
+    assert house.sent == ["wakeup", "menu"] and house.when[-1] - began < 2 / SPEED
+
+
+@pytest.mark.parametrize("atv, sent", [("playing", []), ("buffering", []), ("paused", ["menu"]), ("idle", ["menu"]), ("off", ["wakeup", "menu"])])
+async def test_on_with_the_tv_on_never_interrupts_what_plays(hass, house, atv, sent):
+    tv = Tv(hass, True); await house.start(tv, atv=atv, home=True)
+    assert await ask(hass, "horus_living_remote_power", "on") == "already_reported"
+    assert await later(house, len(sent)) == sent and tv.on and tv.keys == 0
+
+
+async def test_opening_an_app_is_not_followed_by_the_home_screen(hass, house):
+    tv = Tv(hass, False); await house.start(tv, atv="off", home=True); chosen = []
+    async def select(call): chosen.append(call.data["source"])
+    hass.services.async_register("media_player", "select_source", select)
+    got = await hass.services.async_call("script", "horus_living_open", {"destination": "YouTube"}, blocking=True, return_response=True)
+    assert got["outcome"] == "sent" and chosen == ["YouTube"] and await later(house, 1) == ["wakeup"]
+
+
+async def test_off_drops_a_home_request_that_still_waits(hass, house):
+    house.hdmi = house.answers = False
+    tv = Tv(hass, False); await house.start(tv, atv="unavailable", home=True)
+    first = hass.async_create_task(ask(hass, "horus_living_remote_power", "on")); await asyncio.sleep(1 / SPEED)
+    assert hass.states.get("script." + H.HOME).state == "on"
+    second = hass.async_create_task(ask(hass, "horus_living_remote_power", "off")); await asyncio.sleep(1 / SPEED)
+    assert hass.states.get("script." + H.HOME).state == "off"
+    hass.states.async_set(ATV, "idle"); await asyncio.gather(first, second, return_exceptions=True)
+    assert "menu" not in house.sent
+
+
+async def test_an_apple_tv_that_never_answers_does_not_stop_the_tv(hass, house):
+    house.hdmi = house.answers = False
+    tv = Tv(hass, False); await house.start(tv, atv="unavailable", home=True)
+    assert await ask(hass, "horus_living_remote_power", "on") == "confirmed" and tv.on
+    await asyncio.sleep(22 / SPEED); assert "menu" not in house.sent and hass.states.get("script." + H.HOME).state == "off"
+
+
+async def test_off_is_as_before(hass, house):
+    tv = Tv(hass, True); await house.start(tv, atv="playing", home=True)
+    assert await ask(hass, "horus_living_remote_power", "off") == "confirmed"
+    assert (tv.on, tv.keys, house.sent) == (False, 0, ["suspend"])
+
+
+async def test_the_command_is_one_home_assistant_accepts(hass):
+    """Home Assistant's own remote.send_command, not the stub above: its checks must let this through."""
+    assert await async_setup_component(hass, "remote", {})
+    schema = hass.services.async_services()["remote"]["send_command"].schema
+    data = H.created()[H.HOME]["sequence"][-1]["data"]
+    assert data == {"command": "menu", "hold_secs": 1}
+    checked = schema({"entity_id": [R.ATV_REMOTE], **data})
+    assert checked["command"] == ["menu"] and checked["hold_secs"] == 1
