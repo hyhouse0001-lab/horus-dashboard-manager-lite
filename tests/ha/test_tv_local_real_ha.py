@@ -1,0 +1,284 @@
+"""TV power over the home network, on a real Home Assistant core with its real Samsung TV and Wake-on-LAN integrations.
+
+The TV is simulated below those integrations (their bridge and the packet sender), so the integration's own 20 seconds of
+assumed "off", its polling and its toggling power key are the real ones. Time is compressed 20 times. No device is contacted.
+"""
+import asyncio
+import json
+import re
+import sys
+from datetime import timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.setup import async_setup_component
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "horus_dashboard_manager"))
+import tv_local_presets as L
+import living_remote_presets as R
+
+SPEED = 20
+LIVING, BEDROOM, ATV = L.LIVING, L.BEDROOM, R.ATV
+MACS = {"living": "aa:bb:cc:00:00:01", "bedroom": "aa:bb:cc:00:00:02"}
+
+
+class Tv:
+    """What the physical TV does. `delay`: seconds until a change is reported. A key press toggles, also when it is off."""
+    def __init__(self, hass, on, delay=2, wakes=True, obeys=True, reachable_off=True):
+        self.hass, self.on, self.reported, self.delay, self.wakes, self.obeys, self.keys, self.packets = hass, on, on, delay, wakes, obeys, 0, 0
+        self.reachable_off = reachable_off
+
+    def turn(self, on):
+        self.on = on
+        def report(): self.reported = self.on
+        self.hass.loop.call_later(self.delay / SPEED, report)
+
+    def key(self):
+        self.keys += 1
+        if self.obeys: self.turn(not self.on)
+
+    def packet(self):
+        self.packets += 1
+        if self.wakes and not self.on: self.turn(True)
+
+
+def fast(node):
+    """The same scripts with every number of seconds divided by SPEED."""
+    text = json.dumps(node)
+    for old, new in ((" + 22", " + %s" % (22 / SPEED)), (" + 10]", " + %s]" % (10 / SPEED)), (" > 30)", " > %s)" % (30 / SPEED)), ("< 56", "< %s" % (56 / SPEED)),
+                     ("0.1, 58 -", "0.02, %s -" % (58 / SPEED)), ("8 if desired == 'on' else 1", "%s if desired == 'on' else %s" % (8 / SPEED, 1 / SPEED)),
+                     ('"milliseconds": 150', '"milliseconds": 5'), ('"seconds": 4}', '"seconds": 0.2}'), ('"seconds": 20}', '"seconds": 1}'), ('"milliseconds": 1200', '"milliseconds": 20')):
+        text = text.replace(old, new)
+    assert not re.search(r"\+ 22\b|> 30\)|< 56|58 -", text)
+    return json.loads(text)
+
+
+@pytest.fixture
+async def house(hass):
+    from homeassistant.components.samsungtv import bridge as b, coordinator as c
+    from homeassistant.helpers import device_registry as dr, entity_registry as er
+    tvs = {}
+
+    class Bridge(b.SamsungTVWSBridge):
+        @property
+        def tv(self): return tvs[self.host]
+        async def async_device_info(self, force=False): return {"device": {"PowerState": "on" if self.tv.reported else "standby", "modelName": "UN75", "wifiMac": MACS[self.host]}}
+        async def async_is_on(self): return self.tv.reported
+        async def _async_send_power_off(self): self.tv.key()
+        async def async_close_remote(self): pass
+        async def async_request_app_list(self): self._notify_app_list_callback({})
+
+    patches = [patch.object(b.SamsungTVBridge, "get_bridge", staticmethod(lambda h, m, host, port=None, data=None: Bridge(h, m, host, port, data))),
+               patch.object(b, "SCAN_INTERVAL_PLUS_OFF_TIME", timedelta(seconds=20 / SPEED)), patch.object(c, "SCAN_INTERVAL", 10 / SPEED),
+               patch("homeassistant.helpers.update_coordinator.REQUEST_REFRESH_DEFAULT_COOLDOWN", 10 / SPEED),
+               patch("homeassistant.components.wake_on_lan.services.wakeonlan.send_magic_packet", lambda mac, **k: [tvs[r].packet() for r, m in MACS.items() if m == mac and r in tvs]),
+               patch("homeassistant.components.ssdp.async_get_discovery_info_by_st", return_value=[])]
+    for p in patches: p.start()
+    assert await async_setup_component(hass, "homeassistant", {})
+    assert await async_setup_component(hass, "wake_on_lan", {})
+    hass.config.components.add("ssdp")
+    devices, entities = dr.async_get(hass), er.async_get(hass)
+
+    async def pair(room, entity_id):
+        entry = ConfigEntry(version=2, minor_version=2, domain="samsungtv", title=room, source="user", unique_id=room, options={}, discovery_keys={}, subentries_data=(),
+                            data={"host": room, "port": 8002, "method": "websocket", "mac": MACS[room], "manufacturer": "Samsung", "model": "UN75", "token": "x"})
+        entities.async_get_or_create("media_player", "samsungtv", room, suggested_object_id=entity_id.split(".")[1])
+        if room == "living": entities.async_get_or_create("remote", "samsungtv", room, suggested_object_id=L.LIVING_SEEN.split(".")[1])
+        await hass.config_entries.async_add(entry); await hass.async_block_till_done()
+        assert hass.states.get(entity_id), [s.entity_id for s in hass.states.async_all()]
+        return entry
+
+    class House: pass
+    h = House(); h.tvs, h.pair, h.hass, h.sent, h.hdmi = tvs, pair, hass, [], True
+
+    async def remote(call):
+        command = call.data["command"]; command = command[0] if isinstance(command, list) else command
+        h.sent.append(command)
+        if command == "suspend":
+            hass.states.async_set(ATV, "off")
+            if h.hdmi and tvs["living"].on: hass.loop.call_later(2 / SPEED, tvs["living"].turn, False)
+        if command == "wakeup":
+            hass.states.async_set(ATV, "idle")
+            if h.hdmi and not tvs["living"].on: hass.loop.call_later(2 / SPEED, tvs["living"].turn, True)
+
+    async def start(living=None, bedroom=None, atv="off"):
+        if living:
+            tvs["living"] = living; await pair("living", LIVING)
+            for _ in range(200):                       # the first poll
+                if hass.states.get(L.LIVING_SEEN).state != "unknown": break
+                await asyncio.sleep(0.02)
+            assert hass.states.get(L.LIVING_SEEN).state == ("on" if living.on else "off")
+        hass.states.async_set(ATV, atv)
+        if bedroom:
+            tvs["bedroom"] = bedroom
+            other = ConfigEntry(version=1, minor_version=1, domain="dlna_dmr", title="d", source="user", unique_id="d", options={}, discovery_keys={}, subentries_data=(), data={})
+            hass.config_entries._entries[other.entry_id] = other
+            device = devices.async_get_or_create(config_entry_id=other.entry_id, connections={("mac", MACS["bedroom"])}, name="Bedroom TV")
+            entities.async_get_or_create("media_player", "dlna_dmr", "d", suggested_object_id=BEDROOM.split(".")[1], device_id=device.id)
+            hass.states.async_set(BEDROOM, "idle" if bedroom.on else "unavailable")
+        hass.services.async_register("remote", "send_command", remote)
+        assert await async_setup_component(hass, "script", {"script": fast({**R.presets(), **L.presets()})})
+        await hass.async_block_till_done()
+    h.start = start
+    yield h
+    for p in patches: p.stop()
+
+
+async def ask(hass, name, desired):
+    return (await hass.services.async_call("script", name, {"desired": desired, "request_id": "r"}, blocking=True, return_response=True))["outcome"]
+
+
+async def test_off_presses_the_key_once_and_waits_for_the_tv_itself(hass, house):
+    tv = Tv(hass, True); await house.start(tv)
+    assert await ask(hass, "horus_living_remote_power", "off") == "confirmed"
+    assert (tv.on, tv.keys, tv.packets, house.sent) == (False, 1, 0, [])
+
+
+async def test_off_when_already_off_never_presses_the_toggle(hass, house):
+    tv = Tv(hass, False); await house.start(tv)
+    assert await ask(hass, "horus_living_remote_power", "off") == "already_reported"
+    assert (tv.on, tv.keys) == (False, 0)
+
+
+async def test_an_old_report_of_on_is_not_trusted(hass, house):
+    tv = Tv(hass, True); await house.start(tv)
+    tv.on = tv.reported = False                       # its own remote, just now; Home Assistant still says on
+    assert hass.states.get(LIVING).state == "on"
+    assert await ask(hass, "horus_living_remote_power", "off") == "confirmed"
+    assert (tv.on, tv.keys) == (False, 0)
+
+
+async def test_the_apple_tv_switched_it_off_first(hass, house):
+    tv = Tv(hass, True); await house.start(tv, atv="playing")
+    assert await ask(hass, "horus_living_remote_power", "off") == "confirmed"
+    assert (tv.on, tv.keys, house.sent) == (False, 0, ["suspend"]), "a key press would have switched it on again"
+
+
+async def test_the_apple_tv_sleeps_but_hdmi_control_is_off(hass, house):
+    house.hdmi = False
+    tv = Tv(hass, True); await house.start(tv, atv="playing")
+    assert await ask(hass, "horus_living_remote_power", "off") == "confirmed"
+    assert (tv.on, tv.keys) == (False, 1)
+
+
+async def test_a_tv_that_ignores_the_key_is_an_honest_failure(hass, house):
+    tv = Tv(hass, True, obeys=False); await house.start(tv)
+    assert await ask(hass, "horus_living_remote_power", "off") == "failed"
+    assert tv.on and tv.keys in (2, 3)
+
+
+async def test_a_report_rewritten_without_asking_the_tv_proves_nothing(hass, house):
+    """update_entity within 10 seconds of another rewrites the old state without asking the TV."""
+    tv = Tv(hass, True); await house.start(tv)
+    ask_tv = lambda: hass.services.async_call("homeassistant", "update_entity", {"entity_id": LIVING}, blocking=True)
+    await ask_tv(); tv.on = tv.reported = False                # its own remote, just now
+    async def busy():
+        for _ in range(60): await ask_tv(); await asyncio.sleep(0.5 / SPEED)
+    task = hass.async_create_task(busy())
+    assert await ask(hass, "horus_living_remote_power", "off") == "confirmed"
+    assert (tv.on, tv.keys) == (False, 0); await task
+
+
+async def test_pressing_off_on_two_screens_presses_the_key_once(hass, house):
+    tv = Tv(hass, True); await house.start(tv)
+    first = hass.async_create_task(ask(hass, "horus_living_remote_power", "off")); await asyncio.sleep(3 / SPEED)
+    assert tv.keys == 1
+    second = await ask(hass, "horus_living_remote_power", "off")
+    await asyncio.gather(first, return_exceptions=True)
+    assert second in ("confirmed", "already_reported") and (tv.on, tv.keys) == (False, 1)
+
+
+async def test_on_wakes_it_over_the_network(hass, house):
+    house.hdmi = False
+    tv = Tv(hass, False, delay=4); await house.start(tv, atv="playing")
+    assert await ask(hass, "horus_living_remote_power", "on") == "confirmed"
+    assert tv.on and tv.keys == 0 and tv.packets >= 3
+
+
+async def test_on_through_the_apple_tv_when_the_network_wake_does_not_work(hass, house):
+    tv = Tv(hass, False, wakes=False); await house.start(tv)
+    assert await ask(hass, "horus_living_remote_power", "on") == "confirmed"
+    assert tv.on and tv.keys == 0 and house.sent == ["wakeup"]
+
+
+async def test_on_when_on_changes_nothing(hass, house):
+    tv = Tv(hass, True); await house.start(tv, atv="playing")
+    assert await ask(hass, "horus_living_remote_power", "on") == "already_reported"
+    assert tv.on and tv.keys == 0 and house.sent == []
+
+
+async def test_nothing_wakes_it(hass, house):
+    house.hdmi = False
+    tv = Tv(hass, False, wakes=False); await house.start(tv)
+    assert await ask(hass, "horus_living_remote_power", "on") == "failed" and tv.keys == 0
+
+
+async def test_on_right_after_off_ends_on(hass, house):
+    house.hdmi = False
+    tv = Tv(hass, True); await house.start(tv)
+    first = hass.async_create_task(ask(hass, "horus_living_remote_power", "off")); await asyncio.sleep(4 / SPEED)
+    assert not tv.on
+    assert await ask(hass, "horus_living_remote_power", "on") == "confirmed" and tv.on
+    await asyncio.gather(first, return_exceptions=True)
+    assert tv.keys == 1
+
+
+async def test_off_right_after_on_ends_off(hass, house):
+    house.hdmi = False
+    tv = Tv(hass, False, delay=6); await house.start(tv)
+    first = hass.async_create_task(ask(hass, "horus_living_remote_power", "on")); await asyncio.sleep(1 / SPEED)
+    assert await ask(hass, "horus_living_remote_power", "off") == "confirmed" and not tv.on
+    await asyncio.gather(first, return_exceptions=True)
+
+
+async def test_home_wakes_a_tv_that_is_off(hass, house):
+    tv = Tv(hass, False); await house.start(tv, atv="off")
+    got = await hass.services.async_call("script", "horus_living_open", {"destination": "Home"}, blocking=True, return_response=True)
+    assert got["outcome"] == "sent" and house.sent[-1] == "home"
+    await asyncio.sleep(8 / SPEED); assert tv.on
+
+
+async def test_bedroom_before_pairing_on_works_and_off_says_no_at_once(hass, house):
+    tv = Tv(hass, False); await house.start(None, tv)
+    async def player():
+        while not tv.reported: await asyncio.sleep(0.01)
+        hass.states.async_set(BEDROOM, "idle")
+    task = hass.async_create_task(player())
+    assert await ask(hass, "horus_bedroom_tv_power", "on") == "confirmed" and tv.on; await task
+    began = hass.loop.time()
+    assert await ask(hass, "horus_bedroom_tv_power", "off") == "failed" and hass.loop.time() - began < 0.5
+    assert tv.keys == 0
+
+
+async def test_bedroom_uses_the_samsung_integration_once_it_is_paired(hass, house):
+    tv = Tv(hass, True); await house.start(None, tv)
+    await house.pair("bedroom", "media_player.bedroom_paired_later")
+    assert await ask(hass, "horus_bedroom_tv_power", "off") == "confirmed"
+    assert (tv.on, tv.keys) == (False, 1)
+
+
+async def test_no_wake_action_is_a_failure_not_a_crash(hass, house):
+    house.hdmi = False
+    tv = Tv(hass, False); await house.start(tv); hass.services.async_remove("wake_on_lan", "send_magic_packet")
+    assert await ask(hass, "horus_living_remote_power", "on") == "failed"
+
+
+def test_only_the_tv_changes_in_the_released_living_room_scripts():
+    old, new = R.presets(), L.replaced()
+    for name in (R.POWER, R.OPEN):
+        assert new[name] != old[name] and json.dumps(new[name]).replace(L.LIVING, R.TV) == json.dumps(old[name])
+
+
+async def test_the_placeholder_entry_offers_the_wake_action_and_goes_away_again(hass, house):
+    """What the installer asks Home Assistant for, through the same flow."""
+    import tv_local_upgrade as u
+    hass.services.async_remove("wake_on_lan", "send_magic_packet"); hass.config.components.remove("wake_on_lan")
+    flow = await hass.config_entries.flow.async_init("wake_on_lan", context={"source": "user"})
+    assert flow["type"] == "form"
+    made = await hass.config_entries.flow.async_configure(flow["flow_id"], {"mac": u.PLACEHOLDER}); await hass.async_block_till_done()
+    entry = made["result"]
+    assert entry.state.value == "loaded" and u.PLACEHOLDER in entry.title and hass.services.has_service("wake_on_lan", "send_magic_packet")
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert not hass.config_entries.async_entries("wake_on_lan")
