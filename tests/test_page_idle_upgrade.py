@@ -146,8 +146,8 @@ class Manager(Base):
 
     def test_every_release_route_is_refused_and_every_other_one_is_not(self):
         import re
-        source = Path(manager.__file__).read_text(); line = next(l for l in source.splitlines() if l.strip().startswith('if route.path not in ("/ac-power-apply"'))
-        routes = set(re.findall(r'"(/[a-z-]+)"', line)) - {'/page-idle-apply', '/page-idle-rollback', '/tv-local-apply', '/tv-local-rollback', '/tv-home-apply', '/tv-home-rollback', '/ac-power-apply', '/ac-power-rollback'}; self.assertGreater(len(routes), 100)
+        source = Path(manager.__file__).read_text(); line = next(l for l in source.splitlines() if l.strip().startswith('if route.path not in ("/ac-cool-on-apply"'))
+        routes = set(re.findall(r'"(/[a-z-]+)"', line)) - {'/page-idle-apply', '/page-idle-rollback', '/tv-local-apply', '/tv-local-rollback', '/tv-home-apply', '/tv-home-rollback', '/ac-power-apply', '/ac-power-rollback', '/ac-cool-on-apply', '/ac-cool-on-rollback'}; self.assertGreater(len(routes), 100)
         steps = ('-apply', '-rollback', '-stage', '-install', '-resume', '-complete')
         self.apply()
         for action in sorted(routes):
