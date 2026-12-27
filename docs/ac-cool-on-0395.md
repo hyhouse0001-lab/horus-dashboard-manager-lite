@@ -4,7 +4,7 @@ Adds one script per AC, `horus_ac_<room>_power`, called by the dashboard's power
 
 - A new press ends the run before it. Off right after On drops the commands of On that were not sent yet, and is the last one.
 - While Heru's own routine is setting his AC, On leaves that one alone. Off always works.
-- Off or another mode from somewhere else (voice, the Frigidaire app, the AC itself) while On is running: if Home Assistant has it when the Cool command is through, 70 is not sent. If it lands between the writes of that command, the integration still sends the rest.
+- Off or another mode from somewhere else (voice, the Frigidaire app, the AC itself) while On is running does not end it: the rest of Cool and 70 is still sent. Press Off once more then.
 - Installed only on top of the released plus and minus scripts, which must not go back first. A script edited by the owner is never overwritten or deleted. Going back removes these five, and On works as before.
 - No restart, no dashboard file, no AC command at install. The dashboard uses them from `experience.2-remote.14` on; an older dashboard ignores them.
 

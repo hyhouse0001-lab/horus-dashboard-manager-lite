@@ -38,9 +38,8 @@ def _script(room, entity):
                 *routine,
                 # The integration sends power first, then the mode, then the number from before the AC was off.
                 ac('set_hvac_mode', hvac_mode='cool'),
-                # Home Assistant heard of Off or another mode meanwhile, or the routine took over: that stays.
-                _unless("not is_state('" + entity + "', 'cool')", 'The AC was changed meanwhile'),
                 *routine,
+                # Whatever Home Assistant shows by now: Frigidaire can report the old state for half a minute. A number switches nothing on.
                 ac('set_temperature', temperature=TARGET_F),
                 # So that the setpoint scripts know which report to wait for. Last: 70 does not depend on it.
                 {'action': 'horus_ac_read.record', 'data': {'entity_id': entity, 'temperature': TARGET_F}, 'response_variable': 'recorded', 'continue_on_error': True}]}]}

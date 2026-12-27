@@ -1,6 +1,7 @@
 """On puts an AC in Cool at 70: installer, rollback, page and guards. No Home Assistant; the scripts themselves run in
 horus-home-os tests/ha_integration/test_ac_cool_on_real_frigidaire.py against the same file."""
 import copy
+import hashlib
 import json
 import sys
 import tempfile
@@ -92,6 +93,9 @@ class CoolOn(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, 'sent'): manager.script_request(ONE, *args)
             for document in ({'sequence': []}, created()[LAST]):
                 with self.assertRaises(manager.BridgeError): manager.script_request(ONE, 'POST', document)
+
+    def test_the_file_that_was_tested_with_the_real_integration(self):
+        self.assertEqual(hashlib.sha256((Path(manager.__file__).parent / 'ac_cool_on_presets.py').read_bytes()).hexdigest(), '5666db5ef5b1dc345ad4c091186b61802e8c907e9d9962199d3798e8d7ee719a')
 
     def test_one_script_per_ac_and_a_new_press_ends_the_one_before(self):
         self.assertEqual(sorted(SCRIPTS.values()), sorted(ACS.values())); self.assertEqual(set(created()), set(SCRIPTS))
