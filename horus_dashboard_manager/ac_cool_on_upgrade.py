@@ -1,4 +1,4 @@
-"""Owner-approved: On puts every AC in Cool at 70 (H-032). One new script, on top of the verified setpoint scripts.
+"""Owner-approved: On puts every AC in Cool at 70 (H-032). Five new scripts, on top of the verified setpoint scripts.
 
 No dashboard file, no restart, no AC command. A script edited by the owner is never overwritten or deleted, a record is written
 before the first change, and a failure puts everything back.
@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import asset_manager as assets
-from ac_cool_on_presets import COOL_ON, created
+from ac_cool_on_presets import created
 from ac_verified_presets import presets as setpoint_scripts
 from tv_local_upgrade import active, config, put, scripts_are
 
@@ -37,7 +37,7 @@ def phase(script):
     r = record()
     if active(r):
         return 'installed' if r.get('status') == 'installed' and scripts_are(script, created()) else 'recovery_required'
-    return 'new' if script(COOL_ON) is None and scripts_are(script, setpoint_scripts()) else 'waiting'
+    return 'new' if scripts_are(script, setpoint_scripts()) and not any(script(name) is not None for name in created()) else 'waiting'
 
 
 def apply(script):
@@ -57,14 +57,15 @@ def apply(script):
 
 
 def restore(script):
-    """Without the script the dashboard uses the On from before. Can be repeated after a failure."""
+    """Without the scripts the dashboard uses the On from before. Can be repeated after a failure."""
     if not active(record()):
         raise ValueError('The On button was not changed by this release')
-    if config(script(COOL_ON)) not in (None, created()[COOL_ON]):
-        raise ValueError('The AC script was edited after this release; nothing was changed')
-    if script(COOL_ON) is not None:
-        script(COOL_ON, 'DELETE')
-        if script(COOL_ON) is not None:
-            raise ValueError('Script removal did not verify')
+    if any(config(script(name)) not in (None, document) for name, document in created().items()):
+        raise ValueError('An AC script was edited after this release; nothing was changed')
+    for name in created():
+        if script(name) is not None:
+            script(name, 'DELETE')
+            if script(name) is not None:
+                raise ValueError('Script removal did not verify')
     save('rolled_back')
     return 'On is as it was before: it only turns the AC on.'

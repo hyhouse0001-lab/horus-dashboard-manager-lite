@@ -2795,7 +2795,7 @@ def ac_cool_on_card():
             'On sends power, Cool and 70, so it no longer waits to hear what the AC came on with. '
             'Heru’s Asleep and Awake routine does not change; his AC’s own On button also goes to 70. '
             'The dashboard uses this once its own update is applied too. '
-            'Adds one small script. No restart, and no AC is switched now. You can go back.</p>'
+            'Off right after On stops it. Adds one small script per AC. No restart, and no AC is switched now. You can go back.</p>'
             + form_button('/ac-cool-on-apply', 'Approve & Apply') + '</section>')
 
 AC_COOL_ON_RELEASE = {'id':ac_cool_on_upgrade.RELEASE_ID, 'actions':('/ac-cool-on-apply',), 'render':ac_cool_on_card,
@@ -2978,7 +2978,7 @@ def advanced_install_markup():
         return ac_cool_on_card() + _ac_power_markup()
     if cool in ('installed','recovery_required','unknown'):
         note = {'installed': 'On puts every AC in Cool at 70°: installed and verified.',
-                'recovery_required': 'The AC On button needs attention: the update was not finished, or its script was edited.',
+                'recovery_required': 'The AC On button needs attention: the update was not finished, or one of its scripts was edited.',
                 'unknown': 'On puts every AC in Cool at 70°: installed. Home Assistant cannot be reached to check it.'}[cool]
         return ('<p class="muted">' + note + '</p>' + ('' if cool == 'unknown' else form_button('/ac-cool-on-rollback','Go back to On without Cool at 70',danger=True))
                 + _ac_power_markup())
@@ -3107,7 +3107,7 @@ def _legacy_advanced_install_markup():
     if state == "pending":
         release = current_advanced_release()
         # These two put their own card at the top of the page, with everything older below it: not a second time here.
-        return "" if release in (AC_POWER_RELEASE, TV_HOME_RELEASE) else release["render"]()
+        return "" if release in (AC_COOL_ON_RELEASE, AC_POWER_RELEASE, TV_HOME_RELEASE) else release["render"]()
     if state == "unverified":
         return '<p class="muted">Release status unavailable. Refresh before approving.</p>'
     return '<p class="muted">No pending updates.</p>'
@@ -3125,6 +3125,8 @@ def require_current_advanced_action(action):
         if ac_cool_on_phase() not in (('new',) if action.endswith('-apply') else ('installed','recovery_required')):
             raise BridgeError('AC On button: this step is not available now')
         return
+    if action.startswith('/ac-verified-') and ac_cool_on_phase() in ('installed','recovery_required','unknown'):
+        raise BridgeError('Go back to On without Cool at 70 first')       # its scripts use the component that release owns
     if action in ('/ac-power-apply','/ac-power-rollback'):
         if ac_power_phase() not in (('new',) if action.endswith('-apply') else ('restart','installed','recovery_required')):
             raise BridgeError('AC power: this step is not available now')

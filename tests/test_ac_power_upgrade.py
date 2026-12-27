@@ -156,11 +156,12 @@ class ShownOnce(unittest.TestCase):
     def page(self, state='pending', **phases):
         older = {name: (lambda: 'waiting') for name in self.OLDER}
         with patch.multiple(manager, page_idle_guards=lambda: False, standby_lock_guards=lambda: False, advanced_release_state=lambda: state,
-                            **{**older, **{name: (lambda value=value: value) for name, value in phases.items()}}):
+                            **{**older, 'ac_cool_on_phase': lambda: 'waiting', **{name: (lambda value=value: value) for name, value in phases.items()}}):
             return manager.advanced_install_markup()
 
     def test_a_waiting_update_has_one_card(self):
-        for action, phases in (('ac-power-apply', {'ac_power_phase': 'new', 'tv_home_phase': 'installed', 'tv_local_phase': 'installed'}),
+        for action, phases in (('ac-cool-on-apply', {'ac_cool_on_phase': 'new', 'ac_power_phase': 'installed', 'tv_home_phase': 'installed', 'tv_local_phase': 'installed'}),
+                               ('ac-power-apply', {'ac_power_phase': 'new', 'tv_home_phase': 'installed', 'tv_local_phase': 'installed'}),
                                ('tv-home-apply', {'ac_power_phase': 'waiting', 'tv_home_phase': 'new', 'tv_local_phase': 'installed'}),
                                ('tv-home-apply', {'ac_power_phase': 'blocked', 'tv_home_phase': 'new', 'tv_local_phase': 'installed'}),
                                ('tv-local-apply', {'ac_power_phase': 'waiting', 'tv_home_phase': 'waiting', 'tv_local_phase': 'new'})):
