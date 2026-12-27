@@ -3066,7 +3066,9 @@ def _legacy_advanced_install_markup():
         return '<p>Dashboard experience needs recovery. Restoring returns the previous dashboard, scripts and automation. If it reports an item changed outside this release, put that item back in Home Assistant (Settings, Automations &amp; scenes) and restore again; nothing is overwritten.</p>' + form_button('/dashboard-experience-rollback','Restore previous dashboard experience',danger=True)
     state = advanced_release_state()
     if state == "pending":
-        return current_advanced_release()["render"]()
+        release = current_advanced_release()
+        # These two put their own card at the top of the page, with everything older below it: not a second time here.
+        return "" if release in (AC_POWER_RELEASE, TV_HOME_RELEASE) else release["render"]()
     if state == "unverified":
         return '<p class="muted">Release status unavailable. Refresh before approving.</p>'
     return '<p class="muted">No pending updates.</p>'
