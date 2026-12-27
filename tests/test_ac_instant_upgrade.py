@@ -219,10 +219,11 @@ class Release(unittest.TestCase):
         self.assertGreater(len(routes), 70)
         safe = {'/sync', '/schlage-enable', '/schlage-disable', '/reporting-enable', '/reporting-disable',
                 '/watchdog-enable', '/watchdog-disable'}
+        # The TV scripts release writes no dashboard file and has its own guard (test_tv_local_upgrade.py).
         # The dedicated routes are checked separately; generic recovery gets its own journal check.
         for state in ('installed','recovery_required','superseded','unowned'):
             with patch.object(manager, 'ac_instant_phase', return_value=state):
-                for action in routes - safe - {'/ac-instant-apply','/ac-instant-rollback','/recover-assets'}:
+                for action in routes - safe - {'/ac-instant-apply','/ac-instant-rollback','/recover-assets','/tv-local-apply','/tv-local-rollback'}:
                     # Client enrollment and gallery import have their own ingress routes, before this allowlist.
                     if action.startswith('/client-') or action == '/manual-gallery-import':
                         continue

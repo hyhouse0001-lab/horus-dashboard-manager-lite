@@ -158,7 +158,8 @@ def main():
             pins["config_fragments"] = FRAGMENT_RE.findall(src)
             pins["imports"] = sorted({a.name for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Import) for a in n.names})
             installers[path.stem] = pins
-    chain = release_chain((PKG / "manager.py").read_text(encoding="utf-8"))
+    # A release that pins nothing from horus-home-os (fixed scripts only) is not part of the pinned chain.
+    chain = [n for n in release_chain((PKG / "manager.py").read_text(encoding="utf-8")) if n in installers]
     addons = {}
     for cfg in sorted(ROOT.glob("*/config.yaml")):
         text = cfg.read_text(encoding="utf-8")
