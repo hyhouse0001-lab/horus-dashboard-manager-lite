@@ -199,7 +199,7 @@ class Manager(Base):
     def test_routes_card_and_guards(self):
         allowed = {'new': {0}, 'staged': {1, 2}, 'installed': {2}, 'recovery_required': {2}, 'waiting': set(), 'blocked': set(), 'superseded': set()}
         for phase, ok in allowed.items():
-            with patch.object(manager, 'ac_startup_phase', return_value=phase), patch.object(manager, 'ac_verified_phase', return_value='installed'):
+            with patch.object(manager, 'ac_startup_phase', return_value=phase), patch.object(manager, 'ac_verified_phase', return_value='installed'), patch.object(manager, 'ac_cool_on_phase', return_value='waiting'):
                 for i, action in enumerate(self.ACTIONS):
                     if i in ok: manager.require_current_advanced_action(action)
                     else:
