@@ -223,7 +223,7 @@ class Release(unittest.TestCase):
         # The dedicated routes are checked separately; generic recovery gets its own journal check.
         for state in ('installed','recovery_required','superseded','unowned'):
             with patch.object(manager, 'ac_instant_phase', return_value=state):
-                for action in routes - safe - {'/ac-instant-apply','/ac-instant-rollback','/recover-assets','/tv-local-apply','/tv-local-rollback','/tv-home-apply','/tv-home-rollback','/ac-cool-on-apply','/ac-cool-on-rollback','/ac-power-apply','/ac-power-rollback'}:
+                for action in routes - safe - {'/ac-instant-apply','/ac-instant-rollback','/recover-assets','/tv-local-apply','/tv-local-rollback','/tv-home-apply','/tv-home-rollback','/living-volume-apply','/living-volume-rollback','/ac-cool-on-apply','/ac-cool-on-rollback','/ac-power-apply','/ac-power-rollback'}:
                     # Client enrollment and gallery import have their own ingress routes, before this allowlist.
                     if action.startswith('/client-') or action == '/manual-gallery-import':
                         continue
