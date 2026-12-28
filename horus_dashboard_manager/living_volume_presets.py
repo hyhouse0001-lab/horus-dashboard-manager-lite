@@ -8,11 +8,12 @@ from living_remote_presets import ATV, PLAN, PODS, SETTLED, UNKNOWN, VOLUME
 
 FINDER, SENSOR = 'horus_living_volume.find', 'sensor.horus_living_volume'
 
-# 0 and missing mean "not reported". Then `found` counts, which may be a true 0: the Apple TV reported it after a key press.
+# The component's answer counts first: it waits for a search that is running, and its 0 is one the Apple TV reported.
+# In the state itself 0 and missing both mean "not reported".
 LEVEL = """
 {%- set v = state_attr('""" + ATV + """', 'volume_level') -%}
-{%- if v is number and 0 < v <= 1 -%}{{ v * 100 }}
-{%- elif found is defined and found.found | default(false) and found.level is number -%}{{ found.level }}
+{%- if found is defined and found.found | default(false) and found.level is number -%}{{ found.level }}
+{%- elif v is number and 0 < v <= 1 -%}{{ v * 100 }}
 {%- else -%}{{ none }}{%- endif -%}
 """.strip()
 
@@ -44,9 +45,9 @@ def replaced():
         'sequence': [
             _if('steps is number and -10 <= steps <= 10 and steps != 0'),
             {'variables': {'awake': "{{ states('%s') not in %s }}" % (ATV, UNKNOWN), 'pods': PODS}},
-            {'variables': {'level': LEVEL, 'finder': "{{ states('%s') == 'ready' }}" % SENSOR}},
-            {'if': [_if('awake and level is not number and finder')],
-             'then': [{'action': FINDER, 'response_variable': 'found', 'continue_on_error': True}, {'variables': {'level': LEVEL}}]},
+            {'variables': {'finder': "{{ states('%s') == 'ready' }}" % SENSOR}},
+            {'if': [_if('awake and finder')], 'then': [{'action': FINDER, 'response_variable': 'found', 'continue_on_error': True}]},
+            {'variables': {'level': LEVEL}},
             {'if': [_if('awake')], 'then': [{'variables': {'plan': STEP}}], 'else': [{'variables': {'plan': PLAN}}]},
             _reply("{{ ('unconfirmed' if awake and finder else 'unreported') if not plan "
                    "else 'changed' if plan | map(attribute='from') | list != plan | map(attribute='to') | list else 'limit' }}"),

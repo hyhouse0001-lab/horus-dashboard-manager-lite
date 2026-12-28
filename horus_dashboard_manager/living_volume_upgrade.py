@@ -18,14 +18,14 @@ from living_remote_presets import VOLUME, presets as remote_presets
 from living_volume_presets import replaced
 from tv_local_upgrade import active, config as script_config, put, scripts_are
 
-REF = '6e157622e624a7c48224b3ab53f01aba76ca377e'
+REF = '223dffa8400ad4367bde8ccbfcb7d6a359f75a1e'
 RELEASE_ID = 'living-volume-1@' + REF
 BACKUP = Path('/data/horus-living-volume.json')
 ROOT = Path('/homeassistant')
 DOMAIN, VERSION, SENSOR = 'horus_living_volume', '1.0.0', 'states/sensor.horus_living_volume'
 SLEEPERS = ('states/input_boolean.horus_heru_sleeping', 'states/input_boolean.horus_household_sleeping')
 SOURCE = 'home_assistant/custom_components/horus_living_volume/'
-FILES = {'__init__.py': ('c91251e91f71212dc723dd39c06e24562332faf9', 7762),
+FILES = {'__init__.py': ('de564f24548dc7c8b7d64628f00d8e51c4c666a1', 8262),
          'manifest.json': ('0a8cd8ab9749d963ff37e3de0d8e2a8bde431ce3', 342),
          'services.yaml': ('9a49b7440b99f18f18e8b577eb1efeb46e30d259', 170)}
 FRAGMENT = b"horus_living_volume:\n"

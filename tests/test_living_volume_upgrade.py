@@ -173,7 +173,7 @@ class Release(unittest.TestCase):
                 with self.assertRaises(manager.BridgeError): manager.script_request(name, 'POST', document)
 
     def test_the_file_that_was_tested_with_the_real_library(self):
-        self.assertEqual(hashlib.sha256((Path(manager.__file__).parent / 'living_volume_presets.py').read_bytes()).hexdigest(), 'ea6088386c032af514165da337c4eba440e38dc81ac23a9a70c3801d8559617f')
+        self.assertEqual(hashlib.sha256((Path(manager.__file__).parent / 'living_volume_presets.py').read_bytes()).hexdigest(), 'cb3376ebdd36a77712055b814589739b0d69193f420ef7e8334c0b8f4e5a54d5')
         self.assertRegex(u.REF, '^[0-9a-f]{40}$')
 
 
