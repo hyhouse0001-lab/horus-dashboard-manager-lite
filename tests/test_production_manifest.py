@@ -31,7 +31,9 @@ class Manifest(unittest.TestCase):
         self.assertEqual(self.e["frontend"]["installer"], self.m["release_chain_newest_first"][0]
                          if self.m["installers"][self.m["release_chain_newest_first"][0]].get("frontend_files")
                          else self.e["frontend"]["installer"])
-        self.assertEqual(len(self.e["frontend"]["files"]), 1)
+        # One release owns the dashboard card. It may bring other pages' files along, each once.
+        names = [f["path"].rsplit("/", 1)[-1] for f in self.e["frontend"]["files"]]
+        self.assertEqual((names.count("horus-security-kiosk.js"), len(names)), (1, len(set(names))))
 
     def test_fragments_and_independent_installers(self):
         self.assertEqual(self.e["config_fragments"].get("horus_watchdogs"), "household_watchdogs_install")
