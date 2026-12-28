@@ -19,6 +19,7 @@ COPY tv_home_upgrade.py /tv_home_upgrade.py
 COPY ac_power_upgrade.py /ac_power_upgrade.py
 COPY ac_cool_on_presets.py /ac_cool_on_presets.py
 COPY ac_cool_on_upgrade.py /ac_cool_on_upgrade.py
+COPY page_way_out_upgrade.py /page_way_out_upgrade.py
 COPY living_remote_presets.py /living_remote_presets.py
 COPY tv_power_presets.py /tv_power_presets.py
 COPY nursery_awake_stop.py /nursery_awake_stop.py
