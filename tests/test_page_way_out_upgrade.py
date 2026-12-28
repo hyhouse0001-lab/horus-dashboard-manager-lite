@@ -87,7 +87,16 @@ class Release(Base):
             self.apply(); self.log.clear(); self.fail_at = n
             with self.assertRaises(manager.BridgeError): self.restore()
             if self.phase() != 'new':
-                self.assertIn(self.phase(), ('installed', 'recovery_required')); self.restore()
+                self.assertEqual(self.phase(), 'installed' if n == 1 else 'recovery_required'); self.restore()
+            self.untouched()
+
+    def test_an_add_on_stop_during_the_way_back_can_be_finished(self):
+        self.apply(); self.log.clear(); self.restore(); steps = len(self.log); self.kill = True
+        for n in range(1, steps + 1):
+            self.apply(); self.log.clear(); self.fail_at = n
+            with self.assertRaises(Killed): self.restore()
+            if self.phase() != 'new':
+                self.assertEqual(self.phase(), 'installed' if n == 1 else 'recovery_required'); self.restore()
             self.untouched()
 
     def test_needs_both_exact_files_and_registrations_below(self):
@@ -120,7 +129,7 @@ class Release(Base):
 class Manager(Base):
     def setUp(self):
         super().setUp()
-        for name, value in (('github_request', self.fetch), ('refresh_kiosk_after_apply', self.refresh), ('ac_cool_on_phase', lambda: 'installed'), ('_ac_power_markup', lambda: '')): patch.object(manager, name, value).start()
+        for name, value in (('github_request', self.fetch), ('refresh_kiosk_after_apply', self.refresh), ('living_volume_phase', lambda: 'installed'), ('_ac_cool_on_markup', lambda: '')): patch.object(manager, name, value).start()
         patch.object(manager.asset_bridge, 'resource', self.resource).start()
 
     def actions(self): return {a for a in ('page-way-out-apply', 'page-way-out-rollback') if 'action="' + a + '"' in manager.advanced_install_markup()}
@@ -138,7 +147,7 @@ class Manager(Base):
         self.assertIs(manager.PAGE_WAY_OUT_RELEASE['applied'](), True)
         self.assertEqual((self.refused('/page-way-out-apply'), self.refused('/page-way-out-rollback')), (True, False))
         u.assets.path(FILES[0]).write_bytes(b'next update')
-        self.assertEqual((self.actions(), manager.current_advanced_release()), (set(), manager.AC_COOL_ON_RELEASE))
+        self.assertEqual((self.actions(), manager.current_advanced_release()), (set(), manager.LIVING_VOLUME_RELEASE))
         self.assertTrue(self.refused('/page-way-out-apply') and self.refused('/page-way-out-rollback'))
 
     def test_an_open_instant_ac_journal_comes_first(self):

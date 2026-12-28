@@ -1,4 +1,4 @@
-# DBM 0.3.96: every page has a way out, and buttons that answer
+# DBM 0.3.97: every page has a way out, and buttons that answer
 
 Installs two dashboard files, `horus-security-kiosk.js` (`experience.2-remote.15`) and `horus-sports-data.js`, pinned to one commit with size and SHA-256. What they change is described and tested in horus-home-os (`docs/page-way-out-0396.md`).
 

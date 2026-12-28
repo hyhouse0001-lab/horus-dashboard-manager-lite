@@ -61,12 +61,7 @@ def phase(resource):
         if not journal('installed'):
             return 'waiting'        # not put there by this release: nothing of ours to restore
         return 'installed' if all(assets.same(e['old'], e['new']) for e in entries) else 'recovery_required'
-    if predecessors(entries):
-        return 'new'
-    # Going back stopped half way: each file and registration is still one of the two we know.
-    ours = [(e['before'] in (e['item']['sha256'], p['sha256']) and (assets.same(e['old'], e['new']) or assets.same(e['old'], assets.desired(p))))
-            for e, p in zip(entries, PRIOR)]
-    return 'recovery_required' if journal('installed') and all(ours) else 'waiting'
+    return 'new' if predecessors(entries) else 'waiting'
 
 
 def apply(fetch, resource, refresh):
@@ -94,5 +89,6 @@ def restore(resource, refresh):
     if not name:
         raise ValueError('No verified backup of the previous dashboard files')
     assets.check_restore(name, resource)
+    assets.mark_pending(name)        # until both files are back, this is an interrupted step, also after an add-on stop
     assets.restore(name, resource)
     return 'The previous dashboard files are in use.' + remote_upgrade.reload_note(refresh)
