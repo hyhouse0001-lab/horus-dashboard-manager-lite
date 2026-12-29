@@ -1,11 +1,12 @@
 name: HORUS Nanit Relay
-version: "0.1.8"
+version: "0.1.9"
 slug: horus_nanit_relay
 description: Isolated local Nanit RTMP and FFmpeg trial
 arch: [aarch64]
 startup: application
 boot: manual
 init: true
+homeassistant_api: true
 stage: experimental
 ingress: true
 ingress_port: 8099
@@ -21,6 +22,7 @@ options:
   baby_uid: ""
   rtsp_password: ""
   previous_preload_disabled: false
+  alert_service: mobile_app_dads_phone
 schema:
   enabled: bool
   relay_ip: str
@@ -29,3 +31,4 @@ schema:
   baby_uid: str
   rtsp_password: password
   previous_preload_disabled: bool
+  alert_service: "match(^(mobile_app_[a-z0-9_]{1,100})?$)?"

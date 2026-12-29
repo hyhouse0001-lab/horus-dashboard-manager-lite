@@ -1,3 +1,4 @@
+import http.client
 import ipaddress
 import json
 import os
@@ -7,11 +8,12 @@ import signal
 import subprocess
 import threading
 import time
+import urllib.request
 import enroll
 from media_probe import monitor_output
 
 def diag(event, **fields):
-    """One structured, credential-free diagnostic line per relay transition (v0.1.8)."""
+    """One structured, credential-free diagnostic line per relay transition."""
     row = {"event": event, "at": round(time.time(), 3)}
     row.update({k: v for k, v in fields.items() if v is not None})
     print("HORUS_NANIT " + json.dumps(row, sort_keys=True), flush=True)
@@ -22,11 +24,15 @@ class Supervisor:
 
     The Go relay owns camera START/STOP and control reconnection. Only escalate
     prolonged output silence, one child at a time, with a true rolling restart cap.
+    Output needs BOTH children, so silence is only judged once both are running
+    again: a full window counted from the last (re)start, never from the stop.
     """
     BACKOFF = (5, 15, 30, 60, 120, 300)
     STABLE_S = 600
     MAX_PER_HOUR = 12
     MEDIA_SILENCE_S = 120
+    MAX_SILENCE_S = 600
+    RECOVERY_RESTART_S = 5
     TERMINATE_GRACE_S = 10
 
     def __init__(self, specs, spawn=subprocess.Popen, clock=time.monotonic, log=diag):
@@ -66,6 +72,11 @@ class Supervisor:
         self.procs[name] = proc
         self.started[name] = now
         self.due.pop(name, None)
+        if restart:
+            # Samples taken while a child was down say nothing about the other one.
+            with self.probe_lock:
+                self.last_escalation = now
+                self.failed_samples = 0
         self.log("child_started", child=name, restarts_last_hour=len(hist))
 
     def start_all(self):
@@ -82,11 +93,19 @@ class Supervisor:
             else:
                 self.failed_samples += 1
 
+    def _silence_window(self):
+        # Try each child once quickly, then slow down during a long outage.
+        return min(self.MEDIA_SILENCE_S * 2 ** min(max(0, self.escalation - 1), 8), self.MAX_SILENCE_S)
+
+    def video_silence(self):
+        with self.probe_lock:
+            return self.clock() - self.last_video
+
     def _media_tick(self, now):
         if self.due or self.terminating:
             return
         with self.probe_lock:
-            if self.failed_samples < 2 or now - max(self.last_video, self.last_escalation) < self.MEDIA_SILENCE_S:
+            if self.failed_samples < 2 or now - max(self.last_video, self.last_escalation) < self._silence_window():
                 return
             # First rule out a wedged RTSP output path; only escalate to the
             # camera-facing relay after another full silence window.
@@ -130,8 +149,12 @@ class Supervisor:
             stalled = name in self.terminating
             self.terminating.pop(name, None)
             ran = now - self.started.get(name, now)
-            self.failures[name] = 0 if not stalled and ran >= self.STABLE_S else self.failures.get(name, 0) + 1
-            step = self.BACKOFF[max(0, min(self.failures[name]-1, len(self.BACKOFF)-1))]
+            if stalled:
+                # Our own stop, not a crash: bring it straight back.
+                step = self.RECOVERY_RESTART_S
+            else:
+                self.failures[name] = 0 if ran >= self.STABLE_S else self.failures.get(name, 0) + 1
+                step = self.BACKOFF[max(0, min(self.failures[name]-1, len(self.BACKOFF)-1))]
             due = now + step
             if len(hist) >= self.MAX_PER_HOUR:
                 due = max(due, hist[0] + 3600)
@@ -150,6 +173,60 @@ class Supervisor:
             except subprocess.TimeoutExpired:
                 p.kill()
                 p.wait()
+
+
+def send_alert(service, token, opener=urllib.request.urlopen):
+    """One phone notification through Home Assistant. Never raises or logs details."""
+    body = {"title": "Nursery camera is down",
+            "message": "No picture in Horus for over 10 minutes. Use the Nanit app until it is back.",
+            "data": {"tag": "horus-nanit-relay-down", "push": {"interruption-level": "time-sensitive"}}}
+    request = urllib.request.Request(
+        "http://supervisor/core/api/services/notify/" + service, method="POST",
+        data=json.dumps(body).encode(),
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    try:
+        with opener(request, timeout=10) as response:
+            return 200 <= response.status < 300
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+
+
+class OutageAlert:
+    """One alert per outage; a failed send is retried each minute until video returns."""
+    AFTER_S = 600
+    RETRY_S = 60
+
+    def __init__(self, silence, send, clock=time.monotonic, log=diag):
+        self.silence, self.send, self.clock, self.log = silence, send, clock, log
+        self.sent = False
+        self.next_try = 0
+
+    def check(self):
+        silence = self.silence()
+        if silence < self.AFTER_S:
+            self.sent = False
+            self.next_try = 0
+            return
+        now = self.clock()
+        if self.sent or now < self.next_try:
+            return
+        self.next_try = now + self.RETRY_S
+        self.sent = bool(self.send())
+        self.log("outage_alert", sent=self.sent, silence_s=round(silence, 1))
+
+    def run(self, stop):
+        # Own thread: a slow Home Assistant must never delay child supervision.
+        while not stop.wait(5):
+            self.check()
+
+
+def alert_service(opts):
+    service = opts.get("alert_service") or ""
+    if not re.fullmatch(r"(mobile_app_[a-z0-9_]{1,100})?", service):
+        # A bad alert setting must never keep the camera itself from starting.
+        print("Alert service setting ignored: not a mobile_app notify service", flush=True)
+        return ""
+    return service
 
 
 def lan_address(value):
@@ -196,6 +273,9 @@ def select_baby_uid(rows):
 
 def main():
     os.umask(0o077)
+    # Kept out of the environment so neither child process inherits it.
+    token = os.environ.pop("SUPERVISOR_TOKEN", "")
+    os.environ.pop("HASSIO_TOKEN", None)
     opts = json.loads(Path("/data/options.json").read_text())
     sup = None
     probe_stop = threading.Event()
@@ -215,6 +295,7 @@ def main():
                 time.sleep(60)
         # Validate addresses/password/rollback gate before contacting Nanit.
         configuration(dict(opts, baby_uid=opts.get("baby_uid") or "discovery"))
+        service = alert_service(opts)
         session = Path("/data/session.json")
         if not session.is_file() or session.is_symlink() or session.stat().st_mode & 0o077:
             raise RuntimeError("Private enrolled session required")
@@ -231,10 +312,13 @@ def main():
                    NANIT_LOG_LEVEL="warn", NANIT_MQTT_ENABLED="false", NANIT_EVENTS_POLLING="false")
         sup = Supervisor({"nanit": (["nanit"], env), "go2rtc": (["go2rtc", "-config", str(path)], None)})
         sup.start_all()
-        diag("relay_started", version="0.1.8")
+        diag("relay_started", version="0.1.9")
         print("Trial started; outgoing Opus audio not yet verified", flush=True)
         probe_thread = threading.Thread(target=monitor_output, args=(probe_stop, opts["rtsp_password"], sup.note_probe), daemon=True)
         probe_thread.start()
+        if service and token:
+            alert = OutageAlert(sup.video_silence, lambda: send_alert(service, token))
+            threading.Thread(target=alert.run, args=(probe_stop,), daemon=True).start()
         while True:
             sup.tick()
             time.sleep(1)
