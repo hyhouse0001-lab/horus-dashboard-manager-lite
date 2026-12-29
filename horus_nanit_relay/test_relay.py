@@ -224,7 +224,7 @@ class SupervisorTests(unittest.TestCase):
         self.sup.tick()
         self.now[0] = self.sup.due["go2rtc"]; self.sup.tick()
         self.now[0] = 180; self.sup.note_probe(False); self.sup.tick()
-        self.now[0] = 240; self.sup.note_probe(False); self.sup.tick()
+        self.now[0] = 250; self.sup.note_probe(False); self.sup.tick()
         self.assertEqual(self.events[-1][1]["child"], "nanit")
         self.assertIsNone(self.sup.procs["go2rtc"].returncode)
 
@@ -234,6 +234,61 @@ class SupervisorTests(unittest.TestCase):
         self.now[0] = 180; self.sup.note_probe(False); self.sup.tick()
         self.assertEqual(len(self.spawned), 2)
         self.assertFalse(self.sup.terminating)
+
+    def test_silence_restart_is_quick_and_other_child_gets_full_window(self):
+        self.now[0] = 60; self.sup.note_probe(False); self.sup.tick()
+        self.now[0] = 120; self.sup.note_probe(False); self.sup.tick(); self.sup.tick()
+        self.assertEqual(self.events[-1][1]["restart_in_s"], 5)
+        self.sup.note_probe(False); self.sup.note_probe(False)  # sampled while go2rtc was down
+        self.now[0] = 125; self.sup.tick()
+        self.assertEqual(self.events[-1][0], "child_started")
+        self.assertFalse(self.sup.terminating)
+        self.now[0] = 244; self.sup.note_probe(False); self.sup.note_probe(False); self.sup.tick()
+        self.assertFalse(self.sup.terminating)
+        self.now[0] = 245; self.sup.tick()
+        self.assertIn("nanit", self.sup.terminating)
+
+    def simulate(self, outage_end, until):
+        """Video needs upstream back and both children up for 10 s. Probe about every 47 s.
+
+        Earlier incidents leave both children at maximum crash backoff, as in the
+        real outage; v0.1.8 then never has both children up together again.
+        """
+        self.sup.failures = {"nanit": 6, "go2rtc": 6}
+        good, both_since = None, 0
+        for t in range(1, until):
+            self.now[0] = t
+            self.sup.tick()
+            up = all(p.returncode is None for p in self.sup.procs.values())
+            both_since = both_since if up else None
+            if up and both_since is None:
+                both_since = t
+            if t % 47 == 0:
+                ok = t >= outage_end and up and t - both_since >= 10
+                self.sup.note_probe(ok)
+                if ok and good is None:
+                    good = t
+                elif good is not None:
+                    self.assertTrue(ok, "video lost again at %s" % t)
+        return good
+
+    def test_recovers_after_five_minute_upstream_outage(self):
+        good = self.simulate(300, 7200)
+        self.assertIsNotNone(good, "both children never stayed up together")
+        self.assertLessEqual(good, 300 + 120)
+
+    def test_recovers_after_long_outage_without_a_restart_storm(self):
+        good = self.simulate(6 * 3600, 8 * 3600)
+        self.assertIsNotNone(good)
+        self.assertLessEqual(good, 6 * 3600 + 120)
+        stops = [f for e, f in self.events if e == "media_silence_recovery"]
+        self.assertLessEqual(len(stops), 6 * 6 + 4)
+
+    def test_silence_window_is_bounded(self):
+        windows = []
+        for n in (0, 1, 2, 3, 4, 5000):
+            self.sup.escalation = n; windows.append(self.sup._silence_window())
+        self.assertEqual(windows, [120, 120, 240, 480, 600, 600])
 
     def test_diag_lines_are_json_and_credential_free(self):
         from run import diag
@@ -246,6 +301,50 @@ class SupervisorTests(unittest.TestCase):
         row = json.loads(line[len("HORUS_NANIT "):])
         self.assertEqual(row["event"], "child_exited")
         self.assertNotIn("secret", row)
+
+class OutageAlertTests(unittest.TestCase):
+    def setUp(self):
+        from run import OutageAlert
+        self.now, self.silence, self.results, self.calls = [0.0], [0.0], [], []
+        def send():
+            self.calls.append(self.now[0])
+            return self.results.pop(0) if self.results else True
+        self.alert = OutageAlert(lambda: self.silence[0], send, clock=lambda: self.now[0], log=lambda *a, **k: None)
+
+    def at(self, now, silence):
+        self.now[0], self.silence[0] = now, silence
+        self.alert.check()
+
+    def test_one_alert_per_outage_after_ten_minutes(self):
+        self.at(599, 599); self.assertEqual(self.calls, [])
+        self.at(600, 600); self.at(700, 700); self.at(9000, 9000)
+        self.assertEqual(self.calls, [600])
+        self.at(9100, 5); self.at(9695, 600)
+        self.assertEqual(self.calls, [600, 9695])
+
+    def test_failed_send_retries_each_minute(self):
+        self.results = [False, True]
+        self.at(600, 600); self.at(630, 630); self.at(660, 660); self.at(800, 800)
+        self.assertEqual(self.calls, [600, 660])
+
+    def test_send_targets_only_the_notify_service_and_hides_failures(self):
+        from run import send_alert
+        import http.client
+        from unittest.mock import MagicMock
+        opener = MagicMock(); opener.return_value.__enter__.return_value.status = 200
+        self.assertTrue(send_alert("mobile_app_test", "tok", opener))
+        request = opener.call_args.args[0]
+        self.assertEqual(request.full_url, "http://supervisor/core/api/services/notify/mobile_app_test")
+        self.assertNotIn(b"tok", request.data)
+        self.assertFalse(send_alert("mobile_app_test", "tok", MagicMock(side_effect=OSError("tok"))))
+        self.assertFalse(send_alert("mobile_app_test", "tok", MagicMock(side_effect=http.client.BadStatusLine("x"))))
+
+    def test_service_name_is_validated(self):
+        from run import alert_service
+        self.assertEqual(alert_service({}), "")
+        self.assertEqual(alert_service({"alert_service": "mobile_app_x"}), "mobile_app_x")
+        for bad in ("../lock/unlock", "mobile_app_x/../y", "mobile_app_X", "persistent_notification", "mobile_app_x\n"):
+            self.assertEqual(alert_service({"alert_service": bad}), "")
 
 
 if __name__ == '__main__':
