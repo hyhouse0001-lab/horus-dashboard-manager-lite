@@ -21,7 +21,7 @@ REF = '15ad028e677dcf4fd544fac6eb6a4281848ff00e'
 RELEASE_ID = 'household-modes-1@' + REF
 OPERATION = 'household_modes'
 KIOSK = 'horus-security-kiosk.js'
-ASSET = {'ref': REF, 'files': [{'path': KIOSK, 'size': 578809, 'sha256': 'f792e0b87f123e1fbd03182bb3071900ddc8cc856dcaa59c0bf35d1fc912e6a3', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 578809, 'sha256': 'f792e0b87f123e1fbd03182bb3071900ddc8cc856dcaa59c0bf35d1fc912e6a3', 'register': True}]}
 PRIOR = next(i for i in below.ASSET['files'] if i['path'] == KIOSK)
 BACKUP = Path('/data/horus-household-modes.json')
 OLDEST_CORE = (2026, 10)        # the oldest Home Assistant the scripts were run on
