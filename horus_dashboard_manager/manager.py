@@ -2879,13 +2879,13 @@ def household_mode_phase():
 
 def household_mode_card():
     return ('<section class="card"><h3>Home, Sleep and Away set the heat</h3><p>'
-            'The Routine row on the first page becomes Home 70°, Sleep 65° and Away 55°, and the Climate page gets the same three buttons. '
+            'The Routine row on the first page and on Security becomes Home 70°, Sleep 65° and Away 55°, and the Climate page gets the same three buttons. '
             'A mode stays until you press another one. It shows as set only after the thermostat confirms it. '
             'If you change the temperature yourself, that stays, and the button says so. '
             'Every mode switches the heat on, also if it was off. Sleep still quiets the house as before; Home and Away do what Awake did. The Ring buttons do not change.</p>'
             '<p><b>Away keeps the heat on at 55° against freezing. By approving, you confirm 55° for Away.</b></p>'
             '<p>A schedule, Eco or Home/Away Assist in the Google Home app can still change the temperature. Turn them off there if a mode should hold for days.</p>'
-            '<p>Two helpers, two scripts and one dashboard file. No restart, and the heat is not changed now; the wall tablet reloads once. You can go back.</p>'
+            '<p>Two helpers, two scripts and one dashboard file. No restart, and the heat is not changed now; the wall tablet reloads once. On phones and iPads, close and reopen the app. You can go back.</p>'
             + form_button('/household-mode-apply', 'Approve & Apply') + '</section>')
 
 HOUSEHOLD_MODE_RELEASE = {'id':household_mode_upgrade.RELEASE_ID, 'actions':('/household-mode-apply',), 'render':household_mode_card,
@@ -3268,6 +3268,8 @@ def require_current_advanced_action(action):
     if action in ('/page-way-out-apply','/page-way-out-rollback'):
         if action.endswith('-apply') and ac_instant_phase() in ('installed','recovery_required','superseded','unowned'):
             raise BridgeError('Restore instant AC controls first')       # as for a dashboard update: the same file
+        if household_mode_phase() == 'recovery_required':
+            raise BridgeError('Go back to Awake and Sleep without heating first')       # its last steps are still open
         if page_way_out_phase() not in (('new',) if action.endswith('-apply') else ('installed','recovery_required')):
             raise BridgeError('Pages and their way out: this step is not available now')
         return

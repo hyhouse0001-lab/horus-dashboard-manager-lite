@@ -60,7 +60,11 @@ def _apply():
             _select(MODE, '{{ mode }}'),
             # What the Sleep and Awake buttons did until now. First, because it does not depend on the thermostat.
             {'action': "input_boolean.turn_{{ 'on' if mode == 'Sleep' else 'off' }}", 'target': {'entity_id': SLEEPING}, 'continue_on_error': True},
-            {'if': [_if('settled and ' + REACHED)], 'then': _finish('Applied')},
+            # Already so? Plus, minus, Heat or Off may have been pressed just before, and the thermostat not have reported it yet.
+            {'if': [_if('settled and ' + REACHED)], 'then': [
+                {'delay': {'seconds': HOLD}},
+                {'if': [_if(REACHED)], 'then': _finish('Applied')},
+                {'variables': {'before': '{{ ' + NOW + ' }}', 'heated': '{{ ' + HEAT + ' }}'}}]},
             {'repeat': {'sequence': [
                 _wait("states('" + NEST + "') not in ['unavailable', 'unknown']", BACK_ONLINE),
                 # Started on its own: a newer press ends this script, never a command halfway.

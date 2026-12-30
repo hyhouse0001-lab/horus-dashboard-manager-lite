@@ -216,6 +216,14 @@ class Manager(Base):
         self.up = False; self.assertEqual(manager.household_mode_phase(), 'recovery_required'); self.up = True
         self.restore(); self.untouched()
 
+    def test_the_release_below_waits_until_this_way_back_is_finished(self):
+        self.apply(); self.log.clear(); self.restore(); at = self.log.index('DELETE ' + presets.APPLY) + 1
+        self.apply(); self.log.clear(); self.fail_at = at
+        with self.assertRaises(manager.BridgeError): self.restore()
+        self.assertEqual((manager.household_mode_phase(), manager.page_way_out_phase()), ('recovery_required', 'installed'))
+        with self.assertRaisesRegex(manager.BridgeError, 'without heating first'): manager.require_current_advanced_action('/page-way-out-rollback')
+        self.restore(); self.assertFalse(self.refused('/page-way-out-rollback'))
+
     def test_an_open_instant_ac_journal_comes_first(self):
         with patch.object(manager, 'ac_instant_phase', return_value='superseded'):
             with self.assertRaisesRegex(manager.BridgeError, 'instant AC'): manager.require_current_advanced_action('/household-mode-apply')
@@ -243,7 +251,7 @@ class Fixed(unittest.TestCase):
 
     def test_the_release_is_what_was_reviewed(self):
         self.assertRegex(u.REF, '^[0-9a-f]{40}$'); self.assertNotEqual(u.REF, '0' * 40); u.assets.manifest(u.ASSET)
-        self.assertEqual(hashlib.sha256(Path(presets.__file__).read_bytes()).hexdigest(), '01e5c48beb091a9501d8927f24aac425de27d8609fa3c5b7c89d67f804b30ecb')   # the file tested in horus-home-os
+        self.assertEqual(hashlib.sha256(Path(presets.__file__).read_bytes()).hexdigest(), 'dc5a6530e5619987164401cf5bb5817520f9821e0733f89a63f9368d14cbf320')   # the file tested in horus-home-os
         self.assertEqual(presets.MODES, {'Home': 70, 'Sleep': 65, 'Away': 55})
 
 
