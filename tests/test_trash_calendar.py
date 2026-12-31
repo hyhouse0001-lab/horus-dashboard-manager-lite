@@ -187,6 +187,10 @@ class Watching(unittest.TestCase):
         everything, some = [event('Collections CANCELED in Zone B', '2027-02-23')], [event('Trash IN EFFECT, Recycling CANCELED in Zone B', '2027-02-23')]
         for hour, self.events in (('12', everything), ('13', some), ('14', everything)): self.assertEqual(len(self.at('2027-02-22T%s:00' % hour)), 2)
 
+    def test_going_back_during_a_read_leaves_nothing_behind(self):
+        self.events = [event('Collections CANCELED in Zone B', '2027-02-23')]; stamp = datetime(2027, 2, 22, 13, tzinfo=TZ).timestamp()
+        self.watch.step(SETTINGS, lambda: stamp, active=lambda: False); self.assertEqual((self.calls, t.STATE.exists()), ([], False))
+
     def test_a_notice_nobody_understands_is_logged_once(self):
         t.UNREAD.clear(); self.events = [event('Pickup MOVED in Zone B', '2027-02-23'), event('Pickup MOVED in Zone A', '2027-02-23')]
         self.at('2027-02-22T08:00'); self.at('2027-02-22T09:00'); self.assertEqual(sum('not understood' in c.args[0] for c in self.logs.call_args_list), 1)
@@ -223,7 +227,7 @@ class Watching(unittest.TestCase):
             if len(steps) == 3: settings.write_text(json.dumps(SETTINGS))
             if len(steps) == 4: raise Stop
         with patch.object(t.Watch, 'step') as step, self.assertRaises(Stop): t.worker(self.api, active, wait)
-        step.assert_called_once_with(SETTINGS)
+        step.assert_called_once_with(SETTINGS, active=active)
 
 
 if __name__ == '__main__':

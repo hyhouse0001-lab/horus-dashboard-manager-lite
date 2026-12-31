@@ -241,14 +241,17 @@ class Watch:
     def save(self, state):
         assets.atomic(STATE, json.dumps(state).encode(), 0o600)
 
-    def step(self, settings, clock=time.time):
+    def step(self, settings, clock=time.time, active=lambda: True):
         stamp = clock()
         now = datetime.fromtimestamp(stamp, ZoneInfo(settings['timezone']))
         state, today = self.load(), now.date()
         if stamp >= self.due or self.due > stamp + EVERY:           # the second: the clock was set back
             self.due = stamp + RETRY
             try:
-                state['found'] = notices(read_calendar(settings, today, self.opener), settings, today)
+                found = notices(read_calendar(settings, today, self.opener), settings, today)
+                if not active():            # gone back to the old line while the calendar was being read
+                    return
+                state['found'] = found
                 self.save(state)
                 self.api('services/input_text/set_value', 'POST', {'entity_id': 'input_text.' + settings['helper'], 'value': helper_text(state['found'], stamp)})
                 self.due = stamp + EVERY
@@ -258,6 +261,8 @@ class Watch:
         if not message:
             return
         day, code, title, text = message
+        if not active():
+            return
         for service in settings['notify']:
             key = day.isoformat() + ' ' + service
             have, tries, again = self.tried.get(key, ('', 0, 0))
@@ -282,7 +287,7 @@ def worker(api, active, wait=time.sleep):
     while True:
         try:
             if active():
-                watch.step(check_settings(SETTINGS.read_text()))
+                watch.step(check_settings(SETTINGS.read_text()), active=active)
             else:
                 watch.due = 0
         except Exception as exc:

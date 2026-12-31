@@ -20,11 +20,11 @@ import remote_upgrade
 import trash_calendar as calendar
 from tv_local_upgrade import active
 
-REF = 'a60ae73689513e98d9743a22e114e749e981f21e'
+REF = '0ecbc3ad47eb9d8bcdd5cee42b8b0e1cff5781a2'
 RELEASE_ID = 'trash-calendar-1@' + REF
 OPERATION = 'trash_calendar'
 KIOSK = 'horus-security-kiosk.js'
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 582157, 'sha256': '07ff5a8f60fa9c6a3cfb9cb2080d3eea80f4356f446954ac6df46d16c7d9fecb', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 582175, 'sha256': '8d7c66004a8bd10153a25491bc562e573ef136e4a97370be4b6af73d00fbd1da', 'register': True}]}
 SETTINGS_FILE = ('homeassistant_packages/trash_calendar.json', '006de3888ca1e2c42af86d9c08763328809bedf804eaebd96e4bfccd1614d236')     # path in the private repository, SHA-256
 PRIOR = below.ASSET['files'][0]
 BACKUP = Path('/data/horus-trash-calendar-release.json')
@@ -161,6 +161,8 @@ def apply(fetch, helper, api, resource, refresh):
         text = calendar.helper_text(calendar.notices(calendar.read_calendar(settings, today), settings, today), now)
     except Exception as failure:
         raise ValueError('The city calendar could not be read (' + type(failure).__name__ + '). Nothing was changed; please try again later') from failure
+    if api('states/input_text.' + NAME, missing=True) is not None:      # made in YAML or by something else: not in the helper list
+        raise ValueError('Something else already uses the name of the trash helper; nothing was changed')
     entries = assets.plan(ASSET, resource)
     save('staging')
     try:

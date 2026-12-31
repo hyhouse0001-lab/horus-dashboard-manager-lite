@@ -118,6 +118,11 @@ class Release(Base):
         with self.assertRaisesRegex(ValueError, 'did not match'): self.apply()
         self.untouched()
 
+    def test_an_entity_that_is_not_a_helper_is_left_alone(self):
+        self.states[u.NAME] = 'from yaml'
+        with self.assertRaisesRegex(ValueError, 'nothing was changed'): self.apply()
+        self.assertEqual((self.states.pop(u.NAME), u.record()), ('from yaml', None)); self.untouched()
+
     def test_an_edit_is_never_overwritten_or_deleted(self):
         self.apply(); good = self.everything()
         def file(): u.assets.path(u.KIOSK).write_bytes(b'mine')
