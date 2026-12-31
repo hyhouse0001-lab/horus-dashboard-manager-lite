@@ -19,15 +19,22 @@ import asset_manager as assets
 LOG = logging.getLogger('horus-dashboard-manager')
 SETTINGS, STATE = Path('/data/horus-trash-calendar.json'), Path('/data/horus-trash-calendar-state.json')
 EVERY, RETRY = 1800, 600
+TRIES = 3                       # per phone and alert
 AHEAD = 8                       # days
 LONGEST_REASON = 30             # what fits on the wall tablet
 MAX_TEXT = 255                  # Home Assistant's limit for a text helper
-STATUS = re.compile(r'(?P<on>\bnot (?:be )?cancel\w*|\bin effect\b|\bas scheduled\b|\bon schedule\b|\bas usual\b)|\b(?:cancel\w*|suspended|postponed)\b', re.I)
+STATUS = re.compile(r'(?P<on>\bnot (?:be )?cancel\w*|\bno longer cancel\w*|\bin effect\b|\bas scheduled\b|\bon schedule\b|\bas usual\b)|\b(?:cancel\w*|suspended|postponed|rescheduled)\b', re.I)
 SPLIT = re.compile(r'[,;:—–]|\s-\s')
 TRASH, RECYCLING, BULK, YARD, TREE = (re.compile(p, re.I) for p in (r'trash|garbage|refuse', r'recycl', r'\bbulk', r'\byard|\blea(?:f|ves)\b', r'\btrees?\b'))
 PICKUP = re.compile(r'collection|pick-?\s?up|\bservices?\b', re.I)
+OTHER = re.compile(r'sweep|parking|meeting|clean-?\s?up|event|class|office', re.I)
+NONE_OF = re.compile(r'\bno\s+((?:(?:trash|garbage|refuse|recycling|bulk|yard waste|curbside|and|or|&)\s+)*(?:collections?|pick-?\s?ups?))\b', re.I)
+EXCEPT = re.compile(r'\b(?:not|except|excluding)\s+(?:in\s+|for\s+)?zone\s+([a-z])\b', re.I)
 MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split()
 DATE = re.compile(r'\b(' + '|'.join(MONTHS) + r')[a-z]*\.?\s+(\d{1,2})\b(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?', re.I)
+
+
+UNREAD = set()                  # logged once
 
 
 def check_settings(raw):
@@ -43,8 +50,14 @@ def check_settings(raw):
     return s
 
 
+def plain(title):
+    """One way of writing for what means the same."""
+    title = re.sub(r'\b(zones?)-([a-z])\b', r'\1 \2', title, flags=re.I)
+    title = re.sub(r'\bzones?\s+([a-z])\s*(?:,|&|/|\band\b)\s*(?:zone\s+)?([a-z])\b', r'Zone \1 and Zone \2', title, flags=re.I)   # before a comma ends a phrase
+    return NONE_OF.sub(r'\1 CANCELED', title)
+
+
 def zones(text):
-    text = re.sub(r'\bzones?\s+([a-z])\s*(?:,|&|/|\band\b)\s*(?:zone\s+)?([a-z])\b', r'zone \1 zone \2', text, flags=re.I)
     if re.search(r'\b(?:both|all)\s+zones\b|\bcity-?\s?wide\b', text, re.I):
         return {'*'}
     return {z.upper() for z in re.findall(r'\bzones?\s+([a-z])\b', text, re.I)}
@@ -52,8 +65,9 @@ def zones(text):
 
 def canceled(title, zone, collection=False):
     """'x' everything, 't' trash, 'r' recycling, 'b' bulk, 'y' yard waste, or None if this title cancels nothing for this zone."""
-    # A comma inside "Zones A, B" must not end a phrase.
-    title = re.sub(r'\bzones?\s+([a-z])\s*(?:,|&|/|\band\b)\s*(?:zone\s+)?([a-z])\b', r'Zone \1 and Zone \2', title, flags=re.I)
+    title = plain(title)
+    if any(z.upper() == zone for z in EXCEPT.findall(title)):       # "canceled in all zones except Zone B"
+        return None
     marks, end, found = list(STATUS.finditer(title)), 0, []
     for i, mark in enumerate(marks):
         subject = title[end:mark.start()]
@@ -82,7 +96,7 @@ def canceled(title, zone, collection=False):
             codes.add('b')
         elif YARD.search(subject):
             codes.add('y')
-        elif not TREE.search(subject) and (PICKUP.search(subject) or collection):
+        elif not TREE.search(subject) and not OTHER.search(subject) and (PICKUP.search(subject) or collection):
             codes.add('x')
     if 'x' in codes or {'t', 'r'} <= codes:
         return 'x'
@@ -96,8 +110,8 @@ def reason(title):
     else:
         first = SPLIT.split(title)[0]
         found = re.search(r'\bon ([A-Z][^,;:—–()]+)$', title)
-        plain = not (STATUS.search(first) or zones(first) or any(p.search(first) for p in (TRASH, RECYCLING, BULK, YARD, TREE, PICKUP)))
-        text = 'for ' + first if plain and first != title else 'for ' + found[1] if found else ''
+        holiday = not (STATUS.search(first) or zones(first) or any(p.search(first) for p in (TRASH, RECYCLING, BULK, YARD, TREE, PICKUP)))
+        text = 'for ' + first if holiday and first != title else 'for ' + found[1] if found else ''
     text = re.sub(r'\s+', ' ', text.replace("'", '’')).strip(' .')
     return text if len(text) <= LONGEST_REASON and re.fullmatch(r"[A-Za-z’ .&-]*", text) else ''
 
@@ -135,6 +149,9 @@ def notices(events, settings, today):
         title = re.sub(r'\s+', ' ', html.unescape(event['title'])).strip()
         first, last = (date.fromisoformat(event[k][:10]) for k in ('start_date', 'end_date'))
         kind = canceled(title, settings['zone'], any('collection' in str(c.get('name', '')).lower() for c in event.get('categories') or []))
+        if not kind and first >= today and settings['zone'] in zones(plain(title)) and not STATUS.search(title) and not TREE.search(title) and title not in UNREAD:
+            UNREAD.add(title)
+            LOG.warning('City calendar: a notice for our zone was not understood: %s', title[:120].encode('ascii', 'replace').decode())
         if event.get('status', 'publish') != 'publish' or not kind or not first <= last <= first + timedelta(days=AHEAD):
             continue
         for n in range((last - first).days + 1):
@@ -210,7 +227,7 @@ class Watch:
     """One step a minute. Keeps the last good answer and who was told, also over a restart."""
 
     def __init__(self, api, opener=urlopen):
-        self.api, self.opener, self.due = api, opener, 0
+        self.api, self.opener, self.due, self.tried = api, opener, 0, {}
 
     def load(self):
         try:
@@ -243,13 +260,16 @@ class Watch:
         day, code, title, text = message
         for service in settings['notify']:
             key = day.isoformat() + ' ' + service
-            if state['told'].get(key) == code:
+            tries = self.tried.get((key, code), 0)
+            if state['told'].get(key) == code or tries >= TRIES:
                 continue
+            self.tried[key, code] = tries + 1       # in memory: a phone that did get it, or a disk that cannot note it, is not told every minute
             try:
                 self.api('services/notify/' + service, 'POST', {'title': title, 'message': text, 'data': {'tag': 'horus-trash'}})
             except Exception as exc:
                 LOG.warning('City calendar: a phone was not reached: %s', type(exc).__name__)
                 continue
+            self.tried[key, code] = TRIES
             state['told'] = {**{k: v for k, v in state['told'].items() if k[:10] >= today.isoformat()}, key: code}
             self.save(state)
 

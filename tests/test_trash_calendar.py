@@ -35,7 +35,9 @@ class Titles(unittest.TestCase):
                 ('Collections CANCELED in Zones A and B due to blizzard', 'x', 'due to blizzard'), ('Collections CANCELED in Zones A, B', 'x', ''), ('Collections CANCELED in both zones', 'x', ''),
                 ('Trash CANCELED, Recycling IN EFFECT in Zone B', 't', ''), ('Trash, Recycling CANCELED in Zone B', 'x', ''), ('Trash pickup CANCELED in Zone B', 'x', ''),
                 ('Pickup NOT canceled in Zone B', None, None), ('Collections POSTPONED in Zone B on Veterans Day', 'x', 'for Veterans Day'), ('Collections CANCELED', None, None),
-                ('Collections CANCELED in Zone B due to a very long explanation of the weather', 'x', '')):
+                ('NO Trash Pickup in Zone B', 'x', ''), ('Christmas Day: No Collections in Zone B', 'x', 'for Christmas Day'), ('No Recycling Pickup in Zone B', 'r', ''), ('No changes to pickup in Zone B', None, None), ('Pickup RESCHEDULED in Zone B', 'x', ''),
+                ('Collections CANCELED in Zone-B', 'x', ''), ('Pickup NO LONGER CANCELED in Zone B', None, None), ('Collections CANCELED in Zone A but not Zone B', None, None), ('Collections CANCELED in all zones except Zone B', None, None),
+                ('Street Sweeping CANCELED in Zone B', None, None), ('Thanksgiving Day — CANCELED in Zone B', 'x', 'for Thanksgiving Day'), ('Collections CANCELED in Zone B due to a very long explanation of the weather', 'x', '')):
             with self.subTest(title):
                 self.assertEqual(t.canceled(title, 'B', True), code)
                 if code: self.assertEqual(t.reason(title), why)
@@ -154,6 +156,26 @@ class Watching(unittest.TestCase):
         self.events = [event('Collections CANCELED in Zone B', '2027-02-23')]; self.down = {'services/notify/mobile_app_one'}
         self.assertEqual([x[0] for x in self.at('2027-02-22T12:00')], ['mobile_app_two']); self.down = set()
         self.assertEqual([x[0] for x in self.at('2027-02-22T12:01')], ['mobile_app_one']); self.assertEqual(self.at('2027-02-22T12:02'), [])
+
+    def test_it_never_repeats_every_minute(self):
+        self.events = [event('Collections CANCELED in Zone B', '2027-02-23')]
+        with patch.object(self.watch, 'save', side_effect=OSError('disk full')):
+            count = 0
+            for m in range(30):
+                try: self.at('2027-02-22T12:%02d' % m)
+                except OSError: pass
+                count += sum('/notify/' in p for p, _ in self.calls)
+        self.assertEqual(count, 2)
+        self.watch, sent = t.Watch(self.api, self.opener), []
+        def slow(path, method, document):                               # delivered, but the answer came too late
+            if '/notify/' in path: sent.append(path); raise TimeoutError
+        self.watch.api = slow
+        for m in range(30): self.at('2027-02-22T13:%02d' % m)
+        self.assertEqual(len(sent), 2 * t.TRIES)
+
+    def test_a_notice_nobody_understands_is_logged_once(self):
+        t.UNREAD.clear(); self.events = [event('Pickup MOVED in Zone B', '2027-02-23'), event('Pickup MOVED in Zone A', '2027-02-23')]
+        self.at('2027-02-22T08:00'); self.at('2027-02-22T09:00'); self.assertEqual(sum('not understood' in c.args[0] for c in self.logs.call_args_list), 1)
 
     def test_nothing_is_sent_for_other_days(self):
         self.events = [event('Collections CANCELED in Zone B', '2027-02-24'), event('Bulk Pickup CANCELED in Zone B', '2027-02-23')]

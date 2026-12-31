@@ -20,11 +20,11 @@ import remote_upgrade
 import trash_calendar as calendar
 from tv_local_upgrade import active
 
-REF = 'b56624b5899bcc824286fd4c587a2c66f67a0270'
+REF = '9aece65aedc1c951e21ed1bf0f6a28c01239ef36'
 RELEASE_ID = 'trash-calendar-1@' + REF
 OPERATION = 'trash_calendar'
 KIOSK = 'horus-security-kiosk.js'
-ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 581937, 'sha256': '01f4777082a57b191b27f3f10b2926de0c2c0ccb5bcd0b54236e7f595e9a2946', 'register': True}]}
+ASSET = {'ref': REF, 'files': [{'path': 'horus-security-kiosk.js', 'size': 582117, 'sha256': '01ee77687ad2f09b061158842b1c9ff6a9baa26753b20b78003a661395f8c1d3', 'register': True}]}
 SETTINGS_FILE = ('homeassistant_packages/trash_calendar.json', '006de3888ca1e2c42af86d9c08763328809bedf804eaebd96e4bfccd1614d236')     # path in the private repository, SHA-256
 PRIOR = below.ASSET['files'][0]
 BACKUP = Path('/data/horus-trash-calendar-release.json')
