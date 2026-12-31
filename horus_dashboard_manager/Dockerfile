@@ -23,6 +23,8 @@ COPY page_way_out_upgrade.py /page_way_out_upgrade.py
 COPY household_climate_presets.py /household_climate_presets.py
 COPY household_mode_upgrade.py /household_mode_upgrade.py
 COPY camera_count_upgrade.py /camera_count_upgrade.py
+COPY trash_calendar.py /trash_calendar.py
+COPY trash_calendar_upgrade.py /trash_calendar_upgrade.py
 COPY living_remote_presets.py /living_remote_presets.py
 COPY living_volume_presets.py /living_volume_presets.py
 COPY living_volume_upgrade.py /living_volume_upgrade.py
