@@ -136,9 +136,16 @@ def apply(fetch, api, validate):
     return 'The faster camera history count is installed.'
 
 
+def forget():
+    """1.5.4 is back: nothing here is ours any more. A copy kept longer would claim whatever version comes next."""
+    sweep()
+    if BACKUP.exists():
+        shutil.rmtree(BACKUP)
+
+
 def put_back(target):
     if hw.installed_matches(target, BEFORE):
-        sweep()
+        forget()
         return
     if not snapshot_ok():
         raise ValueError('The copy of horus_blink_recovery 1.5.4 is missing or changed; nothing was changed')
@@ -147,6 +154,7 @@ def put_back(target):
     swap(target, {name: (BACKUP / name).read_bytes() for name in BEFORE})
     if not hw.installed_matches(target, BEFORE):
         raise ValueError('horus_blink_recovery 1.5.4 did not verify')
+    forget()
 
 
 def restore():

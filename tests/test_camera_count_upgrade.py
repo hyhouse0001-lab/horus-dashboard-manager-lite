@@ -132,7 +132,7 @@ class Release(Base):
             state = u.phase(self.api); seen.add(state)
             self.assertIn(state, ('new', 'restart', 'recovery_required')); self.assertIn(self.files(), (OLD, NEW, None))
             if state == 'new': self.apply()
-            u.restore(); self.assertEqual((self.files(), u.phase(self.api)), (OLD, 'new')); self.clean(); u.shutil.rmtree(u.BACKUP)
+            u.restore(); self.assertEqual((self.files(), u.phase(self.api)), (OLD, 'new')); self.clean(); self.assertFalse(u.BACKUP.exists())
         self.assertEqual(seen, {'new', 'restart', 'recovery_required'})
 
     def test_a_stop_at_any_step_of_the_way_back_can_be_finished(self):
@@ -176,6 +176,13 @@ class Manager(Base):
             for action in ('/veritas-nanit-rollback', '/veritas-nanit-apply'):
                 with self.assertRaisesRegex(manager.BridgeError, 'slower camera count first'): manager.require_current_advanced_action(action)
             u.restore(); self.assertEqual(manager.veritas_nanit_phase(), 'recovery_required')
+
+    def test_after_going_back_a_later_change_below_is_not_claimed(self):
+        def invalid(): raise manager.BridgeError('config invalid')
+        for step in (lambda: (self.apply(), u.restore()), lambda: self.assertRaises(manager.BridgeError, self.apply, invalid)):
+            self.write(OLD); step(); self.write({'veritas.py': b'# another version\n'})
+            with patch.object(manager.veritas_nanit_install, 'phase', return_value='rolled_back'):
+                self.assertEqual((manager.camera_count_phase(), manager.veritas_nanit_phase(), self.actions()), ('waiting', 'rolled_back', set()))
 
     def test_an_outage_is_not_a_recovery_and_offers_nothing(self):
         self.apply(); self.up = False; self.assertEqual((manager.camera_count_phase(), self.actions(), manager.CAMERA_COUNT_RELEASE['applied']()), ('unknown', set(), None))
