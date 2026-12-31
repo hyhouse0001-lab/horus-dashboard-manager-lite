@@ -20,7 +20,7 @@ import remote_upgrade
 import trash_calendar as calendar
 from tv_local_upgrade import active
 
-REF = '0ecbc3ad47eb9d8bcdd5cee42b8b0e1cff5781a2'
+REF = 'aa8243738e45dc1e5e36503f0fe705aba860fd88'
 RELEASE_ID = 'trash-calendar-1@' + REF
 OPERATION = 'trash_calendar'
 KIOSK = 'horus-security-kiosk.js'
