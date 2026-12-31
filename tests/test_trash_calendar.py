@@ -37,7 +37,8 @@ class Titles(unittest.TestCase):
                 ('Pickup NOT canceled in Zone B', None, None), ('Collections POSTPONED in Zone B on Veterans Day', 'x', 'for Veterans Day'), ('Collections CANCELED', None, None),
                 ('NO Trash Pickup in Zone B', 'x', ''), ('Christmas Day: No Collections in Zone B', 'x', 'for Christmas Day'), ('No Recycling Pickup in Zone B', 'r', ''), ('No changes to pickup in Zone B', None, None), ('Pickup RESCHEDULED in Zone B', 'x', ''),
                 ('Collections CANCELED in Zone-B', 'x', ''), ('Pickup NO LONGER CANCELED in Zone B', None, None), ('Collections CANCELED in Zone A but not Zone B', None, None), ('Collections CANCELED in all zones except Zone B', None, None),
-                ('Street Sweeping CANCELED in Zone B', None, None), ('Thanksgiving Day — CANCELED in Zone B', 'x', 'for Thanksgiving Day'), ('Collections CANCELED in Zone B due to a very long explanation of the weather', 'x', '')):
+                ('Street Sweeping CANCELED in Zone B', None, None), ('City Offices Closed — Collections CANCELED in Zone B', 'x', ''), ('Snow Event: Collections CANCELED in Zone B', 'x', 'for Snow Event'), ('Weather Event - Pickup CANCELED in Zone B', 'x', 'for Weather Event'),
+                ('No Collection Changes in Zone B', None, None), ('No Trash Pickup Changes in Zone B on Election Day', None, None), ('No pickup delays in Zone B', None, None), ('Thanksgiving Day — CANCELED in Zone B', 'x', 'for Thanksgiving Day'), ('Collections CANCELED in Zone B due to a very long explanation of the weather', 'x', '')):
             with self.subTest(title):
                 self.assertEqual(t.canceled(title, 'B', True), code)
                 if code: self.assertEqual(t.reason(title), why)
@@ -155,7 +156,7 @@ class Watching(unittest.TestCase):
     def test_a_phone_that_was_not_reached_is_tried_again_alone(self):
         self.events = [event('Collections CANCELED in Zone B', '2027-02-23')]; self.down = {'services/notify/mobile_app_one'}
         self.assertEqual([x[0] for x in self.at('2027-02-22T12:00')], ['mobile_app_two']); self.down = set()
-        self.assertEqual([x[0] for x in self.at('2027-02-22T12:01')], ['mobile_app_one']); self.assertEqual(self.at('2027-02-22T12:02'), [])
+        self.assertEqual([x[0] for x in self.at('2027-02-22T12:05')], ['mobile_app_one']); self.assertEqual(self.at('2027-02-22T12:12'), [])
 
     def test_it_never_repeats_every_minute(self):
         self.events = [event('Collections CANCELED in Zone B', '2027-02-23')]
@@ -170,8 +171,21 @@ class Watching(unittest.TestCase):
         def slow(path, method, document):                               # delivered, but the answer came too late
             if '/notify/' in path: sent.append(path); raise TimeoutError
         self.watch.api = slow
-        for m in range(30): self.at('2027-02-22T13:%02d' % m)
+        for m in range(60): self.at('2027-02-22T13:%02d' % m)
         self.assertEqual(len(sent), 2 * t.TRIES)
+
+    def test_home_assistant_being_away_never_loses_the_alert(self):
+        self.events = [event('Collections CANCELED in Zone B', '2027-02-23')]
+        for minutes in (1, 3, 10, 59):
+            t.STATE.unlink(missing_ok=True); self.watch = t.Watch(self.api, self.opener); told = []
+            for m in range(60):
+                self.down = {'services/notify/mobile_app_one', 'services/notify/mobile_app_two'} if m < minutes else set(); told += self.at('2027-02-22T12:%02d' % m)
+            for m in range(10): told += self.at('2027-02-22T13:%02d' % m)
+            self.assertEqual(sorted(x[0] for x in told), SETTINGS['notify'], minutes)
+
+    def test_back_and_forth_is_told_each_time(self):
+        everything, some = [event('Collections CANCELED in Zone B', '2027-02-23')], [event('Trash IN EFFECT, Recycling CANCELED in Zone B', '2027-02-23')]
+        for hour, self.events in (('12', everything), ('13', some), ('14', everything)): self.assertEqual(len(self.at('2027-02-22T%s:00' % hour)), 2)
 
     def test_a_notice_nobody_understands_is_logged_once(self):
         t.UNREAD.clear(); self.events = [event('Pickup MOVED in Zone B', '2027-02-23'), event('Pickup MOVED in Zone A', '2027-02-23')]

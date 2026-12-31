@@ -19,7 +19,7 @@ import asset_manager as assets
 LOG = logging.getLogger('horus-dashboard-manager')
 SETTINGS, STATE = Path('/data/horus-trash-calendar.json'), Path('/data/horus-trash-calendar-state.json')
 EVERY, RETRY = 1800, 600
-TRIES = 3                       # per phone and alert
+TRIES, AGAIN = 3, 300           # per phone and alert: possibly delivered ones, and seconds between two tries
 AHEAD = 8                       # days
 LONGEST_REASON = 30             # what fits on the wall tablet
 MAX_TEXT = 255                  # Home Assistant's limit for a text helper
@@ -28,7 +28,7 @@ SPLIT = re.compile(r'[,;:—–]|\s-\s')
 TRASH, RECYCLING, BULK, YARD, TREE = (re.compile(p, re.I) for p in (r'trash|garbage|refuse', r'recycl', r'\bbulk', r'\byard|\blea(?:f|ves)\b', r'\btrees?\b'))
 PICKUP = re.compile(r'collection|pick-?\s?up|\bservices?\b', re.I)
 OTHER = re.compile(r'sweep|parking|meeting|clean-?\s?up|event|class|office', re.I)
-NONE_OF = re.compile(r'\bno\s+((?:(?:trash|garbage|refuse|recycling|bulk|yard waste|curbside|and|or|&)\s+)*(?:collections?|pick-?\s?ups?))\b', re.I)
+NONE_OF = re.compile(r'\bno\s+((?:(?:trash|garbage|refuse|recycling|bulk|yard waste|curbside|and|or|&)\s+)*(?:collections?|pick-?\s?ups?))\b(?!\s+(?:change|delay|interrupt|disrupt|impact))', re.I)
 EXCEPT = re.compile(r'\b(?:not|except|excluding)\s+(?:in\s+|for\s+)?zone\s+([a-z])\b', re.I)
 MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split()
 DATE = re.compile(r'\b(' + '|'.join(MONTHS) + r')[a-z]*\.?\s+(\d{1,2})\b(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?', re.I)
@@ -96,7 +96,7 @@ def canceled(title, zone, collection=False):
             codes.add('b')
         elif YARD.search(subject):
             codes.add('y')
-        elif not TREE.search(subject) and not OTHER.search(subject) and (PICKUP.search(subject) or collection):
+        elif not TREE.search(subject) and (PICKUP.search(subject) or collection and not OTHER.search(subject)):
             codes.add('x')
     if 'x' in codes or {'t', 'r'} <= codes:
         return 'x'
@@ -110,7 +110,7 @@ def reason(title):
     else:
         first = SPLIT.split(title)[0]
         found = re.search(r'\bon ([A-Z][^,;:—–()]+)$', title)
-        holiday = not (STATUS.search(first) or zones(first) or any(p.search(first) for p in (TRASH, RECYCLING, BULK, YARD, TREE, PICKUP)))
+        holiday = not (re.search(r'\bclosed|\bopen', first, re.I) or STATUS.search(first) or zones(first) or any(p.search(first) for p in (TRASH, RECYCLING, BULK, YARD, TREE, PICKUP)))
         text = 'for ' + first if holiday and first != title else 'for ' + found[1] if found else ''
     text = re.sub(r'\s+', ' ', text.replace("'", '’')).strip(' .')
     return text if len(text) <= LONGEST_REASON and re.fullmatch(r"[A-Za-z’ .&-]*", text) else ''
@@ -260,16 +260,19 @@ class Watch:
         day, code, title, text = message
         for service in settings['notify']:
             key = day.isoformat() + ' ' + service
-            tries = self.tried.get((key, code), 0)
-            if state['told'].get(key) == code or tries >= TRIES:
+            have, tries, again = self.tried.get(key, ('', 0, 0))
+            if have != code:
+                tries = again = 0
+            if state['told'].get(key) == code or tries >= TRIES or stamp < again:
                 continue
-            self.tried[key, code] = tries + 1       # in memory: a phone that did get it, or a disk that cannot note it, is not told every minute
             try:
                 self.api('services/notify/' + service, 'POST', {'title': title, 'message': text, 'data': {'tag': 'horus-trash'}})
             except Exception as exc:
+                # Only a slow answer may mean the phone got it. Home Assistant being away does not use up a try.
+                self.tried[key] = (code, tries + isinstance(exc, TimeoutError), stamp + AGAIN)
                 LOG.warning('City calendar: a phone was not reached: %s', type(exc).__name__)
                 continue
-            self.tried[key, code] = TRIES
+            self.tried[key] = (code, TRIES, 0)      # also in memory, in case the disk cannot note it
             state['told'] = {**{k: v for k, v in state['told'].items() if k[:10] >= today.isoformat()}, key: code}
             self.save(state)
 
