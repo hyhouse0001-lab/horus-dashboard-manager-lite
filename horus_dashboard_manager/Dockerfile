@@ -22,6 +22,7 @@ COPY ac_cool_on_upgrade.py /ac_cool_on_upgrade.py
 COPY page_way_out_upgrade.py /page_way_out_upgrade.py
 COPY household_climate_presets.py /household_climate_presets.py
 COPY household_mode_upgrade.py /household_mode_upgrade.py
+COPY camera_count_upgrade.py /camera_count_upgrade.py
 COPY living_remote_presets.py /living_remote_presets.py
 COPY living_volume_presets.py /living_volume_presets.py
 COPY living_volume_upgrade.py /living_volume_upgrade.py
