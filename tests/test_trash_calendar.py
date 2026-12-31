@@ -38,7 +38,7 @@ class Titles(unittest.TestCase):
                 ('NO Trash Pickup in Zone B', 'x', ''), ('Christmas Day: No Collections in Zone B', 'x', 'for Christmas Day'), ('No Recycling Pickup in Zone B', 'r', ''), ('No changes to pickup in Zone B', None, None), ('Pickup RESCHEDULED in Zone B', 'x', ''),
                 ('Collections CANCELED in Zone-B', 'x', ''), ('Pickup NO LONGER CANCELED in Zone B', None, None), ('Collections CANCELED in Zone A but not Zone B', None, None), ('Collections CANCELED in all zones except Zone B', None, None),
                 ('Street Sweeping CANCELED in Zone B', None, None), ('City Offices Closed — Collections CANCELED in Zone B', 'x', ''), ('Snow Event: Collections CANCELED in Zone B', 'x', 'for Snow Event'), ('Weather Event - Pickup CANCELED in Zone B', 'x', 'for Weather Event'),
-                ('No Collection Changes in Zone B', None, None), ('No Trash Pickup Changes in Zone B on Election Day', None, None), ('No pickup delays in Zone B', None, None), ('Thanksgiving Day — CANCELED in Zone B', 'x', 'for Thanksgiving Day'), ('Collections CANCELED in Zone B due to a very long explanation of the weather', 'x', '')):
+                ('No Collection Changes in Zone B', None, None), ('No collection schedule changes in Zone B', None, None), ('No Trash Pickup Changes in Zone B on Election Day', None, None), ('No pickup delays in Zone B', None, None), ('Thanksgiving Day — CANCELED in Zone B', 'x', 'for Thanksgiving Day'), ('Collections CANCELED in Zone B due to a very long explanation of the weather', 'x', '')):
             with self.subTest(title):
                 self.assertEqual(t.canceled(title, 'B', True), code)
                 if code: self.assertEqual(t.reason(title), why)
