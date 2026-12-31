@@ -71,6 +71,8 @@ import living_volume_upgrade
 import page_way_out_upgrade
 import household_mode_upgrade
 import camera_count_upgrade
+import trash_calendar
+import trash_calendar_upgrade
 from household_climate_presets import HELPERS as HOUSEHOLD_HELPERS, created as household_mode_created
 from living_volume_presets import replaced as living_volume_replaced
 from ac_cool_on_presets import created as ac_cool_on_created
@@ -424,7 +426,7 @@ def already_applied(proposal, sha, live):
             assets.verify(proposal["assets"], asset_bridge.resource)
         except assets.AssetError:
             # Its files were replaced by a system update made for them: still applied, so it is not offered again over that update.
-            return page_way_out_upgrade.on_top_of(proposal["assets"]) or household_mode_upgrade.on_top_of(proposal["assets"])
+            return page_way_out_upgrade.on_top_of(proposal["assets"]) or household_mode_upgrade.on_top_of(proposal["assets"]) or trash_calendar_upgrade.on_top_of(proposal["assets"])
     return True
 
 
@@ -860,7 +862,7 @@ def helper_command(command, **args):
                         {"name": "HORUS Bedroom Streaming", "icon": "mdi:television-play"}):
             raise BridgeError("Unapproved helper create")
     elif command == "input_text/create":
-        if args not in [{"name": name, "icon": remote_refine_upgrade.ICON} for name in KIOSK_HELPERS.values()]:
+        if args not in [{"name": name, "icon": remote_refine_upgrade.ICON} for name in KIOSK_HELPERS.values()] + [trash_calendar_upgrade.HELPER]:
             raise BridgeError("Unapproved helper create")
     elif command == "input_select/create":
         if args not in HOUSEHOLD_HELPERS.values():
@@ -870,8 +872,8 @@ def helper_command(command, **args):
         if set(args) != {"input_select_id"} or not re.fullmatch("(" + "|".join(HOUSEHOLD_HELPERS) + r")(_\d{1,3})?", str(args["input_select_id"])):
             raise BridgeError("Unapproved helper delete")
     elif command == "input_text/delete":
-        # Only our two helpers, or the numbered copy Home Assistant just made because an ID was taken.
-        if set(args) != {"input_text_id"} or not re.fullmatch("(" + "|".join(KIOSK_HELPERS) + r")(_\d{1,3})?", str(args["input_text_id"])):
+        # Only our helpers, or the numbered copy Home Assistant just made because an ID was taken.
+        if set(args) != {"input_text_id"} or not re.fullmatch("(" + "|".join([*KIOSK_HELPERS, trash_calendar_upgrade.NAME]) + r")(_\d{1,3})?", str(args["input_text_id"])):
             raise BridgeError("Unapproved helper delete")
     else:
         raise BridgeError("Unapproved helper command")
@@ -1769,7 +1771,7 @@ def page(title, content):
 
 
 def form_button(action, label, extra="", danger=False):
-    if action not in ("/camera-count-apply", "/camera-count-rollback", "/household-mode-apply", "/household-mode-rollback", "/page-way-out-apply", "/page-way-out-rollback", "/living-volume-apply", "/living-volume-rollback", "/ac-cool-on-apply", "/ac-cool-on-rollback", "/ac-power-apply", "/ac-power-rollback", "/tv-home-apply", "/tv-home-rollback", "/tv-local-apply", "/tv-local-rollback", "/page-idle-apply", "/page-idle-rollback", "/ac-instant-apply", "/ac-instant-rollback", "/standby-lock-apply", "/standby-lock-rollback", "/ac-startup-apply", "/ac-startup-complete", "/ac-startup-rollback", "/ac-verified-apply", "/ac-verified-complete", "/ac-verified-rollback", "/remote-refine-apply", "/remote-refine-rollback", "/remote-apply", "/remote-rollback", "/dashboard-experience-apply", "/dashboard-experience-rollback", "/veritas-nanit-apply", "/veritas-nanit-rollback", "/stabilization-apply", "/stabilization-rollback", "/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-test-motion", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/kiosk-reload", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback"):
+    if action not in ("/trash-calendar-apply", "/trash-calendar-rollback", "/camera-count-apply", "/camera-count-rollback", "/household-mode-apply", "/household-mode-rollback", "/page-way-out-apply", "/page-way-out-rollback", "/living-volume-apply", "/living-volume-rollback", "/ac-cool-on-apply", "/ac-cool-on-rollback", "/ac-power-apply", "/ac-power-rollback", "/tv-home-apply", "/tv-home-rollback", "/tv-local-apply", "/tv-local-rollback", "/page-idle-apply", "/page-idle-rollback", "/ac-instant-apply", "/ac-instant-rollback", "/standby-lock-apply", "/standby-lock-rollback", "/ac-startup-apply", "/ac-startup-complete", "/ac-startup-rollback", "/ac-verified-apply", "/ac-verified-complete", "/ac-verified-rollback", "/remote-refine-apply", "/remote-refine-rollback", "/remote-apply", "/remote-rollback", "/dashboard-experience-apply", "/dashboard-experience-rollback", "/veritas-nanit-apply", "/veritas-nanit-rollback", "/stabilization-apply", "/stabilization-rollback", "/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-test-motion", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/kiosk-reload", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback"):
         raise ValueError("Invalid form action")
     return ('<form action="' + html.escape(action.lstrip("/"), quote=True) + '" method="post">'
             '<input type="hidden" name="csrf" value="' + html.escape(CSRF, quote=True) + '">'
@@ -2919,7 +2921,32 @@ def camera_count_card():
 CAMERA_COUNT_RELEASE = {'id':camera_count_upgrade.RELEASE_ID, 'actions':('/camera-count-apply',), 'render':camera_count_card,
     'applied':lambda: {'installed': True, 'restart': True, 'new': False}.get(camera_count_phase())}
 
+def trash_calendar_phase():
+    try:
+        return trash_calendar_upgrade.phase(helper_command, asset_bridge.resource)
+    except Exception as exc:        # never an error page; an outage is not a recovery
+        LOG.warning("Trash calendar: status unavailable: %s", type(exc).__name__)
+        try:
+            record = trash_calendar_upgrade.record() or {}
+            return {"staging": "recovery_required", "installed": "recovery_required" if trash_calendar_upgrade.own_pending() else "unknown"}.get(record.get("status"), "waiting")
+        except Exception:
+            return "recovery_required"
+
+def trash_calendar_card():
+    return ('<section class="card"><h3>The trash line follows the city’s calendar</h3><p>'
+            'The line on the wall tablet’s first page says what to do: put it out, or don’t put it out because pickup is canceled, why, and when the next pickup is. '
+            'After a cancellation it also says when everything is taken. A small glowing bin is amber for out and red for don’t.</p>'
+            '<p>Horus reads the city’s calendar every half hour. If that has not worked for a day, the line shows the usual days and says it couldn’t check.</p>'
+            '<p><b>Dad’s phone and Mom’s phone get one alert when a trash day is canceled,</b> between noon and 10 PM the day before. If the city says so only on the day itself, between 6 AM and 3 PM.</p>'
+            '<p>It cannot know about a truck that just doesn’t come. One helper and one dashboard file. No restart; the wall tablet reloads once. You can go back.</p>'
+            + form_button('/trash-calendar-apply', 'Approve & Apply') + '</section>')
+
+TRASH_CALENDAR_RELEASE = {'id':trash_calendar_upgrade.RELEASE_ID, 'actions':('/trash-calendar-apply',), 'render':trash_calendar_card,
+    'applied':lambda: {'installed': True, 'new': False}.get(trash_calendar_phase())}
+
 def current_advanced_release():
+    if trash_calendar_phase() in ('new','installed','recovery_required','unknown'):
+        return TRASH_CALENDAR_RELEASE
     if camera_count_phase() in ('new','restart','installed','recovery_required','unknown'):
         return CAMERA_COUNT_RELEASE
     if household_mode_phase() in ('new','installed','recovery_required','unknown'):
@@ -3072,7 +3099,7 @@ def advanced_release_state():
                 raise ValueError("Invalid release receipt ledger")
             release_id = release["id"]
             # Gallery uses its verified asset journal even after rollback; a historical receipt cannot mask a pending reapply.
-            if release_id in receipts and release not in (CAMERA_COUNT_RELEASE, HOUSEHOLD_MODE_RELEASE, LIVING_VOLUME_RELEASE, AC_POWER_RELEASE, TV_HOME_RELEASE, TV_LOCAL_RELEASE, PAGE_IDLE_RELEASE, AC_INSTANT_RELEASE, STANDBY_LOCK_RELEASE, AC_STARTUP_RELEASE, AC_VERIFIED_RELEASE, REFINE_RELEASE, REMOTE_RELEASE, EXPERIENCE_RELEASE, VERITAS_NANIT_ADVANCED_RELEASE, STABILIZATION_ADVANCED_RELEASE, NURSERY_NO_TV_ADVANCED_RELEASE, NURSERY_PAIRED_ADVANCED_RELEASE, HATCH_PLAYER_ADVANCED_RELEASE, NURSERY_POLISH_ADVANCED_RELEASE, NURSERY_ADVANCED_RELEASE, FULLPAGE_ADVANCED_RELEASE, GALLERY_RECOVERY_ADVANCED_RELEASE, GUARDIAN_ADVANCED_RELEASE, MANUAL_GALLERY_ADVANCED_RELEASE, GUARDIAN_REFLOW_ADVANCED_RELEASE, PROMOTION_ADVANCED_RELEASE, VELOCITY_REFINEMENT_ADVANCED_RELEASE, IPAD_IMMERSIVE_ADVANCED_RELEASE):
+            if release_id in receipts and release not in (TRASH_CALENDAR_RELEASE, CAMERA_COUNT_RELEASE, HOUSEHOLD_MODE_RELEASE, LIVING_VOLUME_RELEASE, AC_POWER_RELEASE, TV_HOME_RELEASE, TV_LOCAL_RELEASE, PAGE_IDLE_RELEASE, AC_INSTANT_RELEASE, STANDBY_LOCK_RELEASE, AC_STARTUP_RELEASE, AC_VERIFIED_RELEASE, REFINE_RELEASE, REMOTE_RELEASE, EXPERIENCE_RELEASE, VERITAS_NANIT_ADVANCED_RELEASE, STABILIZATION_ADVANCED_RELEASE, NURSERY_NO_TV_ADVANCED_RELEASE, NURSERY_PAIRED_ADVANCED_RELEASE, HATCH_PLAYER_ADVANCED_RELEASE, NURSERY_POLISH_ADVANCED_RELEASE, NURSERY_ADVANCED_RELEASE, FULLPAGE_ADVANCED_RELEASE, GALLERY_RECOVERY_ADVANCED_RELEASE, GUARDIAN_ADVANCED_RELEASE, MANUAL_GALLERY_ADVANCED_RELEASE, GUARDIAN_REFLOW_ADVANCED_RELEASE, PROMOTION_ADVANCED_RELEASE, VELOCITY_REFINEMENT_ADVANCED_RELEASE, IPAD_IMMERSIVE_ADVANCED_RELEASE):
                 return "complete"
             result = release["applied"]()
             if result is True:
@@ -3099,6 +3126,19 @@ def advanced_install_cards():
     return [current_advanced_release()["render"]()]
 
 def advanced_install_markup():
+    trash = trash_calendar_phase()
+    if trash == 'new':
+        return trash_calendar_card() + _camera_count_markup()
+    if trash in ('installed','recovery_required','unknown'):
+        note = {'installed': 'The trash line follows the city’s calendar: installed and verified.',
+                'recovery_required': 'The trash calendar needs attention: the update was not finished, or its helper, settings or file were changed.',
+                'unknown': 'The trash line follows the city’s calendar: installed. Home Assistant cannot be reached to check it.'}[trash]
+        return ('<p class="muted">' + note + '</p>' + ('' if trash == 'unknown' else form_button('/trash-calendar-rollback','Go back to the trash line without the city calendar',danger=True))
+                + _camera_count_markup())
+    return _camera_count_markup()
+
+
+def _camera_count_markup():
     count = camera_count_phase()
     if count == 'new':
         return camera_count_card() + _household_mode_markup()
@@ -3287,7 +3327,7 @@ def _legacy_advanced_install_markup():
     if state == "pending":
         release = current_advanced_release()
         # These two put their own card at the top of the page, with everything older below it: not a second time here.
-        return "" if release in (CAMERA_COUNT_RELEASE, HOUSEHOLD_MODE_RELEASE, PAGE_WAY_OUT_RELEASE, LIVING_VOLUME_RELEASE, AC_COOL_ON_RELEASE, AC_POWER_RELEASE, TV_HOME_RELEASE) else release["render"]()
+        return "" if release in (TRASH_CALENDAR_RELEASE, CAMERA_COUNT_RELEASE, HOUSEHOLD_MODE_RELEASE, PAGE_WAY_OUT_RELEASE, LIVING_VOLUME_RELEASE, AC_COOL_ON_RELEASE, AC_POWER_RELEASE, TV_HOME_RELEASE) else release["render"]()
     if state == "unverified":
         return '<p class="muted">Release status unavailable. Refresh before approving.</p>'
     return '<p class="muted">No pending updates.</p>'
@@ -3301,6 +3341,14 @@ def require_current_advanced_action(action):
         if ac_instant_phase() in ('installed','recovery_required','superseded','unowned'):
             raise BridgeError('Restore instant AC controls first')
         return
+    if action in ('/trash-calendar-apply','/trash-calendar-rollback'):
+        if action.endswith('-apply') and ac_instant_phase() in ('installed','recovery_required','superseded','unowned'):
+            raise BridgeError('Restore instant AC controls first')       # as for a dashboard update: the same file
+        if trash_calendar_phase() not in (('new',) if action.endswith('-apply') else ('installed','recovery_required')):
+            raise BridgeError('Trash calendar: this step is not available now')
+        return
+    if action == '/recover-assets' and trash_calendar_upgrade.own_pending():
+        raise BridgeError('Go back to the trash line without the city calendar first, with its own button')
     if action in ('/camera-count-apply','/camera-count-rollback'):
         if camera_count_phase() not in (('new',) if action.endswith('-apply') else ('restart','installed','recovery_required')):
             raise BridgeError('Camera history count: this step is not available now')
@@ -3310,6 +3358,8 @@ def require_current_advanced_action(action):
     if action in ('/household-mode-apply','/household-mode-rollback'):
         if action.endswith('-apply') and ac_instant_phase() in ('installed','recovery_required','superseded','unowned'):
             raise BridgeError('Restore instant AC controls first')       # as for a dashboard update: the same file
+        if trash_calendar_phase() == 'recovery_required':
+            raise BridgeError('Go back to the trash line without the city calendar first')       # its last steps are still open
         if household_mode_phase() not in (('new',) if action.endswith('-apply') else ('installed','recovery_required')):
             raise BridgeError('Household modes: this step is not available now')
         return
@@ -4119,7 +4169,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = str(exc) if isinstance(exc, assets.AssetError) else "Artwork import failed"
                 self.show(409,"Gallery import failed","<p>"+html.escape(detail)+"</p><div class='actions'>"+action_link("gallery","Back")+"</div>")
             return
-        if route.path not in ("/camera-count-apply", "/camera-count-rollback", "/household-mode-apply", "/household-mode-rollback", "/page-way-out-apply", "/page-way-out-rollback", "/living-volume-apply", "/living-volume-rollback", "/ac-cool-on-apply", "/ac-cool-on-rollback", "/ac-power-apply", "/ac-power-rollback", "/tv-home-apply", "/tv-home-rollback", "/tv-local-apply", "/tv-local-rollback", "/page-idle-apply", "/page-idle-rollback", "/ac-instant-apply", "/ac-instant-rollback", "/standby-lock-apply", "/standby-lock-rollback", "/ac-startup-apply", "/ac-startup-complete", "/ac-startup-rollback", "/ac-verified-apply", "/ac-verified-complete", "/ac-verified-rollback", "/remote-refine-apply", "/remote-refine-rollback", "/remote-apply", "/remote-rollback", "/dashboard-experience-apply", "/dashboard-experience-rollback", "/veritas-nanit-apply", "/veritas-nanit-rollback", "/stabilization-apply", "/stabilization-rollback", "/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-test-motion", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/kiosk-reload", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
+        if route.path not in ("/trash-calendar-apply", "/trash-calendar-rollback", "/camera-count-apply", "/camera-count-rollback", "/household-mode-apply", "/household-mode-rollback", "/page-way-out-apply", "/page-way-out-rollback", "/living-volume-apply", "/living-volume-rollback", "/ac-cool-on-apply", "/ac-cool-on-rollback", "/ac-power-apply", "/ac-power-rollback", "/tv-home-apply", "/tv-home-rollback", "/tv-local-apply", "/tv-local-rollback", "/page-idle-apply", "/page-idle-rollback", "/ac-instant-apply", "/ac-instant-rollback", "/standby-lock-apply", "/standby-lock-rollback", "/ac-startup-apply", "/ac-startup-complete", "/ac-startup-rollback", "/ac-verified-apply", "/ac-verified-complete", "/ac-verified-rollback", "/remote-refine-apply", "/remote-refine-rollback", "/remote-apply", "/remote-rollback", "/dashboard-experience-apply", "/dashboard-experience-rollback", "/veritas-nanit-apply", "/veritas-nanit-rollback", "/stabilization-apply", "/stabilization-rollback", "/nursery-no-tv-apply", "/nursery-no-tv-rollback", "/nursery-paired-apply", "/nursery-paired-rollback", "/hatch-player-apply", "/hatch-player-rollback", "/nursery-polish-apply", "/nursery-polish-rollback", "/nursery-apply", "/nursery-rollback", "/fullpage-apply", "/fullpage-rollback", "/security-center-apply", "/security-center-rollback", "/ipad-polish-apply", "/ipad-polish-rollback", "/ipad-immersive-apply", "/ipad-immersive-rollback", "/velocity-refinement-apply", "/velocity-refinement-rollback", "/promotion-install", "/promotion-rollback", "/promotion-test-start", "/promotion-test-cancel", "/veritas-apply", "/veritas-rollback", "/veritas-reconcile", "/camera-presentation-apply", "/camera-presentation-rollback", "/guardian-reflow-apply", "/guardian-reflow-rollback", "/sentinel-apply", "/sentinel-rollback", "/reflex-suite-apply", "/reflex-suite-rollback", "/reflex-test-motion", "/reflex-stage", "/reflex-rollback", "/sync", "/apply", "/kiosk-reload", "/rollback", "/setup-household", "/setup-household-sleep", "/recover-assets", "/schlage-enable", "/schlage-disable", "/watchdog-enable", "/watchdog-disable", "/nanit-stage", "/nanit-latency-stage", "/nanit-latency-rollback", "/blink-recovery-stage", "/blink-recovery-rollback", "/household-watchdogs-stage", "/household-watchdogs-rollback", "/playback-recovery-stage", "/playback-recovery-rollback", "/playback-dot-stage", "/playback-dot-rollback", "/reolink-isolation-stage", "/reolink-isolation-rollback", "/camera-continuity-apply", "/camera-continuity-resume", "/camera-continuity-rollback", "/camera-reliability-apply", "/camera-reliability-resume", "/camera-reliability-rollback", "/gallery-upgrade-apply", "/gallery-upgrade-rollback", "/ambient-intelligence-apply", "/ambient-intelligence-resume", "/ambient-intelligence-rollback", "/illuminated-stage", "/illuminated-rollback", "/illuminated-progress-stage", "/illuminated-progress-rollback", "/illuminated-title-stage", "/illuminated-title-rollback", "/illuminated-eye-stage", "/illuminated-eye-rollback", "/illuminated-guard-stage", "/illuminated-guard-rollback", "/illuminated-standby-stage", "/illuminated-standby-rollback", "/illuminated-readiness-stage", "/illuminated-readiness-rollback", "/illuminated-continuous-stage", "/illuminated-continuous-rollback", "/illuminated-early-stage", "/illuminated-early-rollback", "/illuminated-mystery-stage", "/illuminated-mystery-rollback", "/reporting-enable", "/reporting-disable", "/aureus-apply", "/aureus-rollback", "/frontend-efficiency-apply", "/frontend-efficiency-rollback", "/gallery-image-recovery-apply", "/gallery-image-recovery-rollback", "/guardian-camera-apply", "/guardian-camera-rollback", "/manual-gallery-apply", "/manual-gallery-rollback", "/nanit-motion-stage", "/nanit-motion-rollback", "/gallery-ingest-stage", "/gallery-ingest-rollback", "/final-enhancements-stage", "/sports-record-rollback", "/nanit-watchdog-stage", "/nanit-watchdog-rollback", "/gallery-ready-rollback") or route.query:
             self.show(405, "Not allowed", "<p>No other write operations are supported.</p>")
             return
         try:
@@ -4138,7 +4188,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with LOCK:
                 require_current_advanced_action(route.path)
-                if route.path in ('/camera-count-apply','/camera-count-rollback'):
+                if route.path in ('/trash-calendar-apply','/trash-calendar-rollback'):
+                    try:
+                        status = (trash_calendar_upgrade.apply(github_request, helper_command, schlage_api, asset_bridge.resource, refresh_kiosk_after_apply)
+                                  if route.path.endswith('-apply') else trash_calendar_upgrade.restore(helper_command, asset_bridge.resource, refresh_kiosk_after_apply))
+                    except (ValueError, OSError, KeyError, assets.AssetError) as exc:
+                        raise BridgeError(str(exc)) from exc
+                    title = 'Trash calendar'
+                    message = '<p>' + html.escape(status) + '</p>'
+                elif route.path in ('/camera-count-apply','/camera-count-rollback'):
                     try:
                         status = (camera_count_upgrade.apply(github_request, schlage_api, validate_reflex_suite_config) if route.path.endswith('-apply')
                                   else camera_count_upgrade.restore())
@@ -5052,6 +5110,7 @@ if __name__ == "__main__":
     threading.Thread(target=nursery_authority_worker, name="horus-nursery-authority", daemon=True).start()
     threading.Thread(target=ac_verified_worker, name="horus-ac-verified", daemon=True).start()
     threading.Thread(target=ac_startup_worker, name="horus-ac-startup", daemon=True).start()
+    threading.Thread(target=trash_calendar.worker, args=(schlage_api, trash_calendar_upgrade.running), name="horus-trash-calendar", daemon=True).start()
     install_quiet_exit_once()
     install_doorbell_once()
     # Owner prefers private manual collection. Preserve curator files and allow explicit future opt-in.
